@@ -10,11 +10,13 @@ listed in [`REUSE.toml`](REUSE.toml).
 
 **You may**
 - build, run, change and share the code under MPL-2.0;
+- keep the name, logo and icons in a build for your own use (running it, testing it, or working
+  on a change for this project), as long as you don't share that build;
 - say truthfully that your work is based on, or works with, OpenWater Chartplotter;
 - use the name in articles, reviews and talks about the project.
 
 **You may not**, without permission
-- release a fork or a modified build under the name OpenWater, or with the logo or icons;
+- share a fork or a modified build under the name OpenWater, or with the logo or icons;
 - use the brand in a way that suggests your product is official or endorsed.
 
 A fork is welcome: give it its own name and icons. To ask about anything else, open an issue.

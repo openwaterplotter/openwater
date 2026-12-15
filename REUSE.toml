@@ -1,6 +1,7 @@
 # Which licence covers which file (https://reuse.software). The code and documentation are
-# MPL-2.0; the entries below are the files that aren't, and the brand, which isn't licensed for
-# reuse (TRADEMARKS.md). The licence texts are in LICENSES/. Check with `reuse lint`.
+# MPL-2.0; the entries below are the files that aren't, and the brand, which goes only in the
+# official builds and in builds kept for one's own use (TRADEMARKS.md). The licence texts are in
+# LICENSES/. Check with `reuse lint`.
 version = 1
 
 [[annotations]]
