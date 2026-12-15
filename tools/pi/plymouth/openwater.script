@@ -1,0 +1,16 @@
+// The OpenWater splash (brand/README.md), as on the F10R: the stacked logo centred on navy,
+// about a third of the screen's width, on any screen. Installed by install-splash.sh.
+
+// #0B1D2A, the splash background.
+Window.SetBackgroundTopColor(0.043, 0.114, 0.165);
+Window.SetBackgroundBottomColor(0.043, 0.114, 0.165);
+
+logo = Image("logo.png");
+w = Window.GetWidth();
+h = Window.GetHeight();
+scale = Math.Min(w * 0.36 / logo.GetWidth(), h * 0.41 / logo.GetHeight());
+logo = logo.Scale(logo.GetWidth() * scale, logo.GetHeight() * scale);
+
+sprite = Sprite(logo);
+sprite.SetX(Window.GetX() + Math.Int((w - logo.GetWidth()) / 2));
+sprite.SetY(Window.GetY() + Math.Int((h - logo.GetHeight()) / 2));

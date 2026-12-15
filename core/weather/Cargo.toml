@@ -1,0 +1,22 @@
+[package]
+name = "weather"
+version = "0.1.0"
+description = "Wind forecasts from GRIB2 files and NOAA GFS (FR-ENV-003, ADR-0010)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Licences (NFR-MNT-006): grib MIT OR Apache-2.0, with its pure-Rust decoders only (png
+# MIT/Apache-2.0, rust-aec MIT, hayro-jpeg2000 Apache-2.0 OR MIT), so the Pi's cross-build needs
+# no C libraries.
+[dependencies]
+units.workspace = true
+grib = { version = "0.20.3", default-features = false, features = ["png-unpack-with-png-crate", "ccsds-unpack-with-rust-aec", "jpeg2000-unpack-with-hayro"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

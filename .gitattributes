@@ -1,0 +1,26 @@
+# Normalise line endings in the repo; check out with native endings
+* text=auto
+
+# Always LF: shell scripts and files used on the Pi / in WSL
+*.sh        text eol=lf
+*.service   text eol=lf
+*.patch     text eol=lf
+# The MapLibre pin and patch list, read by the bash build scripts too
+tools/patches/series  text eol=lf
+# Files deployed to the Pi (Plymouth theme, ...)
+tools/pi/**  text eol=lf
+
+# Always CRLF: Windows scripts
+*.ps1       text eol=crlf
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+
+# Binary
+*.png   binary
+*.jpg   binary
+*.webp  binary
+*.pdf   binary
+*.000   binary
+*.00[1-9] binary
+*.zip   binary
+*.mbtiles binary

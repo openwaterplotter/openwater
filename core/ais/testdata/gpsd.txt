@@ -1,0 +1,7 @@
+# Known answers for the AIS decoder: real messages from gpsd's regression data
+# (test/sample.aivdm, https://gitlab.com/gpsd/gpsd), Copyright 2010 by the GPSD project,
+# BSD terms. The values gpsd decodes them to (test/sample.aivdm.js.chk) are in
+# tests/known_answers.rs.
+!AIVDM,1,1,,B,C5N3SRgPEnJGEBT>NhWAwwo862PaLELTBJ:V00000000S0D:R220,0*0B
+!AIVDM,1,1,,A,KCQ9r=hrFUnH7P00,0*41
+!AIVDM,1,1,,B,KC5E2b@U19PFdLbMuc5=ROv62<7m,0*16

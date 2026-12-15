@@ -1,0 +1,29 @@
+# Fuzz targets for tz (hard rule 5, FR-UI-014). Nightly + Linux only, so run them in WSL
+# with tools/fuzz.sh: `fuzz.sh tz parse 300`; see docs/setup/windows-dev-setup.md, step 7b.
+#
+# Licences (NFR-MNT-006): libfuzzer-sys MIT/Apache-2.0 (libFuzzer: Apache-2.0 with LLVM
+# exception). Fuzzing only, never shipped.
+[package]
+name = "tz-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tz = { path = ".." }
+
+# Its own workspace, so the stable `cargo test` in core/ never tries to build it.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false

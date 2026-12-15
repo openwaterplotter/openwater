@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android backs up to Google, and moves to another device (Android 12 and later; before
+     that, backup_rules.xml: change both). Only what's listed. Never signalk-tokens.json
+     (NFR-SEC-003), nor first_run.xml: a new device has to be asked for its location. Charts and
+     forecasts can be downloaded again. Over 25 MB, Google's backup takes nothing at all, and one
+     picture can be that large: pictures only move between devices. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="settings.db" />
+        <include domain="file" path="settings.db-wal" />
+        <include domain="file" path="saved" />
+        <include domain="sharedpref" path="chart.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="settings.db" />
+        <include domain="file" path="settings.db-wal" />
+        <include domain="file" path="saved" />
+        <include domain="sharedpref" path="chart.xml" />
+        <include domain="file" path="pictures" />
+    </device-transfer>
+</data-extraction-rules>

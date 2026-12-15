@@ -1,0 +1,106 @@
+{
+  "accepted": "Dec 05 2011",
+  "superseded": "",
+  "epoch": "1983-2001",
+  "units": "meters",
+  "OrthometricDatum": "NAVD88",
+  "datums": [
+    {
+      "name": "STND",
+      "description": "Station Datum",
+      "value": 0.0
+    },
+    {
+      "name": "MHHW",
+      "description": "Mean Higher-High Water",
+      "value": 4.419
+    },
+    {
+      "name": "MHW",
+      "description": "Mean High Water",
+      "value": 4.303
+    },
+    {
+      "name": "DTL",
+      "description": "Mean Diurnal Tide Level",
+      "value": 3.568
+    },
+    {
+      "name": "MTL",
+      "description": "Mean Tide Level",
+      "value": 3.544
+    },
+    {
+      "name": "MSL",
+      "description": "Mean Sea Level",
+      "value": 3.586
+    },
+    {
+      "name": "MLW",
+      "description": "Mean Low Water",
+      "value": 2.784
+    },
+    {
+      "name": "MLLW",
+      "description": "Mean Lower-Low Water",
+      "value": 2.717
+    },
+    {
+      "name": "GT",
+      "description": "Great Diurnal Range",
+      "value": 1.702
+    },
+    {
+      "name": "MN",
+      "description": "Mean Range of Tide",
+      "value": 1.519
+    },
+    {
+      "name": "DHQ",
+      "description": "Mean Diurnal High Water Inequality",
+      "value": 0.116
+    },
+    {
+      "name": "DLQ",
+      "description": "Mean Diurnal Low Water Inequality",
+      "value": 0.067
+    },
+    {
+      "name": "HWI",
+      "description": "Greenwich High Water Interval (in hours)",
+      "value": 9.222
+    },
+    {
+      "name": "LWI",
+      "description": "Greenwich Low Water Interval (in hours)",
+      "value": 4.122
+    },
+    {
+      "name": "NAVD88",
+      "description": "North American Vertical Datum of 1988",
+      "value": 3.267
+    }
+  ],
+  "LAT": 2.408,
+  "LATdate": "20360823",
+  "LATtime": "17:24",
+  "HAT": 4.8059998,
+  "HATdate": "20100428",
+  "HATtime": "08:36",
+  "min": 1.655,
+  "mindate": "19860308",
+  "mintime": "09:48",
+  "max": 6.093,
+  "maxdate": "19840531",
+  "maxtime": "05:18",
+  "disclaimers": {
+    "disclaimers": [],
+    "self": null
+  },
+  "DatumAnalysisPeriod": [
+    "07/01/1982 - 06/30/1987"
+  ],
+  "NGSLink": "",
+  "ctrlStation": "8518750 The Battery, NY",
+  "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8518995/datums.json"
+}

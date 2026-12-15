@@ -1,0 +1,71 @@
+diff --git a/platform/default/src/mbgl/storage/mbtiles_file_source.cpp b/platform/default/src/mbgl/storage/mbtiles_file_source.cpp
+index 4a5508629913..21aa628492a1 100644
+--- a/platform/default/src/mbgl/storage/mbtiles_file_source.cpp
++++ b/platform/default/src/mbgl/storage/mbtiles_file_source.cpp
+@@ -219,6 +219,10 @@ public:
+                 }
+             }
+         }
++        // ChartPlotter patch: no such tile in the file: say so (see TileLoader::loadedData).
++        if (response.noContent) {
++            response.error = std::make_unique<Response::Error>(Response::Error::Reason::NotFound, "no such tile");
++        }
+         req.invoke(&FileSourceRequest::setResponse, response);
+     }
+ 
+diff --git a/src/mbgl/tile/tile.cpp b/src/mbgl/tile/tile.cpp
+index a55181cb2604..dfca6c399440 100644
+--- a/src/mbgl/tile/tile.cpp
++++ b/src/mbgl/tile/tile.cpp
+@@ -23,6 +23,15 @@ void Tile::setObserver(TileObserver* observer_) {
+     observer = observer_;
+ }
+ 
++// ChartPlotter patch: see tile.hpp.
++void Tile::setMissing() {
++    loaded = true;
++    pending = false;
++    if (observer) {
++        observer->onTileChanged(*this);
++    }
++}
++
+ void Tile::setTriedCache() {
+     triedOptional = true;
+     observer->onTileChanged(*this);
+diff --git a/src/mbgl/tile/tile.hpp b/src/mbgl/tile/tile.hpp
+index a3e9853ed9c6..60071ce2a984 100644
+--- a/src/mbgl/tile/tile.hpp
++++ b/src/mbgl/tile/tile.hpp
+@@ -120,6 +120,12 @@ public:
+     // when a raster tile couldn't be loaded, or parsing failed.
+     bool isComplete() const { return loaded && !pending; }
+ 
++    // ChartPlotter patch: the source has no such tile (an MBTiles file without this z/x/y, an
++    // HTTP 404). Loaded but never renderable, so the renderer draws the nearest parent it has,
++    // overzoomed (algorithm::updateRenderables), as it does while a tile loads. Unlike an
++    // error, nothing is logged: a chart set lacks many tiles by design.
++    void setMissing();
++
+     // "holdForFade" is used to keep tiles in the render tree after they're no
+     // longer ideal tiles in order to allow symbols to fade out
+     virtual bool holdForFade() const { return false; }
+diff --git a/src/mbgl/tile/tile_loader_impl.hpp b/src/mbgl/tile/tile_loader_impl.hpp
+index dd465fc94cb2..4c4a75e40df6 100644
+--- a/src/mbgl/tile/tile_loader_impl.hpp
++++ b/src/mbgl/tile/tile_loader_impl.hpp
+@@ -159,6 +159,14 @@ void TileLoader<T>::makeOptional() {
+ 
+ template <typename T>
+ void TileLoader<T>::loadedData(const Response& res, Resource::LoadingMethod method) {
++    // ChartPlotter patch: a tile the source doesn't have is missing, not empty: empty data was
++    // drawn as nothing, so where the most detailed chart stops at zoom 15 and another place's
++    // goes on to 16, the map was blank past 15 (the source's maxzoom is the highest anywhere).
++    // Missing, the parent is drawn overzoomed instead (Tile::setMissing).
++    if (res.error && res.error->reason == Response::Error::Reason::NotFound && res.noContent && !res.notModified) {
++        tile.setMissing();
++        return;
++    }
+     if (res.error && res.error->reason != Response::Error::Reason::NotFound) {
+         tile.setError(std::make_exception_ptr(std::runtime_error(res.error->message)));
+         tile.onTileAction(TileOperation::Error);

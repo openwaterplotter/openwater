@@ -1,0 +1,25 @@
+[package]
+name = "enc"
+version = "0.1.0"
+description = "S-57 ENC reader (ISO 8211, records, geometry) and vector-tile output (ADR-0003)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Drawing the chart symbols (ECDIS simplified) into sprite sheets. BSD-3-Clause.
+tiny-skia = "0.12.0"
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+mimalloc = "0.1"
+tempfile.workspace = true

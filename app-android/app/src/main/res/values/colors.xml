@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="starting">#F4F7FA</color>
+    <!-- Behind the mark in the app's icon (the brand's navy). -->
+    <color name="icon_background">#0B1D2A</color>
+</resources>

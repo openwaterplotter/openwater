@@ -1,0 +1,361 @@
+// Tests for the chart's small dialogs and chips, each loaded alone with a stand-in for the core
+// (CoreBridge) and for Main.qml's helpers, from a copy of the built module (qml-module.cmake):
+//   ctest --test-dir build\desktop-win-test
+import QtQuick
+import QtTest
+import ChartPlotter
+
+Item {
+    id: root
+    width: 800
+    height: 600
+
+    QtObject {
+        id: fakeCore
+        property var tracks: []
+        property var trackStopped: ({})
+        property var trackRecording: ({})
+        property var renamed: null
+        property var meteredAsk: ({})
+        property var network: ({})
+        property var weather: ({})
+        property var charts: ({})
+        property var answered: null
+        property string notice: ""
+        property var settings: ({})
+        property string noPosition: ""
+        property var positionSignal: ({})
+        function trackRename(id, name) { renamed = [id, name] }
+        function trackStop(offset) {}
+        function meteredAnswer(a) { answered = a }
+        property int silenced: 0
+        property int acked: 0
+        function alarmsSilence() { silenced++ }
+        function aheadAck() { acked++ }
+    }
+    QtObject {
+        id: fakeApp
+        property bool recording: false
+        function nmText(m) { return (m / 1852).toFixed(1) + " nm" }
+        function durationText(s) { return s + " s" }
+        function pastTime(unix) { return "earlier" }
+        function downloadWind() {}
+        property var watched: []
+        function unitText(kind, v) { return String(v) }
+        function bearingText(d) { return d + "°" }
+        function speedText(kn) { return kn + " kn" }
+        function clockText(s) { return "at " + s }
+        function boatText(m) { return m + " m" }
+        function watching(mmsi) { return watched.includes(mmsi) }
+        function setWatching(mmsi, on) { watched = on ? watched.concat([mmsi]) : watched.filter(m => m !== mmsi) }
+        property var core: fakeCore
+        property var ahead: ({})
+        property var alarmShip: null
+        property string anchorAlarmText: ""
+        property string timerAlarmText: ""
+        property string testAlarmText: ""
+        property var shipShown: null
+        property var tapAt: null
+        property bool explainAsked: false
+        function alarmText(s) { return s.name + " will pass close" }
+        function showShip(mmsi) { shipShown = mmsi }
+        function askExplain() {}
+        property var watchedShips: []
+        property var watchedViews: []
+        property int openWatch: 0
+        property color shipInk: "green"
+        property color shipAlarmInk: "red"
+        property color shipLostInk: "gray"
+        property var broughtIntoView: null
+        property var shownChart: QtObject { function bringIntoView(lat, lon) { fakeApp.broughtIntoView = [lat, lon] } }
+    }
+
+    TrackSaved { id: saved; anchors.fill: parent; core: fakeCore; app: fakeApp }
+    SignalSpy { id: noticeSpy; target: saved; signalName: "notice" }
+    MeteredAsk { id: metered; anchors.fill: parent; core: fakeCore; app: fakeApp }
+    NoticeChip { id: chip; core: fakeCore }
+    TrackChip { id: trackChip; core: fakeCore; app: fakeApp }
+    AlarmCard { id: alarmCard; width: 500; app: fakeApp }
+    AheadCard { id: aheadCard; y: 150; width: 500; app: fakeApp }
+    WatchList { id: watchList; y: 300; width: 500; app: fakeApp }
+    NoPosition { id: noPosition; y: 420; core: fakeCore }
+    ChartJobChip { id: jobChip; x: 520; y: 420; text: "Downloading US5WA22M (2 of 9)" }
+    SignalSpy { id: jobChipSpy; target: jobChip; signalName: "clicked" }
+    ShipSection {
+        id: shipSection
+        x: 520
+        width: 260
+        app: fakeApp
+        ship: ({ mmsi: 366990001, name: "SHIP 1", class: "A", kind: "Cargo ship", doing: "Under way",
+                 distance_m: 3704, bearing_deg: 53, cpa_m: 500, tcpa_s: 600, sog_knots: 8, cog_deg: 55,
+                 heading_deg: 55, age_s: 4, length_m: 120, beam_m: 20 })
+    }
+
+    TestCase {
+        name: "TrackSaved"
+        when: windowShown
+
+        function init() {
+            saved.namedId = ""
+            fakeCore.renamed = null
+            fakeCore.tracks = [{ id: "a", name: "Old" }]
+            noticeSpy.clear()
+        }
+
+        function test_the_new_track_is_named_and_can_be_renamed() {
+            fakeCore.tracks = [{ id: "a", name: "Old" }, { id: "b", name: "Track 2", length_m: 1852 }]
+            fakeCore.trackStopped = { seq: 1, id: "b" }
+            compare(saved.namedId, "b")
+            verify(saved.visible)
+            // Its name is selected, so typing replaces it; Enter renames.
+            keyClick(Qt.Key_X)
+            keyClick(Qt.Key_Return)
+            compare(fakeCore.renamed, ["b", "x"])
+            verify(!saved.visible)
+        }
+
+        function test_a_stop_with_nothing_kept_is_too_short() {
+            fakeCore.trackStopped = { seq: 2 }
+            compare(noticeSpy.count, 1)
+            compare(noticeSpy.signalArguments[0][0], "The track was too short to keep")
+            compare(saved.namedId, "")
+        }
+
+        function test_a_save_error_is_said_in_the_cores_words() {
+            fakeCore.trackStopped = { seq: 3, error: "The disk is full" }
+            compare(noticeSpy.count, 1)
+            compare(noticeSpy.signalArguments[0][0], "The disk is full")
+            verify(!saved.visible)
+        }
+    }
+
+    TestCase {
+        name: "MeteredAsk"
+        when: windowShown
+
+        function cleanup() {
+            fakeCore.meteredAsk = {}
+            fakeCore.answered = null
+        }
+
+        function test_hidden_until_a_download_waits() {
+            verify(!metered.visible)
+            fakeCore.meteredAsk = { cmd: "charts_get" }
+            verify(metered.visible)
+        }
+
+        function test_says_how_much() {
+            fakeCore.charts = { get_size: 25e6 }
+            fakeCore.meteredAsk = { cmd: "charts_get" }
+            compare(metered.words(), "These charts are 25 MB.")
+            fakeCore.meteredAsk = { cmd: "charts_refresh" }
+            compare(metered.words(), "The list of charts is about 10 MB.")
+        }
+
+        function test_not_now_on_the_wind_waits_an_hour() {
+            fakeCore.meteredAsk = { cmd: "weather_download" }
+            const before = Date.now()
+            metered.no()
+            compare(fakeCore.answered, "no")
+            verify(metered.windAskAfter >= before + 3600 * 1000)
+        }
+    }
+
+    TestCase {
+        name: "NoticeChip"
+        when: windowShown
+
+        function test_shows_the_cores_notice() {
+            fakeCore.notice = "GPS found on USB"
+            compare(chip.text, "GPS found on USB")
+            chip.show("Another")
+            compare(chip.text, "Another")
+        }
+    }
+
+    TestCase {
+        name: "TrackChip"
+        when: windowShown
+
+        function test_a_new_recording_forgets_the_stop_question() {
+            trackChip.stopAsked = true
+            fakeApp.recording = true
+            verify(!trackChip.stopAsked)
+        }
+    }
+
+    TestCase {
+        name: "ShipSection"
+        when: windowShown
+
+        function test_a_ship_is_laid_out() {
+            // Its title, what it's doing, the close pass and its motion: well over one line.
+            verify(shipSection.height > 100)
+        }
+    }
+
+    TestCase {
+        name: "AlarmCard"
+        when: windowShown
+
+        function init() {
+            fakeCore.silenced = 0
+            fakeApp.shipShown = null
+            fakeApp.anchorAlarmText = ""
+            fakeApp.alarmShip = null
+        }
+
+        function test_silence() {
+            fakeApp.alarmShip = { mmsi: 366990001, name: "SHIP 1" }
+            mouseClick(alarmCard, alarmCard.width - 40, alarmCard.height / 2)
+            compare(fakeCore.silenced, 1)
+        }
+
+        function test_a_tap_on_a_ships_words_opens_its_card() {
+            fakeApp.alarmShip = { mmsi: 366990001, name: "SHIP 1" }
+            mouseClick(alarmCard, 80, alarmCard.height / 2)
+            compare(fakeApp.shipShown, 366990001)
+        }
+
+        function test_the_anchor_alarm_comes_first() {
+            fakeApp.alarmShip = { mmsi: 366990001, name: "SHIP 1" }
+            fakeApp.anchorAlarmText = "The anchor is dragging"
+            mouseClick(alarmCard, 80, alarmCard.height / 2)
+            compare(fakeApp.shipShown, null)
+        }
+    }
+
+    TestCase {
+        name: "AheadCard"
+        when: windowShown
+
+        function test_ok_acknowledges_and_silence_silences() {
+            fakeCore.acked = 0
+            fakeCore.silenced = 0
+            fakeApp.ahead = { warning: "Rock 0.2 nm ahead", can_ack: true, sounding: false }
+            // The buttons' row places a button just shown in the next frame.
+            waitForRendering(aheadCard)
+            mouseClick(aheadCard, aheadCard.width - 30, aheadCard.height / 2)
+            compare(fakeCore.acked, 1)
+            // Sounding: Silence first, OK at the end.
+            fakeApp.ahead = { warning: "Rock 0.1 nm ahead", can_ack: false, sounding: true }
+            waitForRendering(aheadCard)
+            mouseClick(aheadCard, aheadCard.width - 40, aheadCard.height / 2)
+            compare(fakeCore.silenced, 1)
+            compare(fakeCore.acked, 1)
+        }
+    }
+
+    TestCase {
+        name: "WatchList"
+        when: windowShown
+
+        function test_a_tap_opens_a_watched_row_and_brings_the_ship_into_view() {
+            fakeApp.watchedViews = [{ mmsi: 366990001, name: "SHIP 1", distance_m: 1852, position: { lat: 48.5, lon: -122.6 } }]
+            fakeApp.watchedShips = [366990001]
+            waitForRendering(watchList)
+            verify(watchList.height >= 44)
+            mouseClick(watchList, 100, 22)
+            compare(fakeApp.openWatch, 366990001)
+            compare(fakeApp.broughtIntoView, [48.5, -122.6])
+            // A tap on the open row closes it.
+            mouseClick(watchList, 100, 22)
+            compare(fakeApp.openWatch, 0)
+        }
+    }
+
+    TestCase {
+        name: "NoPosition"
+        when: windowShown
+
+        function test_says_why_in_the_cores_words_with_the_signal_while_looking() {
+            fakeCore.noPosition = "Looking for satellites"
+            fakeCore.positionSignal = { level: "weak", satellites: 3 }
+            const column = noPosition.children[0]
+            compare(column.children[0].text, "Looking for satellites")
+            verify(column.children[1].visible)
+            // No GPS at all: no signal to show.
+            fakeCore.positionSignal = {}
+            verify(!column.children[1].visible)
+        }
+    }
+
+    TestCase {
+        name: "ChartJobChip"
+        when: windowShown
+
+        function test_a_tap_asks_for_the_chart_manager() {
+            waitForRendering(jobChip)
+            verify(jobChip.width > 100)
+            mouseClick(jobChip, jobChip.width / 2, jobChip.height / 2)
+            compare(jobChipSpy.count, 1)
+        }
+    }
+    // A field in a list, and the keyboard button placed at its right end.
+    Flickable {
+        id: keyList
+        x: 520; y: 480; width: 260; height: 100
+        contentHeight: 400
+        clip: true
+        Rectangle { id: keyField; y: 40; width: 200; height: 30 }
+    }
+    KeyboardButton { id: keyButton; field: null }
+
+    TestCase {
+        name: "KeyboardButton"
+        when: windowShown
+
+        function test_it_follows_the_field_as_its_list_scrolls() {
+            keyButton.field = keyField
+            const p = keyField.mapToItem(root, keyField.width, keyField.height / 2)
+            compare(keyButton.x, p.x - keyButton.width + 8)
+            compare(keyButton.y, p.y - keyButton.height / 2)
+            keyList.contentY = 25
+            compare(keyButton.y, p.y - 25 - keyButton.height / 2)
+            keyField.width = 150
+            compare(keyButton.x, p.x - 50 - keyButton.width + 8)
+            // Let go: scrolling no longer moves it.
+            keyButton.field = null
+            keyList.contentY = 0
+            compare(keyButton.y, p.y - 25 - keyButton.height / 2)
+        }
+    }
+
+    // The app's buttons and switches by keyboard: Tab reaches them, Space and Enter
+    // press them, a faded one does nothing, and each has a name for a screen reader.
+    Row {
+        y: 520
+        AppButton { id: keyA; text: "First"; property int presses: 0; onClicked: presses++ }
+        AppButton { id: keyB; text: "Off"; active: false; property int presses: 0; onClicked: presses++ }
+        AppSwitch { id: keySwitch; accessibleName: "Show password"; onToggled: on = !on }
+    }
+    TestCase {
+        name: "AppButton"
+        when: windowShown
+
+        function test_keyboard() {
+            keyA.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_Return)
+            compare(keyA.presses, 2)
+            compare(keyA.Accessible.name, "First")
+            // Tab skips nothing that can be used: the faded button is still in the order, and a
+            // press on it does nothing.
+            keyClick(Qt.Key_Tab)
+            verify(keyB.activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(keyB.presses, 0)
+            keyClick(Qt.Key_Tab)
+            verify(keySwitch.activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(keySwitch.on)
+            compare(keySwitch.Accessible.checked, true)
+            compare(keySwitch.Accessible.name, "Show password")
+        }
+        function test_tap() {
+            const before = keyA.presses
+            mouseClick(keyA)
+            compare(keyA.presses, before + 1)
+        }
+    }
+}

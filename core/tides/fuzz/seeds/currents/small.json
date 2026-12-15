@@ -1,0 +1,1 @@
+{"version":2,"generated":"2026-11-02","constituents":["M2","K1"],"profiles":[{"mean":-0.3,"c":[[0,2.5,240.0],[1,0.6,100.0]]}],"stations":[{"id":"H1","name":"A pass","lat":48.4,"lon":-122.6,"kind":"h","depth":5.4,"p":0,"flood":108,"ebb":277},{"id":"S1","name":"Near the pass","lat":48.3,"lon":-122.5,"kind":"s","ref":0,"flood":230,"ebb":32,"t":[-49,-49,-44,-54],"a":[0.42,0.51]}]}

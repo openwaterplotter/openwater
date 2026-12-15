@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android 11 and earlier back up: the same as data_extraction_rules.xml's cloud-backup. -->
+<full-backup-content>
+    <include domain="file" path="settings.db" />
+    <include domain="file" path="settings.db-wal" />
+    <include domain="file" path="saved" />
+    <include domain="sharedpref" path="chart.xml" />
+</full-backup-content>

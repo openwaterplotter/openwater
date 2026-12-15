@@ -1,0 +1,17 @@
+diff --git a/src/quick/texture_node_opengl.cpp b/src/quick/texture_node_opengl.cpp
+index b8d28cf..f535a86 100644
+--- a/src/quick/texture_node_opengl.cpp
++++ b/src/quick/texture_node_opengl.cpp
+@@ -16,6 +16,12 @@ constexpr int DefaultSize = 64;
+ namespace QMapLibre {
+ 
+ TextureNodeOpenGL::~TextureNodeOpenGL() {
++    // The renderer's OpenGL objects go now, on the render thread with the context current. Left to
++    // the map's own destructor they went wherever the map was deleted last: on the GUI thread, with
++    // no context, when a map item was destroyed before its node (a crash; OpenWater patch).
++    if (m_rendererBound && m_map && QOpenGLContext::currentContext() != nullptr) {
++        m_map->destroyRenderer();
++    }
+     // Clean up framebuffer
+     if (m_fbo != 0) {
+         if (const QOpenGLContext *glContext = QOpenGLContext::currentContext()) {

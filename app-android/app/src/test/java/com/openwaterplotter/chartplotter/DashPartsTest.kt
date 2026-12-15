@@ -1,0 +1,86 @@
+package com.openwaterplotter.chartplotter
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Positions typed and written on the dashboard (Dash.kt), a needle's bands, and the speed strip's
+ * figures (StripCard.kt), on the cases the desktop's tst_dashlayout.qml checks.
+ */
+class DashPartsTest {
+    init { TestSettings.load() }
+
+    @Test fun positions_in_degrees_and_minutes() {
+        assertEquals("47°40.912′ N", coordText(47.681867, true))
+        assertEquals("122°24.601′ W", coordText(-122.410017, false))
+        assertEquals("005°30.000′ W", coordText(-5.5, false))
+        assertEquals("33°54.000′ S", coordText(-33.9, true))
+        // Minutes that round up to 60 carry into the degree.
+        assertEquals("60°00.000′ N", coordText(59.99999999, true))
+        assertEquals("--", coordText(Double.NaN, true))
+    }
+
+    @Test fun positions_typed_the_usual_ways() {
+        val near = { a: Double, b: Double -> kotlin.math.abs(a - b) < 1e-9 }
+        assertTrue(near(parseCoord("47 41.107 N", true), 47 + 41.107 / 60))
+        assertTrue(near(parseCoord("47°41.107′ N", true), 47 + 41.107 / 60))
+        assertTrue(near(parseCoord("N 47 41.107", true), 47 + 41.107 / 60))
+        assertTrue(near(parseCoord("47 41 06.4 n", true), 47 + 41.0 / 60 + 6.4 / 3600))
+        assertTrue(near(parseCoord("122°30.049'W", false), -(122 + 30.049 / 60)))
+        assertTrue(near(parseCoord("-122.5", false), -122.5))
+        assertTrue(near(parseCoord("47.6851", true), 47.6851))
+        assertTrue(near(parseCoord("47 41,107 N", true), 47 + 41.107 / 60))
+        // What the position tile writes reads back, to its 1/1000 of a minute.
+        assertEquals(-122.410017, parseCoord(coordText(-122.410017, false), false), 1e-5)
+        for (bad in listOf("", "abc", "47 N 3", "47 41 E", "S 47 N", "-47 S", "47 60 N", "95", "47.5 30")) {
+            assertTrue(bad, parseCoord(bad, true).isNaN())
+        }
+        assertTrue(parseCoord("181 W", false).isNaN())
+        assertTrue(parseCoord("47 N", false).isNaN())
+    }
+
+    @Test fun a_needles_bands_there_and_back() {
+        val bands = listOf(Band("red", 0.0, 11.8), Band("yellow", 11.8, 12.2), Band("green", 12.2, 14.8))
+        assertEquals(bands, bandsOf(bandsJson(bands)))
+        // A band without a color is green; none at all is no bands.
+        assertEquals(listOf(Band("green", 1.0, 2.0)), bandsOf(JSONArray("""[{"lo":1,"hi":2}]""")))
+        assertEquals(emptyList<Band>(), bandsOf(null))
+    }
+
+    private val units = Units(JSONObject()) { true }
+    private val figures = StripFigures(speed = "5.2 kn", course = "Course" to "270°", depth = Shown("12.3", "m"), wind = null)
+    private fun route(json: String) = RouteInfo(JSONObject(json))
+
+    @Test fun the_strips_boat_figures_keep_their_place_without_a_value() {
+        assertEquals("5.2 kn", stripText("speed", null, units, figures))
+        assertEquals("270°", stripText("course", null, units, figures))
+        assertEquals("12.3 m", stripText("depth", null, units, figures))
+        assertEquals("—", stripText("wind", null, units, figures))
+        assertEquals("—", stripText("speed", null, units, StripFigures(null, null, null, null)))
+        assertNull(stripText("no such figure", null, units, figures))
+    }
+
+    @Test fun the_routes_figures_only_while_following() {
+        val idle = route("""{"following":false,"next":1,"remaining_m":1852}""")
+        for (id in listOf("next_distance", "next_time", "next_vmg", "end_distance", "end_arrival")) {
+            assertNull(id, stripText(id, idle, units, figures))
+            assertNull(id, stripText(id, null, units, figures))
+        }
+        val going = route("""{"following":true,"next":1,"remaining_m":3704,"to_next":{"distance_m":1852},"vmg_knots":4.5}""")
+        assertEquals("1.0 nm", stripText("next_distance", going, units, figures))
+        assertEquals("4.5 kn", stripText("next_vmg", going, units, figures))
+        assertEquals("2.0 nm", stripText("end_distance", going, units, figures))
+        // Following, but no arrival known yet (stopped): a dash, still in its place.
+        assertEquals("—", stripText("end_arrival", going, units, figures))
+    }
+
+    @Test fun the_strip_holds_three_or_five() {
+        assertEquals(3, stripDefaults(false).size)
+        assertEquals(stripMost(true), stripDefaults(true).size)
+        assertTrue(stripDefaults(true).containsAll(stripDefaults(false)))
+    }
+}

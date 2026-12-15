@@ -1,0 +1,12 @@
+// OpenWater Chartplotter imports and exports GPX files on a USB drive (FR-NAV-007, ADR-0009 §4).
+// A desktop's file manager would open the drive; a kiosk has none, and the app runs as a service
+// without a seat, which udisks2 asks a password of. So members of plugdev (who may use removable
+// drives) may open and close them without one.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-mount-other-seat" ||
+         action.id == "org.freedesktop.udisks2.filesystem-unmount-others") &&
+        subject.isInGroup("plugdev")) {
+        return polkit.Result.YES;
+    }
+});

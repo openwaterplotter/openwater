@@ -1,0 +1,33 @@
+[package]
+name = "charts"
+version = "0.1.0"
+description = "Chart manager: catalogues, area search, installed charts and their status (FR-ACQ-013, FR-CUR)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+enc.workspace = true
+serde_json.workspace = true
+# The installed charts' outlines merged into one shape (footprint.rs). MIT OR Apache-2.0.
+geo = { version = "0.33.1", default-features = false }
+quick-xml.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+# Downloads (download.rs). MIT OR Apache-2.0.
+# ureq's `rustls` feature would also bring Mozilla's list of authorities (webpki-roots); the
+# system's are used instead (platform-verifier below, Android's list in charts::download), so
+# TLS without a provider plus ring, which ureq names `_ring`.
+ureq = { version = "3.4.2", default-features = false, features = ["rustls-no-provider", "_ring"] }
+# NOAA's zipped cells (install.rs). MIT.
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# HTTPS checked by the system (download.rs, `root_certs`); on Android, its list of authorities
+# read from its files instead.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+ureq = { version = "3.4.2", default-features = false, features = ["platform-verifier"] }
+
+[lints]
+workspace = true

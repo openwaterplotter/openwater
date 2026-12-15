@@ -1,0 +1,16 @@
+[package]
+name = "units"
+version = "0.1.0"
+description = "Units, the Earth's size in nautical terms, and the civil calendar, shared by every crate"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

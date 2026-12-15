@@ -1,0 +1,37 @@
+// Lists what the Android release has in it ("DEP group:name:version" a line), for
+// tools/make-notices.py: gradlew -q -I tools\android-deps.init.gradle :app:owDeps
+allprojects { afterEvaluate { p ->
+    if (p.path == ":app") p.tasks.register("owDeps") {
+        def root = p.configurations.named("releaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent }
+        doLast {
+            def seen = [] as Set
+            def todo = [root.get()]
+            while (todo) {
+                def c = todo.pop()
+                if (!seen.add(c.id)) continue
+                c.dependencies.each { d ->
+                    if (d instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult) todo.push(d.selected)
+                    else throw new GradleException("not found: $d")
+                }
+            }
+            def ids = seen.findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                .collect { it.displayName }.sort()
+            // make-notices.py reads each library's licence from its POM, or its parent POMs',
+            // which Gradle doesn't download for libraries it resolves from their module metadata
+            // (AndroidX): ask for them and their parents, so they're in the cache on a fresh
+            // machine too.
+            def asked = [] as Set
+            def want = ids
+            while (want) {
+                asked.addAll(want)
+                def poms = p.configurations.detachedConfiguration(*want.collect { p.dependencies.create(it + "@pom") })
+                poms.transitive = false
+                want = poms.resolve().collect { f ->
+                    def parent = new groovy.xml.XmlSlurper().parse(f).parent
+                    parent.artifactId.text() ? "${parent.groupId.text()}:${parent.artifactId.text()}:${parent.version.text()}".toString() : null
+                }.findAll { it && !asked.contains(it) }.unique()
+            }
+            ids.each { println "DEP " + it }
+        }
+    }
+} }

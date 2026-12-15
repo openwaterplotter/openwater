@@ -1,0 +1,1 @@
+{"context":"vessels.urn:mrn:imo:mmsi:366000001","updates":[{"source":{"label":"n2k"},"$source":"n2k.115","timestamp":"2026-11-11T10:00:01.500Z","values":[{"path":"navigation.speedOverGround","value":3.2},{"path":"navigation.position","value":{"latitude":47.68,"longitude":-122.41}},{"path":"propulsion.main.revolutions","value":36.6},{"path":"","value":{"name":"Seabird"}}]}]}

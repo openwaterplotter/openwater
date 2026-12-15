@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+# Updates through the Pi's software updater: the source entry, when it is missing. Removed with
+# the package (postrm). Not a conffile: dpkg stops at a prompt for a conffile that was removed.
+if [ "$1" = configure ] && [ ! -e /etc/apt/sources.list.d/openwater.sources ]; then
+    cp /usr/lib/openwater-chartplotter/openwater.sources /etc/apt/sources.list.d/openwater.sources
+fi
+# Let a USB GPS that is already plugged in pick up the new access rule.
+if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=tty --action=add >/dev/null 2>&1 || true
+fi
+exit 0

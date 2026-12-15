@@ -1,0 +1,22 @@
+[package]
+name = "vessel"
+version = "0.1.0"
+description = "Signal K-shaped boat data store and own-ship state, with age and staleness (ADR-0008, FR-DAT-005, FR-NAV-001)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+latlon.workspace = true
+nmea0183.workspace = true
+ais = { workspace = true, features = ["nmea0183"] }
+n2k.workspace = true
+serde.workspace = true
+# Values of Signal K paths we don't understand pass through as JSON (ADR-0008).
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

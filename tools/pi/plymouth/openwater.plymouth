@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=OpenWater
+Description=OpenWater Chartplotter: the logo on navy, from power-on until the app draws
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/openwater
+ScriptFile=/usr/share/plymouth/themes/openwater/openwater.script

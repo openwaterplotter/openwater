@@ -1,0 +1,4 @@
+Other projects' licence texts and notices, collected so the apps can show and ship them.
+
+Each text is the licence of the project it names, and belongs to that project's authors. These
+files are reproduced as their licences require; they don't license anything in this repository.

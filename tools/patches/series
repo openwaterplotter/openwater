@@ -1,0 +1,26 @@
+# MapLibre Native Qt as every desktop build uses it (Windows: tools/build-maplibre-qt.ps1; Linux:
+# tools/build-desktop.sh; the Pi: tools/build-desktop-pi.sh). Only its Core and Quick parts are
+# built, both BSD-2-Clause (NFR-MNT-006). Change the pin deliberately, and say why in the commit.
+#
+# c3485f3 = maplibre-native-qt main of 2026-09-20 (v4.0.0 in development), core android-v13.4.0.
+commit c3485f3
+
+# Our changes (BSD-2 code, so local patches are fine), each applied once: a folder (in the
+# maplibre-native-qt checkout) and a file in tools/patches. After one changes, rebuild MapLibre.
+#
+# Setting `style` on a running map reloads it, so the app can switch to a rebuilt chart set
+# (FR-CHM-002).
+.                       maplibre-native-qt-reload-style.patch
+# A map's renderer is destroyed with its scene graph node, on the render thread where the OpenGL
+# context is current: destroying a dashboard's chart tile on the GUI thread, with no context,
+# crashed.
+.                       maplibre-native-qt-renderer-on-render-thread.patch
+# A map is never created with an empty size: a chart tile not laid out yet made MapLibre throw
+# "failed to resize: size is empty", uncaught, and the app ended at start.
+.                       maplibre-native-qt-map-minimum-size.patch
+# A style with no transitions places labels at once instead of repainting for 300 ms after every
+# change, so the map goes idle between a moving boat's positions (NFR-PERF-004).
+vendor/maplibre-native  maplibre-native-placement-no-fade.patch
+# A tile the MBTiles file doesn't have is drawn from its parent, overzoomed, not as nothing: past
+# where an area's most detailed chart stops, the map was blank.
+vendor/maplibre-native  maplibre-native-missing-tiles-overzoom.patch

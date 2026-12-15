@@ -1,0 +1,229 @@
+package com.openwaterplotter.chartplotter
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+
+// The Chart page over the map: its buttons, the helm strip, the wind's chip, the alarms,
+// and the drawer with the route, the messages and whatever was asked for (Layers, the wind, a
+// tap's card, a suggested route). AppScreen places it over the map when the page shows.
+
+/**
+ * `helm`, `askedCard`, `timeBar` and `alarms` are the shared panels (ChartPanels.kt; null: not
+ * shown); `lag`, what's still catching up with the time shown (ChartEffects.kt).
+ */
+@Composable
+internal fun ChartPageUi(
+    feed: CoreFeed, mapState: ChartMapState, card: TapCardState, timeline: TimelineState, routeEdit: RouteEditState,
+    drawer: DrawerState, trackSave: TrackSaveState, prefs: ChartPrefs, small: Boolean, phone: Boolean,
+    room: PaddingValues, lightTop: Boolean, lag: Lag, units: Units,
+    helm: (@Composable (Modifier, Boolean) -> Unit)?, askedCard: (@Composable () -> Unit)?,
+    timeBar: @Composable (Boolean, Boolean) -> Unit, alarms: (@Composable () -> Unit)?,
+    send: (JSONObject) -> Unit, onMapTap: (LatLng, Int, Int) -> Unit, closeCard: () -> Unit,
+    bannerAction: () -> Unit, answerOffer: (Boolean) -> Unit, windUsed: (() -> JSONObject?) -> Unit,
+    openCharts: () -> Unit,
+) {
+    val settings by feed::settings
+    val charts by feed::charts
+    val trackRecording by feed::trackRecording
+    val ships by feed::ships
+    val weather by feed::weather
+    val chartTide by feed::chartTide
+    val suggest by feed::suggest
+    val route by feed::route
+    val plan by feed::plan
+    val boat by feed::boat
+    val map by mapState::map
+    var following by mapState::following
+    var coveredNow by mapState::coveredNow
+    val windShow = mapState.windShow
+    var tideDismissed by card::tideDismissed
+    var coverChecked by card::coverChecked
+    var cardRect by card::cardRect
+    val timeOffset by timeline::offset
+    var timelineOpen by timeline::open
+    val planShift by timeline::planShift
+    var touched by timeline::touched
+    val selectedHazard by routeEdit::selectedHazard
+    var suggestReview by routeEdit::suggestReview
+    var routeSettingsOpen by routeEdit::settingsOpen
+    var barRect by routeEdit::barRect
+    var layersOpen by drawer::layersOpen
+    var windBoxOpen by drawer::windBoxOpen
+    var drawerOpen by drawer::open
+    var drawerFull by drawer::full
+    var bannerDismissed by drawer::bannerDismissed
+    val watchedShips by drawer::watchedShips
+    var openWatch by drawer::openWatch
+    var trackStopAsked by trackSave::stopAsked
+    val courseUp = settings.settingText("map.orientation") == "course_up"
+    val updatingWords = lag.words
+    val windUpdating = lag.wind
+    fun set(key: String, value: Any) = send(JSONObject().put("cmd", "settings_set").put("key", key).put("value", value))
+    val windOn = windShown(settings)
+    val windSheet = windBoxOpen && windOn
+    // The suggested route's card, while nothing else is asked (FR-NAV-015).
+    val suggestCard = suggestStage(suggest) == "done" && !route.following && route.points.isNotEmpty()
+    val askedKey = if (layersOpen) "layers" else if (windSheet) "wind" else if (askedCard == null && suggestCard) "suggest" else "card"
+    val inDrawer = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else if (drawerOpen) DrawerHome else null
+    // Closed, or something else in it: the next thing opens at its usual size.
+    LaunchedEffect(inDrawer) { if (drawerFull != null && drawerFull != inDrawer) drawerFull = null }
+    // The drawer's messages, what matters most first. The chart's status, else
+    // the offer (the desktop's: not both).
+    val messages = buildList {
+        val status = charts.takeIf {
+            !it.isNull("action") && it.optString("action").isNotEmpty() && it.isNull("job") && bannerKey(it) != bannerDismissed
+        }
+        val offer = charts.optJSONObject("offer")
+        if (status != null) add(DrawerMessage("status") { ChartStatusRow(status, bannerAction) { bannerDismissed = bannerKey(status) } })
+        else if (offer != null) add(DrawerMessage("offer") { ChartOfferRow(offer, answerOffer) })
+        charts.optJSONObject("job")?.let { job ->
+            add(DrawerMessage("charts") {
+                WordsMessage(jobText(job), onClick = { closeCard(); openCharts() }) { RowIcon(AppIcons.Chart, tc(0xFFEA580C)) }
+            })
+        }
+        trackRecording?.takeIf { it.opt("start_unix") is Number }?.let { rec ->
+            add(DrawerMessage("recording") {
+                RecordingRow(rec, units, trackStopAsked) {
+                    if (!trackStopAsked) trackStopAsked = true
+                    else {
+                        send(JSONObject().put("cmd", "track_stop").put("utc_offset_min", utcOffsetMin()))
+                        trackStopAsked = false
+                    }
+                }
+            })
+        }
+        ships.objects().filter { settings.settingOn("map.ais") && it.optLong("mmsi") in watchedShips }.takeIf { it.isNotEmpty() }?.let { views ->
+            add(DrawerMessage("watch") {
+                WatchRows(
+                    views, openWatch, units, settings.settingNumber("alarms.ships_distance"),
+                    onTap = { mmsi ->
+                        if (openWatch == mmsi) openWatch = 0L else {
+                            openWatch = mmsi
+                            // Into view, if it's off the screen.
+                            views.firstOrNull { it.optLong("mmsi") == mmsi }?.optJSONObject("position")?.let { p ->
+                                val at = LatLng(p.optDouble("lat"), p.optDouble("lon"))
+                                map?.let { mm -> if (!mm.projection.visibleRegion.latLngBounds.contains(at)) mm.animateCamera(CameraUpdateFactory.newLatLng(at), 400) }
+                            }
+                        }
+                    },
+                    onWatch = drawer::setWatching,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            })
+        }
+        windMessage(settings, weather, units, timeOffset)?.let { words ->
+            add(DrawerMessage("wind") {
+                WordsMessage(words, onClick = { layersOpen = false; closeCard(); windBoxOpen = true }) { RowIcon(AppIcons.Wind, LookSoft) }
+            })
+        }
+        updatingWords?.let { words ->
+            add(DrawerMessage("updating") {
+                WordsMessage(words) { CircularProgressIndicator(Modifier.size(18.dp), color = tc(0xFF8A5A12), strokeWidth = 2.5.dp) }
+            })
+        }
+        chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && !windShow.plain }?.let { tide ->
+            add(DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } })
+        }
+    }
+    // Nothing left in it: closed (shown so at once, and kept so for when something comes).
+    val drawerEmpty = messages.isEmpty() && route.points.isEmpty()
+    LaunchedEffect(drawerEmpty) { if (drawerEmpty) drawerOpen = false }
+    ChartOverlays(
+        small = small,
+        room = room,
+        lightTop = lightTop,
+        haze = timeOffset != 0.0,
+        helm = helm,
+        tools = {
+            MapButton(AppIcons.Layers, "Layers", {
+                if (!layersOpen) { windBoxOpen = false; closeCard() }
+                layersOpen = !layersOpen
+            }, selected = layersOpen)
+            MapButton(AppIcons.Time, "Time", {
+                if (timelineOpen) timeline.close(send) else { timelineOpen = true; drawerOpen = false; touched++ }
+            }, selected = timelineOpen)
+        },
+        zoomButtons = prefs.zoomButtonsShown(phone),
+        onZoom = { by -> map?.animateCamera(if (by > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), 250) },
+        onBoat = boat?.let { b -> { following = true; map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(b.lat, b.lon)), 400) } },
+        following = following,
+        courseUp = courseUp,
+        onOrientation = { up -> set("map.orientation", up) },
+        windChip = { modifier ->
+            WindChip(windOn, settings, weather, units, windUpdating, { on ->
+                if (!on) windBoxOpen = false else windUsed { map?.let(::windDownload) }
+                set("map.wind", on)
+            }, {
+                windUsed { map?.let(::windDownload) }
+                layersOpen = false
+                closeCard()
+                windBoxOpen = !windBoxOpen
+            }, modifier)
+        },
+        alarms = alarms,
+        asked = when {
+            layersOpen -> ({ LayersSheet(settings, ::set) { layersOpen = false } })
+            windSheet -> ({
+                WindSheet(
+                    settings, weather, units, timeOffset, ::set,
+                    onDownload = { map?.let { send(windDownload(it)) } },
+                    onCancel = { send(JSONObject().put("cmd", "weather_cancel")) },
+                    onClose = { windBoxOpen = false },
+                )
+            })
+            askedCard != null -> askedCard
+            suggestCard -> ({
+                SuggestCard(
+                    suggest ?: JSONObject(), route, units, selectedHazard, suggestReview, { suggestReview = it },
+                    onHazard = { h -> onMapTap(LatLng(h.optDouble("lat"), h.optDouble("lon")), -1, h.optInt("id")) },
+                    send = send,
+                )
+            })
+            else -> null
+        },
+        askedKey = askedKey,
+        onAskedClose = {
+            if (layersOpen) layersOpen = false else if (windSheet) windBoxOpen = false
+            else if (askedCard == null && suggestCard) send(JSONObject().put("cmd", "suggest_route_close"))
+            else closeCard()
+        },
+        route = if (route.points.isNotEmpty()) ({
+            RouteRow(
+                route, units, plan, timelineOpen, planShift,
+                messages = messages.size, onMessages = { drawerOpen = !drawerOpen },
+                onFollow = { on ->
+                    send(JSONObject().put("cmd", "route_follow").put("on", on))
+                    // Starting: to the boat, as the desktop's Follow does.
+                    if (on) boat?.let { b -> following = true; map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(b.lat, b.lon)), 400) }
+                },
+            )
+        }) else null,
+        routeMore = if (route.points.isNotEmpty()) ({ RouteMore(route, units) { routeSettingsOpen = true } }) else null,
+        messages = messages,
+        open = drawerOpen && !drawerEmpty,
+        full = drawerFull != null && drawerFull == inDrawer,
+        onStop = { stop ->
+            val what = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else DrawerHome
+            if (what == DrawerHome) drawerOpen = stop != DrawerStop.Folded
+            drawerFull = if (stop == DrawerStop.Full) what else null
+        },
+        // The sailor has moved the drawer: the map stays where it is.
+        onHeld = { coverChecked = true },
+        timeline = if (timelineOpen) ({ timeBar(false, windOn) }) else null,
+        onCardRect = { cardRect = it },
+        onBarRect = { barRect = it },
+        onCovered = { if (it != coveredNow) coveredNow = it },
+        mapBearing = mapState.bearing,
+    )
+}

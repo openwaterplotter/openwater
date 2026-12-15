@@ -1,0 +1,27 @@
+[package]
+name = "ais"
+version = "0.1.0"
+description = "AIS message decoding and encoding (FR-DAT-010, FR-SIM-006)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Reading messages out of !AIVDM/!AIVDO sentences, and writing them as sentences.
+default = ["nmea0183"]
+nmea0183 = ["dep:nmea0183"]
+
+[dependencies]
+thiserror.workspace = true
+latlon.workspace = true
+nmea0183 = { workspace = true, optional = true }
+
+[dev-dependencies.nmea0183]
+workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

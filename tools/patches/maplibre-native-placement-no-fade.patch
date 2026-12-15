@@ -1,0 +1,18 @@
+diff --git a/src/mbgl/text/placement.cpp b/src/mbgl/text/placement.cpp
+index 729e181c5fae..6256b3b0a3b5 100644
+--- a/src/mbgl/text/placement.cpp
++++ b/src/mbgl/text/placement.cpp
+@@ -1302,6 +1302,13 @@ const JointPlacement* Placement::getSymbolPlacement(const SymbolInstance& symbol
+ Duration Placement::getUpdatePeriod(const float zoom) const {
+     // Even if transitionOptions.duration is set to a value < 300ms, we still wait
+     // for this default transition duration before attempting another placement operation.
++    // ChartPlotter patch: except for a duration of 0 (no fades), which places labels on the
++    // next frame. While a placement waits, the map repaints every frame, so each data or
++    // camera change cost ~20 frames: with a boat underway (a change every second) the map
++    // never went idle.
++    if (transitionOptions.duration && *transitionOptions.duration == Duration::zero()) {
++        return Duration::zero();
++    }
+     const auto fadeDuration = std::max(util::DEFAULT_TRANSITION_DURATION,
+                                        transitionOptions.duration.value_or(util::DEFAULT_TRANSITION_DURATION));
+     return std::chrono::duration_cast<Duration>(fadeDuration * (1.0 - zoomAdjustment(zoom)));

@@ -1,0 +1,11 @@
+[package]
+name = "latlon"
+version = "0.1.0"
+description = "A position in degrees, shared by the NMEA 0183, NMEA 2000 and AIS crates"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+// OpenWater Chartplotter sets the device's time zone from its own Settings (FR-UI-014), with
+// nobody at a desktop to type a password on a kiosk, so members of netdev (the same people who
+// may set up its Wi-Fi) may change the time zone without one.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.timedate1.set-timezone" && subject.isInGroup("netdev")) {
+        return polkit.Result.YES;
+    }
+});

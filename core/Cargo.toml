@@ -1,0 +1,47 @@
+# chartcore: the shared Rust core (ADR-0002). One workspace, one crate per concern.
+[workspace]
+resolver = "3"
+members = ["units", "latlon", "nmea0183", "n2k", "ais", "vessel", "chartcore", "chartcore-ffi", "chartcore-uniffi", "enc", "charts", "settings", "tides", "gpx", "weather", "astro", "tz"]
+
+[workspace.package]
+edition = "2024"
+# The Rust CI tests with (.github/workflows/ci.yml); older ones may work but aren't tried.
+rust-version = "1.99"
+license = "MPL-2.0"
+publish = false
+
+# Versions live here once; crates opt in with `dep.workspace = true`.
+# Licences (NFR-MNT-006): thiserror MIT/Apache-2.0, proptest MIT/Apache-2.0 (tests only),
+# serde/serde_json MIT/Apache-2.0, tokio MIT, cxx MIT/Apache-2.0, rusqlite MIT (SQLite public
+# domain), quick-xml MIT.
+[workspace.dependencies]
+thiserror = "2"
+proptest = "1"
+# Test files in a folder of their own, removed afterwards (tests only). MIT OR Apache-2.0.
+tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "io-util", "macros"] }
+cxx = "1.0.205"
+rusqlite = { version = "0.41", features = ["bundled"] }
+quick-xml = "0.42.0"
+units = { path = "units" }
+latlon = { path = "latlon" }
+nmea0183 = { path = "nmea0183" }
+# Without reading and writing !AIVDM sentences unless a crate asks (`features = ["nmea0183"]`):
+# n2k needs only the messages.
+ais = { path = "ais", default-features = false }
+n2k = { path = "n2k" }
+vessel = { path = "vessel" }
+chartcore = { path = "chartcore" }
+gpx = { path = "gpx" }
+enc = { path = "enc" }
+charts = { path = "charts" }
+settings = { path = "settings" }
+tides = { path = "tides" }
+weather = { path = "weather" }
+astro = { path = "astro" }
+tz = { path = "tz" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,19 @@
+# ChartPlotter at power-on, full screen, no desktop (FR-UI-003). A user service (the pi user
+# has the display, GPU and touch through its video, render and input groups), started at boot
+# by "lingering". Installed by /opt/chartplotter/install-kiosk.sh.
+#
+# Restart=on-failure: a crash restarts it; stopping it on purpose (systemctl stop, a deploy's
+# pkill: SIGTERM counts as a clean stop) doesn't.
+[Unit]
+Description=ChartPlotter (kiosk)
+
+[Service]
+# Full screen always: a desktop's WAYLAND_DISPLAY imported into the user's services would
+# otherwise make run.sh open a window.
+Environment=QT_QPA_PLATFORM=eglfs
+ExecStart=/opt/chartplotter/run.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

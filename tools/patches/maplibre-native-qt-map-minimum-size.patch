@@ -1,0 +1,14 @@
+diff --git a/src/quick/plugins/map_quick_item.cpp b/src/quick/plugins/map_quick_item.cpp
+--- a/src/quick/plugins/map_quick_item.cpp
++++ b/src/quick/plugins/map_quick_item.cpp
+@@ -445,7 +445,9 @@ void MapQuickItemPrivate::initialize() {
+         return;
+     }
+ 
+-    const QSize viewportSize{static_cast<int>(q->width()), static_cast<int>(q->height())};
++    // Never empty: an item not laid out yet (zero or negative size) made MapLibre throw "failed to
++    // resize: size is empty" with nobody to catch it, and the app ended (OpenWater patch).
++    const QSize viewportSize = QSize{static_cast<int>(q->width()), static_cast<int>(q->height())}.expandedTo({minSize, minSize});
+     const qreal pixelRatio = q->window() != nullptr ? q->window()->devicePixelRatio() : 1.0;
+     m_map = std::make_unique<Map>(nullptr, m_settings, viewportSize, pixelRatio);
+     m_map->setConnectionEstablished();

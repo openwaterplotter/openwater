@@ -1,0 +1,20 @@
+[package]
+name = "n2k"
+version = "0.1.0"
+description = "NMEA 2000 from a network gateway: CAN frames, fast packets and PGNs (FR-DAT-002)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+thiserror.workspace = true
+latlon.workspace = true
+ais.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

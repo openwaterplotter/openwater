@@ -1,0 +1,7 @@
+Public domain.
+
+These files carry no copyright restrictions: they are either works of the United States
+government (NOAA's tide and current predictions and weather forecasts, 17 U.S.C. § 105) or
+data their authors placed in the public domain (Natural Earth, https://www.naturalearthdata.com).
+They may be used for any purpose without permission. Their sources are named in REUSE.toml and
+credited in the apps.

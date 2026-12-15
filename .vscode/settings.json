@@ -1,0 +1,9 @@
+{
+  // The Cargo workspace lives in core/, not the repo root.
+  "rust-analyzer.linkedProjects": ["core/Cargo.toml"],
+  // Show Rust tests in the Testing (flask) view; off by default in rust-analyzer.
+  "rust-analyzer.testExplorer": true,
+  // Lint with clippy on save, as CI does.
+  "rust-analyzer.check.command": "clippy",
+  "cmake.sourceDirectory": "${workspaceFolder}/app-desktop"
+}

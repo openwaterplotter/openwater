@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+# The update source goes with the program: its key is removed too, and apt would complain.
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -f /etc/apt/sources.list.d/openwater.sources
+fi
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+fi
+exit 0

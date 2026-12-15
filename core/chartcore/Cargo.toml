@@ -1,0 +1,84 @@
+[package]
+name = "chartcore"
+version = "0.1.0"
+description = "The running core: connections, vessel state, and the state-stream + commands API (ADR-0005)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+charts.workspace = true
+enc.workspace = true
+settings.workspace = true
+tides.workspace = true
+weather.workspace = true
+astro.workspace = true
+tz.workspace = true
+# Asking NOAA for forecasts (wind.rs): the same HTTP client and TLS as the charts crate's.
+# MIT OR Apache-2.0.
+# ureq's `rustls` feature would also bring Mozilla's list of authorities (webpki-roots); the
+# system's are used instead (platform-verifier below, Android's list in charts::download), so
+# TLS without a provider plus ring, which ureq names `_ring`.
+ureq = { version = "3.4.2", default-features = false, features = ["rustls-no-provider", "_ring"] }
+# Areas and distances on the map (chart_manager.rs, hazards.rs). MIT OR Apache-2.0.
+geo = { version = "0.33.1", default-features = false }
+nmea0183.workspace = true
+ais = { workspace = true, features = ["nmea0183"] }
+n2k.workspace = true
+vessel.workspace = true
+gpx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+# The core's log (logging.rs): the usual Rust logging front end, already built in
+# through rustls and ureq. MIT OR Apache-2.0.
+log = "0.4"
+# The Signal K server's WebSocket stream (signalk.rs; plain ws://, no TLS). MIT; futures-util
+# MIT OR Apache-2.0.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# Encrypted Signal K (signalk_net.rs, FR-DAT-003): TLS for the stream and the few HTTP calls,
+# with our own certificate check (a self-signed one trusted on first use, else the system's
+# authorities: rustls-platform-verifier, or on Android its list read by charts::download).
+# rustls, tokio-rustls, rustls-platform-verifier,
+# httparse: MIT OR Apache-2.0 (ISC for rustls too); ring: Apache-2.0 AND ISC. All already
+# built in through ureq and tungstenite except tokio-rustls.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+ring = "0.17"
+httparse = "1.10"
+# USB GPS and AIS receivers (usb_gps.rs). MPL-2.0.
+serialport = { version = "4.10.1", default-features = false }
+# A UDP port for broadcasts that other programs on this computer can share (connection.rs).
+# MIT OR Apache-2.0.
+socket2 = "0.6.5"
+# Finding Signal K servers on the network (discover.rs, mDNS). mdns-sd MIT OR Apache-2.0
+# (its own flume, mio, fastrand, socket-pktinfo: MIT or Apache-2.0); if-addrs MIT OR
+# BSD-3-Clause, this device's own networks, to pick a server's address on one of them.
+mdns-sd = { version = "0.21", default-features = false }
+if-addrs = "0.15"
+# This computer's temperatures, memory and disks for the dashboard (system.rs). MIT.
+sysinfo = { version = "0.39.6", default-features = false, features = ["system", "component", "disk"] }
+
+
+# Off Android: HTTPS checked by the system itself (signalk_net.rs, and wind.rs's ureq).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7"
+ureq = { version = "3.4.2", default-features = false, features = ["platform-verifier"] }
+# Dimming an HDMI monitor over DDC/CI (I2C) without unsafe code. MIT OR Apache-2.0.
+[target.'cfg(target_os = "linux")'.dependencies]
+i2cdev = "0.6.2"
+
+[dev-dependencies]
+# A self-signed certificate for the TLS tests (signalk_net.rs). MIT OR Apache-2.0.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+proptest.workspace = true
+tempfile.workspace = true
+# tokio's paused clock, for the timer tests (clock.rs). Same crate, MIT.
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

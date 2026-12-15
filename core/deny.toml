@@ -1,0 +1,50 @@
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/): the dependency licence rule
+# (NFR-MNT-006, hard rule 2) for the Rust core, checked in CI with
+#   cargo deny check licenses bans sources
+# and the security advisories, reported without stopping a build, with
+#   cargo deny check advisories
+# tools/make-notices.py applies the same allow-list when it writes the apps' notices.
+
+[graph]
+# What ships: the desktop and Pi apps (chartcore-ffi) and the Android app (chartcore-uniffi).
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+# Test-only crates (proptest and the like) aren't in the apps.
+exclude-dev = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "MPL-2.0",
+    "0BSD",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+# Our own crates (publish = false) are MPL-2.0 by the workspace; no need to check them.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Path dependencies within the workspace have no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[advisories]
+# Unmaintained crates are reported as warnings only for the workspace's direct dependencies.
+unmaintained = "workspace"

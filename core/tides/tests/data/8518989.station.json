@@ -1,0 +1,29 @@
+{
+  "count": 1,
+  "units": null,
+  "stations": [
+    {
+      "state": "NY",
+      "tidepredoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8518989/tidepredoffsets.json"
+      },
+      "type": "S",
+      "timemeridian": -75,
+      "reference_id": "8518995",
+      "timezonecorr": -5,
+      "id": "8518989",
+      "name": "Castleton",
+      "lat": 42.5333,
+      "lng": -73.7667,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": null,
+      "expand": null,
+      "tideType": ""
+    }
+  ],
+  "self": null
+}

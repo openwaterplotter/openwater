@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenWater Chartplotter
+GenericName=Chartplotter
+Comment=Marine charts and navigation for your boat
+Exec=openwater-chartplotter
+Icon=openwater-chartplotter
+Terminal=false
+Categories=Utility;Geography;
+Keywords=chart;chartplotter;boat;marine;nautical;GPS;sailing;
+StartupWMClass=ChartPlotter

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beside the clock and on notifications: the mark without its ring, bolder, as Android draws it small and in one color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.17"
+        android:scaleY="0.17"
+        android:translateX="-2.28"
+        android:translateY="-2.28">
+        <path
+            android:pathData="M18,84C42,62 62,62 84,84S126,106 150,84"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="16"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M30,122C50,104 66,104 84,122S118,140 138,122"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="13"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M84,14V48"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="13"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

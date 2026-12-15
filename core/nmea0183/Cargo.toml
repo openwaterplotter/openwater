@@ -1,0 +1,19 @@
+[package]
+name = "nmea0183"
+version = "0.1.0"
+description = "NMEA 0183 sentence parsing and encoding (FR-DAT-001, FR-DAT-009)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+thiserror.workspace = true
+latlon.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

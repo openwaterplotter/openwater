@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The OpenWater mark (brand/openwater-app-icon.svg), within what every launcher shows: the ring is 62 dp across. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.3857"
+        android:scaleY="0.3857"
+        android:translateX="21.601"
+        android:translateY="21.601">
+        <path
+            android:pathData="M6,84a78,78 0 1,0 156,0a78,78 0 1,0 -156,0"
+            android:strokeColor="#E8F1F5"
+            android:strokeWidth="5"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M22,92C44,74 62,74 84,92S124,110 146,92"
+            android:strokeColor="#4CC3C7"
+            android:strokeWidth="10"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M30,118C50,102 66,102 84,118S118,134 138,118"
+            android:strokeColor="#4CC3C7"
+            android:strokeAlpha="0.6"
+            android:strokeWidth="8"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M84,26V60"
+            android:strokeColor="#E8F1F5"
+            android:strokeWidth="6"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

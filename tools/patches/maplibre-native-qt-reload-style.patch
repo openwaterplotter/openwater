@@ -1,0 +1,17 @@
+diff --git a/src/quick/plugins/map_quick_item.cpp b/src/quick/plugins/map_quick_item.cpp
+index 05742b2..a413952 100644
+--- a/src/quick/plugins/map_quick_item.cpp
++++ b/src/quick/plugins/map_quick_item.cpp
+@@ -64,6 +64,12 @@ void MapQuickItem::setStyle(const QString &style) {
+         return;
+     }
+     d->m_style = style;
++    // Load the new style into a running map too (ChartPlotter patch). Style parameters are
++    // added again when it starts loading (onMapChanged, MapChangeWillStartLoadingMap).
++    if (d->m_map != nullptr) {
++        d->m_map->setStyleUrl(style);
++        update();
++    }
+ }
+ 
+ double MapQuickItem::zoomLevel() const {

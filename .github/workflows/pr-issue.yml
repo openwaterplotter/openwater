@@ -1,0 +1,27 @@
+# Every change is linked to an issue (CONTRIBUTING.md): a pull request's description names one,
+# "Fixes #12", "Part of #12" or the issue's link. Run again when the description is edited.
+# Skipped in a private repository, where only its owner makes pull requests.
+name: Issue linked
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: The description names an issue
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s' "$BODY" | grep -Eiq '(#[0-9]+|/issues/[0-9]+)'; then
+            echo "Linked."
+          else
+            echo "::error::Name the issue this change is for in the description: \"Fixes #12\" or \"Part of #12\" (CONTRIBUTING.md)."
+            exit 1
+          fi

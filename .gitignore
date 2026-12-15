@@ -1,0 +1,56 @@
+# Rust
+target/
+**/*.rs.bk
+
+# C++ / CMake / Qt
+build/
+build-*/
+out/
+CMakeUserPresets.json
+*.user
+*.user.*
+.qtcreator/
+compile_commands.json
+
+# Android / Gradle
+.gradle/
+local.properties
+*.apk
+*.aab
+.externalNativeBuild/
+.cxx/
+captures/
+
+# IDEs / OS
+.vs/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Large or downloaded test data (fetched by script, not committed)
+/testdata/downloads/
+*.mbtiles
+
+# Secrets: signing keys, certificates, their backups and password files
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.asc
+*-SECRET-*
+.env
+android-upload.properties
+# Claude Code's per-machine settings
+.claude/settings.local.json
+# How this machine's developer likes to work with Claude Code (CLAUDE.md says what it's for)
+CLAUDE.local.md
+
+# Reference documents kept locally, too big for GitHub (e.g. U.S. Chart No. 1, 104 MB).
+docs/ChartNo1.pdf
+
+/app-android/build/
+/app-android/app/build/

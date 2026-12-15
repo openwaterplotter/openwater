@@ -1,0 +1,34 @@
+[package]
+name = "chartcore-uniffi"
+version = "0.1.0"
+description = "Kotlin bindings for chartcore (UniFFI), used by the Android app (ADR-0002)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# A shared library (.so) the Android app loads, and a library for uniffi-bindgen to read the
+# interface from (library mode).
+[lib]
+name = "chartcore_uniffi"
+crate-type = ["cdylib", "lib"]
+
+# Writes the Kotlin side from the built library: the Android build runs it (app-android/app/build.gradle.kts).
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+chartcore.workspace = true
+enc.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# MPL-2.0.
+uniffi = { version = "0.32", features = ["cli"] }
+
+# The global allocator (see lib.rs), not on Android. MIT.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mimalloc = "0.1"
+
+# No `[lints] workspace = true` here: the workspace forbids `unsafe`, and the code UniFFI's
+# macros generate must use it to call across the language boundary, as chartcore-ffi's.

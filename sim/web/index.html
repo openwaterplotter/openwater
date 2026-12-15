@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chartsim</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f6f7f9; --text: #1b1f24; --muted: #5d6670;
+    --border: #d5d9de; --accent: #0b6bcb; --boat: #d9480f; --ok: #2b8a3e; --ship: #138a3d;
+    --warn: #e67700; --alarm: #c92a2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181c; --panel: #1d2126; --text: #e6e8eb; --muted: #9aa3ad;
+      --border: #333a42; --accent: #4dabf7; --boat: #ff8c42; --ok: #69db7c; --ship: #40c057;
+      --warn: #f08c00; --alarm: #e03131;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; }
+  #map { flex: 1; min-width: 0; }
+  aside { width: min(780px, 64vw); overflow-y: auto; padding: 16px;
+    background: var(--panel); border-left: 1px solid var(--border); }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+    margin: 20px 0 8px; }
+  .hint { color: var(--muted); margin: 0; }
+  label { display: block; margin: 10px 0 2px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); }
+  input[type=number] { width: 76px; padding: 4px 6px; border: 1px solid var(--border);
+    border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #status { font-weight: 600; }
+  #status.ok { color: var(--ok); }
+  pre { font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap;
+    word-break: break-all; margin: 0; padding: 8px; border-radius: 6px;
+    background: var(--bg); border: 1px solid var(--border); }
+  .boat svg { overflow: visible; }
+  .bow-handle { cursor: grab; }
+  .bow-handle div { width: 16px; height: 16px; border-radius: 50%; background: var(--bg);
+    border: 3px solid var(--boat); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .leaflet-dragging .bow-handle { cursor: grabbing; }
+  .steer-line { stroke: var(--boat); }
+  .beacon svg { overflow: visible; }
+  .beacon circle { fill: #e03131; stroke: white; stroke-width: 1.5; }
+  .beacon path { stroke: white; stroke-width: 2.5; }
+  .card.beacon-card { border-color: #e03131; }
+  .beacon-add { display: inline-flex; gap: 4px; align-items: center; }
+  .beacon-add select { font: inherit; padding: 5px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); }
+  .aid div { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #b03c95;
+    background: rgba(255,255,255,.6); }
+  .ship svg { overflow: visible; }
+  .ship path { fill: var(--ship); stroke: white; stroke-width: 1.5; }
+  .ship.selected path { stroke: var(--text); stroke-width: 2.5; }
+  .ship-name { background: none; border: 0; box-shadow: none; padding: 0 0 0 4px;
+    font-weight: 600; color: #1b1f24; text-shadow: 0 0 3px white, 0 0 3px white; }
+  .ship-name::before { display: none; }
+  /* Buttons filled and bold, so they don't read as input boxes. */
+  button { padding: 6px 12px; border: 0; border-radius: 6px; background: var(--border);
+    color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  button:hover { filter: brightness(.93); }
+  button:active { box-shadow: none; transform: translateY(1px); }
+  button.on { background: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.remove { background: none; box-shadow: none; font-weight: 400; padding: 4px 8px; }
+  .card input[type=number].minutes { width: 44px; }
+  .buttons { flex-wrap: wrap; margin-bottom: 8px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 8px 0;
+    background: var(--bg); }
+  .card.selected { border-color: var(--ship); box-shadow: 0 0 0 1px var(--ship); }
+  .card .row { margin: 4px 0; flex-wrap: wrap; }
+  .card input[type=text] { flex: 1; min-width: 0; padding: 4px 6px; font: inherit;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+  .card select { font: inherit; padding: 3px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); }
+  .card input[type=number] { width: 58px; }
+  .card .row { gap: 6px; }
+  .card select.type, .card select.status, .card select.aton { flex: 1; min-width: 0; }
+  .card .mmsi { color: var(--muted); font-size: 12px; }
+  /* Steering side by side, the boat's numbers on one line, ship cards in columns. */
+  .steer { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0 16px; }
+  @media (max-width: 900px) { .steer { grid-template-columns: 1fr; } }
+  dl.readout { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; }
+  dl.readout div { display: flex; gap: 6px; }
+  #ships { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;
+    margin-top: 8px; align-items: start; }
+  #ships .card { margin: 0; }
+  .card select { max-width: 100%; }
+  /* ---- Tabs: Boat & ships | Instruments | Signal K | NMEA 0183 ---- */
+  .tabs { display: flex; gap: 4px; margin: 12px 0 4px; border-bottom: 1px solid var(--border); }
+  .tabs { flex-wrap: wrap; }
+  .tabs button { background: none; box-shadow: none; border-radius: 6px 6px 0 0; color: var(--muted);
+    padding: 8px 12px; border-bottom: 3px solid transparent; }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px;
+    border-radius: 9px; background: var(--alarm); color: #fff; font-size: 11px; line-height: 18px; }
+  .tabs .badge[hidden] { display: none; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .seg { display: inline-flex; border-radius: 7px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .seg button { border-radius: 0; box-shadow: none; padding: 5px 10px; }
+  .seg button + button { border-left: 1px solid var(--panel); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets button { font-weight: 500; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .gcard { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 10px 12px; }
+  .gcard.off .inst, .gcard.off .derived { opacity: .45; }
+  .gcard header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-wrap: wrap; margin-bottom: 4px; }
+  .protos { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .switch.na { cursor: default; font-style: italic; opacity: .8; }
+  .switch.held { opacity: .45; cursor: default; }
+  .sending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 0;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+  .sending b { font-size: 13px; }
+  .sending .switch { font-size: 13px; color: var(--text); }
+  .sending .switch.na { color: var(--muted); }
+  .sending .switch.na { font-size: 12px; }
+  .sending.some-off { border-color: var(--warn); }
+  .sentences { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+  .tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px;
+    color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+  .tag.none { font-style: italic; border-style: dashed; }
+  .gcard h3 { margin: 0; font-size: 15px; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px;
+    cursor: pointer; user-select: none; }
+  .switch input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .inst { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 0;
+    border-top: 1px dashed var(--border); }
+  .inst:first-of-type { border-top: 0; }
+  .inst .name { font-size: 13px; }
+  .inst .now { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .inst .controls { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  .inst input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .inst input[type=number] { width: 78px; }
+  .inst .unit { width: 40px; color: var(--muted); font-size: 12px; }
+  .wob { padding: 3px 7px; font-weight: 500; font-size: 12px; }
+  .inst.alarm .now { color: var(--alarm); font-weight: 600; }
+  .inst.warn .now { color: var(--warn); font-weight: 600; }
+  .derived { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--panel);
+    display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-size: 12px; }
+  .derived dt { color: var(--muted); }
+  .derived dd { text-align: right; }
+  .alarms { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+  .alarms button { font-weight: 500; }
+  .alarms button.on { background: var(--alarm); color: #fff; animation: pulse 1s infinite alternate; }
+  @keyframes pulse { to { filter: brightness(1.25); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+  .chip { border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: 600; color: #fff; }
+  .chip.warn { background: var(--warn); }
+  .chip.alarm, .chip.emergency { background: var(--alarm); }
+  .muted { color: var(--muted); }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+  table.data td:nth-child(1) { width: 52%; }
+  table.data td:nth-child(2) { width: 20%; }
+  table.data td { padding: 3px 6px; border-top: 1px solid var(--border); vertical-align: top; }
+  table.data td:first-child { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  table.data td.v { text-align: right; white-space: pre; font-variant-numeric: tabular-nums; }
+  table.ais td:nth-child(1), table.targets td:nth-child(1) { width: 34%; }
+  table.ais td:nth-child(2) { width: 10%; text-align: right; white-space: nowrap; }
+  table.ais td:nth-child(3) { width: auto; font: 11px ui-monospace, Consolas, monospace;
+    color: var(--muted); overflow-wrap: anywhere; }
+  table.data td small { display: block; color: var(--muted); font-size: 11px; }
+  table.targets td:nth-child(2) { width: 36%; }
+  table.data td.raw { color: var(--muted); font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  .req { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0;
+    border-top: 1px solid var(--border); }
+  .req .who { flex: 1; min-width: 160px; }
+  .state { font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+  .state.PENDING { color: var(--warn); }
+  .state.APPROVED { color: var(--ok); }
+  .state.DENIED { color: var(--alarm); }
+  input.filter { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); font: inherit; margin-bottom: 6px; }
+  code { font: 12px ui-monospace, Consolas, monospace; background: var(--bg); padding: 1px 4px;
+    border-radius: 4px; border: 1px solid var(--border); }
+  @media (max-width: 640px) {
+    body { flex-direction: column; }
+    #map { flex: 1 1 55vh; }
+    aside { width: auto; max-width: none; border-left: 0; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+  <h1>chartsim</h1>
+  <p><span id="status">Connecting…</span></p>
+  <div class="sending" id="sending" title="Switch a whole protocol off, as if that network were unplugged; each group's own switches (Instruments tab) are kept for when it's on again">
+    <b>Sending</b>
+    <label class="switch"><input type="checkbox" data-protocol="signalk" checked>Signal K</label>
+    <label class="switch"><input type="checkbox" data-protocol="nmea0183" checked>NMEA 0183</label>
+    <label class="switch" title="As a network gateway sends it (RAW): TCP port 1457, and broadcast to UDP port 1457"><input type="checkbox" data-protocol="nmea2000" checked>NMEA 2000</label>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="boat" class="active">Boat &amp; ships</button>
+    <button data-tab="instruments">Instruments<span id="alarm-badge" class="badge" hidden></span></button>
+    <button data-tab="signalk">Signal K<span id="request-badge" class="badge" hidden></span></button>
+    <button data-tab="nmea">NMEA 0183</button>
+  </nav>
+
+  <section id="tab-boat">
+  <p class="hint">Click the map to place the boat; drag it to make it jump. Drag the
+    round handle ahead of the bow to steer (click the boat to steer it again after a ship).</p>
+  <h2>Boat</h2>
+  <div class="steer">
+    <div><label for="heading">Steer to (°T)</label>
+      <div class="row">
+        <input id="heading" type="range" min="0" max="359" step="1">
+        <input id="heading-n" type="number" min="0" max="359" step="1">
+      </div></div>
+    <div><label for="speed">Speed (knots)</label>
+      <div class="row">
+        <input id="speed" type="range" min="0" max="30" step="0.1">
+        <input id="speed-n" type="number" min="0" max="50" step="0.1">
+      </div></div>
+    <div><label for="variation" title="Magnetic variation, east positive">Variation (°E)</label>
+      <div class="row">
+        <input id="variation" type="number" min="-180" max="180" step="0.1">
+      </div></div>
+  </div>
+  <dl class="readout">
+    <div><dt>Lat</dt><dd id="lat">–</dd></div>
+    <div><dt>Lon</dt><dd id="lon">–</dd></div>
+    <div><dt>Heading</dt><dd id="heading-now">–</dd></div>
+    <div><dt>Rate of turn</dt><dd id="rot">–</dd></div>
+  </dl>
+
+  <h2>Ships (AIS)</h2>
+  <p class="hint">Add a ship, an aid to navigation or a rescue beacon, then click the map where
+    it goes. Click a ship to steer it with its handle; drag one to move it. They go out as AIS
+    (NMEA 0183) and over Signal K; switch either off on the Instruments tab's "AIS ships" card.</p>
+  <div class="row buttons">
+    <button id="add-ship">Add ship</button>
+    <button id="add-aid" title="An aid to navigation sending AIS, e.g. a virtual mark on a new wreck">Add aid</button>
+    <span class="beacon-add"><button id="add-beacon" title="A rescue beacon sending AIS">Add beacon</button>
+      <select id="beacon-kind" title="Which beacon"></select></span>
+    <button id="save-scenario">Save scenario</button>
+    <button id="load-scenario">Load scenario</button>
+    <input id="scenario-file" type="file" accept=".json,application/json" hidden>
+  </div>
+  <div id="ships"></div>
+
+  </section>
+
+  <section id="tab-nmea" hidden>
+  <p class="hint">What goes out as NMEA 0183: over TCP, which devices connect to (port 10110 unless
+    chartsim was started with --nmea-port), and as a UDP broadcast to the whole network (unless
+    --no-udp). Recordings play on ports of their own.</p>
+  <h2>Outputs</h2>
+  <dl>
+    <dt>NMEA 0183 TCP clients</dt><dd id="tcp-clients">–</dd>
+    <dt>NMEA 0183 TCP lines sent</dt><dd id="tcp-lines">–</dd>
+    <dt>NMEA 0183 UDP lines sent</dt><dd id="udp-lines">–</dd>
+    <dt>NMEA 0183 UDP errors</dt><dd id="udp-errors">–</dd>
+    <dt>NMEA 2000 TCP clients</dt><dd id="n2k-tcp-clients">–</dd>
+    <dt>NMEA 2000 TCP lines sent</dt><dd id="n2k-tcp-lines">–</dd>
+    <dt>NMEA 2000 UDP lines sent</dt><dd id="n2k-udp-lines">–</dd>
+    <dt>NMEA 2000 UDP errors</dt><dd id="n2k-udp-errors">–</dd>
+  </dl>
+
+  <div id="replays-section" hidden>
+    <h2>Recordings</h2>
+    <dl id="replays"></dl>
+  </div>
+
+  <h2>AIS: each ship's latest</h2>
+  <p class="hint">Ships report every 2 to 10 seconds (faster when fast or turning), aids and
+    beacons once a minute, so most seconds carry no AIS. These are each one's latest sentences.</p>
+  <p id="ais-off" class="hint warn" hidden>AIS is switched off for NMEA 0183 (Sending, at the top, or the
+    Instruments tab's "AIS ships"): these are made but not sent.</p>
+  <table class="data ais" id="ais-data"></table>
+
+  <h2>Last second's NMEA</h2>
+  <pre id="sentences"></pre>
+  </section>
+
+  <section id="tab-instruments" hidden>
+    <p class="hint">Each group goes out over Signal K (port 3000) and NMEA 0183 (TCP and UDP
+      port 10110, with the boat's GPS and AIS), each switched on its own; the tag on each value
+      says which NMEA 0183 sentence carries it. Drag a slider and watch it arrive. <b>~</b> makes
+      a value drift about like a real sensor; switching a group off is like unplugging its sensors
+      from that network.</p>
+    <div class="toolbar">
+      <span class="seg" id="units">
+        <button data-units="metric">Metric</button><button data-units="us">US</button>
+      </span>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="gcard" id="alarm-card">
+      <header><h3>Alarms</h3><span class="protos" id="alarm-protos"></span></header>
+      <p class="sentences">Signal K: notifications. NMEA 0183: ALR</p>
+      <div class="alarms" id="alarm-buttons"></div>
+      <div class="chips" id="alarm-chips"></div>
+    </div>
+    <div class="grid" id="groups" style="margin-top:12px"></div>
+  </section>
+
+  <section id="tab-signalk" hidden>
+    <h2>Server</h2>
+    <p id="sk-where" class="hint"></p>
+    <label class="switch" style="margin:10px 0; font-size:14px; color:var(--text)">
+      <input type="checkbox" id="sk-security"> Ask before sharing data (devices must be approved)
+    </label>
+    <h2>Devices asking for access</h2>
+    <div id="sk-requests"><p class="hint">None yet.</p></div>
+    <h2>Connected</h2>
+    <div id="sk-clients"><p class="hint">Nobody.</p></div>
+    <h2>Ships, aids and beacons (from AIS)</h2>
+    <p class="hint">Each under its own context: <code>vessels.…</code>, <code>atons.…</code> for an
+      aid, <code>sar.…</code> for a rescue beacon.</p>
+    <table class="data targets" id="sk-ships"></table>
+    <h2>Data being sent for our boat</h2>
+    <input class="filter" id="sk-filter" placeholder="Filter paths, e.g. propulsion or wind">
+    <table class="data" id="sk-data"></table>
+  </section>
+</aside>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/app.js"></script>
+<script src="/instruments.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# A USB GPS (a serial port: ttyACM*, ttyUSB*) is usable by whoever is signed in at this
+# computer, without being added to the dialout group first. OpenWater Chartplotter finds it by itself.
+SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*|ttyUSB[0-9]*", TAG+="uaccess"

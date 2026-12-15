@@ -1,0 +1,19 @@
+[package]
+name = "gpx"
+version = "0.1.0"
+description = "GPX 1.1 reading and writing: markers, routes and tracks (FR-NAV-007, ADR-0009)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+units.workspace = true
+thiserror.workspace = true
+quick-xml.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

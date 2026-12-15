@@ -1,0 +1,8 @@
+The OpenWater Chartplotter brand: the name "OpenWater", the logo, the app icons and the store
+artwork.
+
+These files are not licensed for reuse. They are in this repository so that the official builds
+can be made from it. You may not use them, or anything confusingly similar, for another product,
+including a fork of this code. See TRADEMARKS.md for what is and isn't allowed.
+
+The code is licensed separately, under the Mozilla Public License 2.0 (LICENSE).

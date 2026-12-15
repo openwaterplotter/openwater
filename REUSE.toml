@@ -1,0 +1,103 @@
+# Which licence covers which file (https://reuse.software). The code and documentation are
+# MPL-2.0; the entries below are the files that aren't, and the brand, which isn't licensed for
+# reuse (TRADEMARKS.md). The licence texts are in LICENSES/. Check with `reuse lint`.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The OpenWater Chartplotter authors"
+SPDX-License-Identifier = "MPL-2.0"
+
+# ---- The brand: the name, logo, icons and store artwork (TRADEMARKS.md) ----
+[[annotations]]
+path = [
+    "brand/**",
+    "app-android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+    "app-android/app/src/main/res/drawable/ic_launcher_monochrome.xml",
+    "app-android/app/src/main/res/mipmap-anydpi/ic_launcher.xml",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The OpenWater Chartplotter authors"
+SPDX-License-Identifier = "LicenseRef-OpenWater-Brand"
+
+[[annotations]]
+path = "brand/font/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)"
+SPDX-License-Identifier = "OFL-1.1"
+
+# ---- Bundled third-party code ----
+[[annotations]]
+path = "sim/web/vendor/leaflet/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2010-2023 Volodymyr Agafonkin", "2010-2011 CloudMade"]
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# Gradle's wrapper, which builds the Android app.
+[[annotations]]
+path = ["app-android/gradlew", "app-android/gradlew.bat", "app-android/gradle/wrapper/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "The Gradle authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# ---- Data from others ----
+# Time zone boundaries, from timezone-boundary-builder (OpenStreetMap data): a derived database.
+[[annotations]]
+path = "core/tz/data/zones.bin"
+precedence = "override"
+SPDX-FileCopyrightText = "timezone-boundary-builder contributors; OpenStreetMap contributors"
+SPDX-License-Identifier = "ODbL-1.0"
+
+# The world map's outlines: Natural Earth, public domain.
+[[annotations]]
+path = "style/basemap/*.geojson"
+precedence = "override"
+SPDX-FileCopyrightText = "Natural Earth (https://www.naturalearthdata.com)"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"
+
+# NOAA tide and current predictions, weather forecasts and test cells: works of the US
+# government. The ENC cells also come with NOAA's user agreement.
+[[annotations]]
+path = [
+    "core/tides/data/**",
+    "core/tides/tests/data/**",
+    "core/tides/fuzz/seeds/noaa/**",
+    "core/charts/fuzz/seeds/**",
+    "core/weather/testdata/**",
+    "core/weather/fuzz/seeds/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "NOAA (National Oceanic and Atmospheric Administration)"
+SPDX-License-Identifier = "LicenseRef-Public-Domain"
+
+[[annotations]]
+path = ["testdata/enc/**", "core/enc/fuzz/seeds/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "NOAA Office of Coast Survey"
+SPDX-License-Identifier = "LicenseRef-NOAA-ENC-User-Agreement"
+
+# canboatjs's test fixtures, the N2K decoder's known answers.
+[[annotations]]
+path = "core/n2k/testdata/canboatjs.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2019 Scott Bender"
+SPDX-License-Identifier = "Apache-2.0"
+
+# gpsd's AIS test messages, the AIS decoder's known answers.
+[[annotations]]
+path = "core/ais/testdata/gpsd.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2010 The GPSD project"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# ---- Other projects' licence texts and notices, as shipped with the apps ----
+[[annotations]]
+path = [
+    "app-desktop/licences/**",
+    "app-android/licenses/**",
+    "tools/licenses/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The authors named in each file"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"

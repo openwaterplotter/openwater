@@ -1,0 +1,36 @@
+# Fuzz targets for nmea0183 (hard rule 5, FR-DAT-009). Nightly + Linux only, so run
+# them in WSL with tools/fuzz.sh; see docs/setup/windows-dev-setup.md, step 7b.
+#
+# Licences (NFR-MNT-006): libfuzzer-sys MIT/Apache-2.0 (libFuzzer: Apache-2.0 with LLVM
+# exception). Fuzzing only, never shipped.
+[package]
+name = "nmea0183-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nmea0183 = { path = ".." }
+
+# Its own workspace, so the stable `cargo test` in core/ never tries to build it.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gsv_assembler"
+path = "fuzz_targets/gsv_assembler.rs"
+test = false
+doc = false
+bench = false

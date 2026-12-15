@@ -1,0 +1,33 @@
+# chartsim: boat simulator for testing ChartPlotter and other plotters (docs/04-simulator.md).
+# Its own workspace, next to core/; it uses the core's
+# encoders by path, so it tests them too (but not the decoders: docs/04-simulator.md).
+[package]
+name = "chartsim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"  # as core/Cargo.toml
+license = "MPL-2.0"
+publish = false
+
+# Licences (NFR-MNT-006): tokio MIT, axum MIT, serde/serde_json MIT/Apache-2.0,
+# mdns-sd MIT/Apache-2.0 (announces the Signal K server on the network), if-addrs
+# MIT/BSD-3-Clause (the addresses it announces).
+# The web UI vendors Leaflet 1.9.4 (BSD-2-Clause), see web/vendor/leaflet/LICENSE.
+[dependencies]
+nmea0183 = { path = "../core/nmea0183" }
+ais = { path = "../core/ais" }  # with its !AIVDM sentences (default)
+n2k = { path = "../core/n2k" }
+units = { path = "../core/units" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "fs"] }
+axum = { version = "0.8", features = ["ws"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+if-addrs = "0.15.0"
+mdns-sd = "0.21"
+
+[dev-dependencies]
+# Paused time in tests (replay timing without waiting).
+tokio = { version = "1", features = ["test-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"

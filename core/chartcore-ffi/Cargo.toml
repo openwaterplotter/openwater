@@ -1,0 +1,26 @@
+[package]
+name = "chartcore-ffi"
+version = "0.1.0"
+description = "C++ bindings for chartcore (cxx), used by the Pi/Windows app (ADR-0002)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# A static library that CMake (via Corrosion) links into app-desktop.
+[lib]
+name = "chartcore_ffi"
+crate-type = ["staticlib"]
+
+[dependencies]
+chartcore.workspace = true
+enc.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+cxx.workspace = true
+# The global allocator (see lib.rs). MIT.
+mimalloc = "0.1"
+
+# No `[lints] workspace = true` here: the workspace forbids `unsafe`, and the code that
+# #[cxx::bridge] generates must use it to call across the language boundary. Our own code
+# in this crate is still safe Rust; cxx checks the boundary's types at compile time.
