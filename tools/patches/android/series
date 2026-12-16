@@ -1,0 +1,15 @@
+# MapLibre Native for the Android app, built by tools/build-maplibre-android.ps1 in place of Maven
+# Central's (BSD-2-Clause, NFR-MNT-006). The desktop's MapLibre is pinned in ../series; Android's
+# release line has its own tags, and its source folders are named mln where the desktop's are mbgl,
+# so its patches are kept here.
+#
+# version names the build: app-android/app/build.gradle.kts uses it when it's there. Raise the
+# number after "openwater" whenever a patch here changes, so an older build isn't taken for it.
+tag     android-v13.7.1
+version 13.7.1-openwater.1
+
+# Our changes, each applied in the checkout's top folder. Why each is there: ../series.
+#
+# A tile the MBTiles file doesn't have is drawn from its parent, overzoomed, not as nothing: past
+# where an area's most detailed chart stops, the map was blank (issue #44).
+maplibre-native-missing-tiles-overzoom.patch

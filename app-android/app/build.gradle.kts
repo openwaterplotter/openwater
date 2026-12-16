@@ -24,6 +24,23 @@ val uploadKey = providers.environmentVariable("OPENWATER_ANDROID_KEY").orNull?.l
     Properties().apply { file(path).inputStream().use { load(it) } }
 }
 
+// MapLibre with our patches (tools/patches/android/series; without them the chart is blank past
+// the most detailed chart, issue #44), once tools/build-maplibre-android.ps1 has built it into
+// build/maplibre-android. Without it, Maven Central's of the same tag, with the same API: enough
+// for the unit tests (CI) and everyday debug builds, never for a release (below).
+val mapLibreSeries = rootProject.file("../tools/patches/android/series").readLines()
+val mapLibrePatched = mapLibreSeries.first { it.startsWith("version ") }.substringAfter(" ").trim()
+val mapLibreStock = mapLibreSeries.first { it.startsWith("tag ") }.substringAfter("android-v").trim()
+val mapLibreBuilt = rootProject.file("../build/maplibre-android/org/maplibre/gl/android-sdk/$mapLibrePatched").isDirectory
+val mapLibreVersion = if (mapLibreBuilt) mapLibrePatched else mapLibreStock
+// Checked before anything is built, so no release file is made without it.
+check(mapLibreBuilt || gradle.startParameter.taskNames.none { it.contains("Release") }) {
+    "A release needs MapLibre $mapLibrePatched: run tools/build-maplibre-android.ps1 first"
+}
+if (!mapLibreBuilt) {
+    logger.warn("MapLibre $mapLibrePatched not built (tools/build-maplibre-android.ps1): using Maven Central's $mapLibreStock")
+}
+
 android {
     namespace = "com.openwaterplotter.chartplotter"
     // Compiled against Android 37.2 (today's Compose needs it); runs on 29 and later.
@@ -113,8 +130,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     // The screen's state kept while Android makes the activity again (Apache-2.0).
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    // MapLibre Native for Android (BSD-2): the same renderer as the desktop app.
-    implementation("org.maplibre.gl:android-sdk:13.7.1")
+    // MapLibre Native for Android (BSD-2): the same renderer as the desktop app, with our patches
+    // when built (mapLibreVersion above), Maven Central's otherwise.
+    implementation("org.maplibre.gl:android-sdk:$mapLibreVersion")
     // UniFFI's Kotlin code calls the core through JNA (Apache-2.0, dual-licensed with LGPL-2.1;
     // used under Apache-2.0).
     implementation("net.java.dev.jna:jna:5.19.1@aar")

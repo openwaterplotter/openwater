@@ -23,6 +23,11 @@ Gradle builds everything (`app/build.gradle.kts`), under `app/build/generated/co
 from the core built for this computer, which has the same interface) and the map's assets (`mapAssets`). It needs Rust
 with `cargo install cargo-ndk`, the NDK version named in `build.gradle.kts`, and the map fonts
 (`python tools/fetch-fonts.py`). The script sets Windows' paths for it and installs. Test tablet: Dragon Touch MAX_10.
+**MapLibre:** the app takes MapLibre Native from `build/maplibre-android` when
+`tools\build-maplibre-android.ps1` has built it there: the tag in `tools/patches/android/series` with the patches it lists
+(without them the chart goes blank past the most detailed chart, issue #44). Run it once (long; it needs the NDK, CMake and
+compileSdk MapLibre names, from the SDK manager), and again after a patch or the tag changes. Without it, Gradle warns and
+takes Maven Central's build of the same tag, which is fine for the unit tests and everyday debug builds; a release build stops.
 Unit tests (`./gradlew testDebugUnitTest`) call the core built for this computer (numbers in the user's units come from
 it), which `coreBindings` builds; they need neither the NDK nor the fonts.
 UI tests (`app/src/androidTest/`) run on the emulator: `ANDROID_SERIAL=emulator-5554 ./gradlew connectedAndroidTest

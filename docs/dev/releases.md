@@ -28,9 +28,11 @@ Never publish a build made from a branch.
 
 Android (the Play Store's bundle, signed with the upload key the maintainer holds):
 ```
+powershell -ExecutionPolicy Bypass -File tools\build-maplibre-android.ps1      # once, and after a patch changes
 powershell -ExecutionPolicy Bypass -File tools\package-android.ps1 [-DevBuild]   # build\android\OpenWater_<version>.aab
 python tools/make-notices.py           # when dependencies change: the licence notices; commit them
 ```
+A release build stops if MapLibre with our patches isn't built (`docs/dev/android.md`).
 The version is the tag's (`v<x.y.z>`, or `android-v<x.y.z>` for Android only), and any other build is `x.y.z-dev`.
 It checks the same things as the others (`release-check.ps1 -Platform android`).
 

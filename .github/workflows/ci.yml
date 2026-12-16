@@ -170,13 +170,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
-      # MapLibre Native Qt takes long to build: kept until tools/patches changes.
+      # MapLibre Native Qt takes long to build: kept until its patches (not Android's) change.
       - name: MapLibre from the cache
         id: maplibre
         uses: actions/cache/restore@v6
         with:
           path: /opt/openwater-deps/maplibre-install
-          key: maplibre-trixie-x64-${{ hashFiles('tools/patches/**', 'tools/maplibre-source.sh', 'tools/build-desktop.sh') }}
+          key: maplibre-trixie-x64-${{ hashFiles('tools/patches/**', '!tools/patches/android/**', 'tools/maplibre-source.sh', 'tools/build-desktop.sh') }}
       - name: Build
         run: bash tools/build-desktop.sh build/ci
       - name: MapLibre into the cache
