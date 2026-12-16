@@ -11,6 +11,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // MapLibre with our patches, when tools/build-maplibre-android.ps1 has built it
+        // (app/build.gradle.kts says when it's used).
+        val mapLibre = file("../build/maplibre-android")
+        if (mapLibre.isDirectory) {
+            maven {
+                url = uri(mapLibre)
+                content { includeGroup("org.maplibre.gl") }
+            }
+        }
         google()
         mavenCentral()
     }

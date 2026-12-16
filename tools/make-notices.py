@@ -32,6 +32,7 @@ KEPT = ROOT / "tools" / "licenses"
 DESKTOP = ROOT / "app-desktop" / "licences"
 ANDROID = ROOT / "app-android" / "licenses" / "notices.json"
 CACHE = pathlib.Path(os.environ.get("GRADLE_USER_HOME", pathlib.Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
+# MapLibre Android's tag (tools/patches/android/series).
 MAPLIBRE = "13.7.1"
 DESKTOP_TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 ANDROID_TARGETS = ["aarch64-linux-android"]
@@ -248,7 +249,8 @@ def android_libraries(texts):
     for dep in deps:
         group, name, version = dep.split(":")
         if group == "org.maplibre.gl" and name == "android-sdk":
-            maplibre = version
+            # Ours (tools/patches/android/series) is the tag's source with patches: its notices too.
+            maplibre = version.split("-openwater")[0]
             continue
         # MapLibre's POMs say "BSD"; its LICENSE.md (kept in tools/licenses) is BSD 2-Clause.
         pom = {**POM, "BSD": "BSD-2-Clause"} if group == "org.maplibre.gl" else POM

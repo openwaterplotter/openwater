@@ -28,7 +28,8 @@ must be on `PATH`.
 **MapLibre patches:** MapLibre Native Qt's pinned commit and our local patches are listed, with why
 each is there, in `tools/patches/series`, which every build script reads (Windows, Linux, the Pi).
 After a patch changes, rebuild MapLibre (incremental, quick). The Pi then needs
-`deploy-pi.sh pi@<ip>`, not only the binary.
+`deploy-pi.sh pi@<ip>`, not only the binary. The Android app's MapLibre has its own list,
+`tools/patches/android/series`: a patch to MapLibre Native's core belongs in both.
 
 ## Where things live
 
