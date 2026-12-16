@@ -59,7 +59,9 @@ if ($Release) {
     $Version = $Release
 }
 if (-not $Version) {
-    $last = git -C $Repo describe --tags --abbrev=0 --match "*v[0-9]*" 2>$null
+    # With no tags git writes "No names found" to stderr, which "Stop" would turn into a
+    # terminating error (Windows PowerShell 5.1) before the fallback below is reached.
+    $last = & { $ErrorActionPreference = "Continue"; git -C $Repo describe --tags --abbrev=0 --match "*v[0-9]*" 2>$null }
     if ($LASTEXITCODE -eq 0 -and $last -match 'v(\d+\.\d+\.\d+)') {
         $Version = "$($Matches[1]).0"
     } else {
