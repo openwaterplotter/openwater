@@ -2257,6 +2257,10 @@ Item {
         enabled: chart.active && chart.showRoute
         visible: window.wps.length > 0 && (chart.overlaysShown || chart.onChartsPage) && !window.bench && chart.showRoute
         clip: true
+        // Zoomed out (FR-NAV-013): only shown, a thinner line with small dots, nothing to tap or
+        // drag. The route points' 64 px handles would cover the map there, and a small slip of
+        // a drag would move a point by kilometres.
+        readonly property bool far: map.zoomLevel < 8
         // Screen points of the waypoints; recomputed as the map moves (the bindings read
         // the map's coordinate and zoom through latLonToScreen).
         readonly property var pts: {
@@ -2286,7 +2290,7 @@ Item {
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 strokeColor: Theme.mkeep("#ffffff")
-                strokeWidth: 9
+                strokeWidth: routeLayer.far ? 5 : 9
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
@@ -2294,7 +2298,7 @@ Item {
             }
             ShapePath {
                 strokeColor: window.routeColour
-                strokeWidth: 5
+                strokeWidth: routeLayer.far ? 2.5 : 5
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
@@ -2411,7 +2415,7 @@ Item {
 
         // A "+" in the middle of each leg: a waypoint between.
         Repeater {
-            model: window.routeEditable ? window.wps.length - 1 : 0
+            model: window.routeEditable && !routeLayer.far ? window.wps.length - 1 : 0
             PlusHandle {
                 required property int index
                 readonly property point a: routeLayer.pts[index] || Qt.point(0, 0)
@@ -2427,8 +2431,8 @@ Item {
         Item {
             id: stub
             readonly property int n: window.wps.length
-            readonly property bool atEnd: window.routeEditable && window.selectedWp === n - 1
-            readonly property bool atStart: window.routeEditable && n > 1 && window.selectedWp === 0
+            readonly property bool atEnd: window.routeEditable && !routeLayer.far && window.selectedWp === n - 1
+            readonly property bool atStart: window.routeEditable && !routeLayer.far && n > 1 && window.selectedWp === 0
             visible: (atEnd || atStart) && (routeLayer.dragKind === "" || stubPlus.dragging)
             anchors.fill: parent
             readonly property point from: routeLayer.pts[atStart ? 0 : n - 1] || Qt.point(0, 0)
@@ -2497,6 +2501,7 @@ Item {
                     halo: true
                 }
                 TapHandler {
+                    enabled: !routeLayer.far
                     gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: window.openHazard(hz.modelData)
                 }
@@ -2519,11 +2524,12 @@ Item {
                 width: 64; height: 64
                 Rectangle {
                     anchors.centerIn: parent
-                    width: wp.isNext ? 34 : 28; height: width; radius: width / 2
+                    width: routeLayer.far ? 9 : wp.isNext ? 34 : 28; height: width; radius: width / 2
                     color: wp.isNext ? chart.nextColour : window.routeColour
-                    border.color: wp.selected ? Theme.mkeep("#1b1f24") : Theme.mkeep("#ffffff")
-                    border.width: wp.selected ? 3.5 : 2.5
+                    border.color: wp.selected && !routeLayer.far ? Theme.mkeep("#1b1f24") : Theme.mkeep("#ffffff")
+                    border.width: routeLayer.far ? 1.5 : wp.selected ? 3.5 : 2.5
                     Text {
+                        visible: !routeLayer.far
                         anchors.centerIn: parent
                         text: wp.index + 1
                         font.pixelSize: 14
@@ -2532,6 +2538,7 @@ Item {
                     }
                 }
                 TapHandler {
+                    enabled: !routeLayer.far
                     gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: {
                         window.selectedWp = wp.index
@@ -2545,7 +2552,7 @@ Item {
                 }
                 RouteDrag {
                     id: wpDrag
-                    enabled: window.routeEditable
+                    enabled: window.routeEditable && !routeLayer.far
                     kind: "move"
                     index: wp.index
                     origin: routeLayer.pts[wp.index] || Qt.point(0, 0)

@@ -158,7 +158,7 @@ pub fn items(cell: &Cell, zooms: std::ops::RangeInclusive<u8>) -> Vec<Item> {
         let Some(class) = f.class else { continue };
         // The traffic scheme's precautionary areas at every zoom their chart covers, whatever
         // its SCAMIN: NOAA has most of them from 1:30,000 only, and the circles say where
-        // traffic lanes meet.
+        // traffic lanes meet. The style shows the whole scheme from its own zoom (style.rs).
         let minz = if is_scheme_circle(f) {
             None
         } else {
