@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.runtime.rememberUpdatedState
 import android.content.Context
+import android.location.LocationManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
@@ -551,10 +552,11 @@ private fun AlarmsSection(schema: JSONArray, settings: JSONObject, state: JSONOb
         Text(AlarmsHelp, fontSize = 15.sp, color = Soft)
     }
     // Alarms sound without notifications (CoreService plays them); what's missing is the
-    // notification saying what sounds, with Silence, while the app is out of sight.
+    // notification saying what sounds, with Silence, while the app is out of sight. Only where an
+    // alarm can sound on this device: its Alarms on, or the anchor or timer being watched.
     val notifications by allowedNow(::notificationsAllowed)
     val allowNotifications = rememberAllowNotifications()
-    if (!notifications) Column(
+    if (!notifications && (on || reasons.isNotEmpty())) Column(
         Modifier.fillMaxWidth().background(tc(0xFFFDF0C4), RoundedCornerShape(10.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -820,8 +822,9 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
     val noLocal = net.optBoolean("no_local")
     // Off the boat network, the page is read-only: one button to make this network the boat's.
     val unlocked = net.optBoolean("trusted")
-    // Android gives the Wi-Fi's name only with location allowed (and Location on).
+    // Android gives the Wi-Fi's name only with location allowed and Location on.
     val location by allowedNow(::locationAllowed)
+    val locationOn by allowedNow { it.getSystemService(LocationManager::class.java)?.isLocationEnabled != false }
     // One for the page: only this device's GPS card shows it.
     val context = LocalContext.current
     val allowLocation = rememberAllowLocation { startCoreService(context) }
@@ -862,7 +865,9 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
             Text(
                 when {
                     here.isEmpty() && !location -> "Allow location (This device's GPS, below), so OpenWater can tell your boat's Wi-Fi from a marina's."
-                    here.isEmpty() -> "Turn on Location in Android's settings, so OpenWater can tell your boat's Wi-Fi from a marina's."
+                    here.isEmpty() && !locationOn -> "Turn on Location in Android's settings, so OpenWater can tell your boat's Wi-Fi from a marina's."
+                    // Both given: the name not read yet, or a network that hides it.
+                    here.isEmpty() -> "OpenWater can tell your boat's Wi-Fi from a marina's only by its name."
                     unlocked -> "Boat data is accepted from your designated boat Wi-Fi connection only."
                     else -> (if (boat.isNotEmpty()) "Your boat network is “$boat”. " else "") +
                         "Connections can only be set up and used on your boat network, so other networks, like a marina's, can't send this device data."

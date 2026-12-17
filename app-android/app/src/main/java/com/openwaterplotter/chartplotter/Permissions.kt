@@ -9,12 +9,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,9 +41,18 @@ private const val ASKED_AT_START = "asked_at_start"
 internal fun locationAllowed(context: Context) =
     context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-/** Notifications shown: refused when asked (Android 13 on), or turned off in Android's settings. */
-internal fun notificationsAllowed(context: Context) =
-    context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != false
+/**
+ * Alarm notifications shown: not refused when asked (Android 13 on), nor turned off in Android's
+ * settings, for the app or for its Alarms category alone. (No category yet: the service makes it
+ * when it first watches for alarms.)
+ */
+internal fun notificationsAllowed(context: Context): Boolean {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return true
+    return manager.areNotificationsEnabled() && alarmCategoryOn(manager)
+}
+
+private fun alarmCategoryOn(manager: NotificationManager) =
+    manager.getNotificationChannel(CoreService.ALARM_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
 /** The first run's question was answered on this device, even with "Not now". */
 internal fun markAsked(context: Context) {
@@ -78,43 +89,53 @@ private tailrec fun activityOf(context: Context): Activity? = when (context) {
 private fun rationale(context: Context, permission: String?) =
     permission != null && activityOf(context)?.shouldShowRequestPermissionRationale(permission) == true
 
+// Android says nothing of whether it showed its question. Refusing without one, it still opens
+// and closes its permission screen (taking the window's focus), in 0.3 s on the emulator; a
+// person reading the question and answering takes longer than this.
+private const val NO_QUESTION_MS = 1000L
+
 /**
  * What an Allow button does: Android's question for `permissions`, or, where Android shows none,
- * `settings`: nothing to ask (notifications before Android 13), given already (notifications
- * turned off in Android's settings), or refused for good. `onGiven` when one of them is given.
+ * its `settings()` page: nothing to ask (notifications before Android 13), given already
+ * (notifications turned off in Android's settings), or refused for good. `onGiven` when one of
+ * them is given.
  */
 @Composable
-internal fun rememberAllow(permissions: Array<String>, settings: Intent, onGiven: () -> Unit = {}): () -> Unit {
+internal fun rememberAllow(permissions: Array<String>, settings: () -> Intent, onGiven: () -> Unit = {}): () -> Unit {
     val context = LocalContext.current
     val given by rememberUpdatedState(onGiven)
     // While Android's question is up, a second tap does nothing. Kept over a rotation, as the
     // answer comes to the new activity.
     var asking by rememberSaveable { mutableStateOf(false) }
     var rationaleBefore by rememberSaveable { mutableStateOf(false) }
+    var askedAt by rememberSaveable { mutableLongStateOf(0L) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
         asking = false
+        val quick = SystemClock.elapsedRealtime() - askedAt < NO_QUESTION_MS
         when {
-            // No answer: the question was backed out of or cut short (Android's documented
-            // cancellation). It can be asked again.
-            got.isEmpty() -> {}
             // Approximate location instead of precise is an answer too.
             got.values.any { it } -> given()
-            // Refused with no explanation wanted before or after: Android refused without showing
-            // its question (twice refused, "Don't ask again", or set in its settings), so its
-            // settings are where this can be changed. A refusal to a question that was shown
-            // leaves the explanation wanted, or follows one that was, and stays an answer.
-            !rationaleBefore && !rationale(context, permissions.firstOrNull()) -> runCatching { context.startActivity(settings) }
+            // Closed or cut short (Android's documented cancellation): ask again next time.
+            got.isEmpty() -> {}
+            // Refused at once, with no explanation wanted before or after (Android wants one
+            // after a first refusal, and shows its question while it does): Android refused
+            // without asking (refused twice, "Don't ask again", or set in its settings), so its
+            // settings are where this can change. A question closed unanswered also comes back
+            // refused with none wanted, but not this quickly.
+            quick && !rationaleBefore && !rationale(context, permissions.firstOrNull()) ->
+                runCatching { context.startActivity(settings()) }
         }
     }
-    return remember(permissions.toList(), settings) {
+    return remember {
         {
             val granted = permissions.isNotEmpty() &&
                 permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
             when {
                 asking -> {}
-                permissions.isEmpty() || granted -> runCatching { context.startActivity(settings) }
+                permissions.isEmpty() || granted -> runCatching { context.startActivity(settings()) }
                 else -> {
                     rationaleBefore = rationale(context, permissions.first())
+                    askedAt = SystemClock.elapsedRealtime()
                     asking = true
                     ask.launch(permissions)
                 }
@@ -128,17 +149,27 @@ internal fun rememberAllow(permissions: Array<String>, settings: Intent, onGiven
 internal fun rememberAllowLocation(onGiven: () -> Unit = {}): () -> Unit {
     val context = LocalContext.current
     val permissions = remember { arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) }
-    val settings = remember { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)) }
+    val settings = { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)) }
     return rememberAllow(permissions, settings, onGiven)
 }
 
-/** Allow notifications: asked from Android 13 on; before it, only Android's settings turn them on. */
+/**
+ * Allow notifications: asked from Android 13 on; before it, only Android's settings turn them on.
+ * With the app's notifications on and only its Alarms category off, that category's page.
+ */
 @Composable
 internal fun rememberAllowNotifications(): () -> Unit {
     val context = LocalContext.current
     val permissions = remember { if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray() }
-    val settings = remember {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    val settings = {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager != null && manager.areNotificationsEnabled() && !alarmCategoryOn(manager)) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, CoreService.ALARM_CHANNEL)
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
     }
     return rememberAllow(permissions, settings)
 }

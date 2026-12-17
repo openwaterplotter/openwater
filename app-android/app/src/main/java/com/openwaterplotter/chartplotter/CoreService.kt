@@ -410,8 +410,7 @@ class CoreService : Service() {
         }
     }
 
-    private fun hasLocation() =
-        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun hasLocation() = locationAllowed(this)
 
     /**
      * Each connection's last damaged line, logged once (the core's last_bad): what a device
@@ -502,7 +501,7 @@ class CoreService : Service() {
             "ships" to "ships passing close", "beacons" to "rescue beacons", "dangers" to "dangers ahead",
         )
         const val SILENCE = "com.openwaterplotter.chartplotter.SILENCE"
-        private const val ALARM_CHANNEL = "alarms"
+        internal const val ALARM_CHANNEL = "alarms"
         private const val ALARM_NOTIFICATION = 2
     }
 }

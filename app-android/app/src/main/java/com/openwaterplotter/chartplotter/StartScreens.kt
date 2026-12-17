@@ -151,7 +151,7 @@ private data class OwnGps(val has: Boolean, val allowed: Boolean, val on: Boolea
 
 private fun ownGps(context: Context) = OwnGps(
     context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS),
-    context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+    locationAllowed(context),
     context.getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true,
 )
 
