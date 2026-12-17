@@ -2592,8 +2592,11 @@ Item {
                                Math.max(shipOverlay.cy, shipOverlay.height - shipOverlay.cy)) + 10
             transformOrigin: Item.Bottom
             rotation: shipOverlay.course
+            // Smoothed edges: turned to the course, a plain Rectangle's edges are stair steps
+            // (MapLibre smooths the map's own line, and Android's).
             Rectangle {
                 anchors.fill: parent
+                antialiasing: true
                 color: Theme.mkeep("#e0201b")
             }
             Rectangle {
