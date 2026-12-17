@@ -2466,13 +2466,15 @@ Item {
 
         // The hazards to verify (FR-NAV-015): a yellow triangle where the route
         // passes each, until it's acknowledged. The one picked in the suggested route's list is
-        // larger, in a ring. Tap: its card, with what it is and Ack.
+        // larger, in a ring. Tap: its card, with what it is and Ack. Zoomed out (routeLayer.far) it
+        // shrinks to the route points' size and goes over them, so a hazard at a point still shows.
         Repeater {
             model: window.routeHazards
             Item {
                 id: hz
                 required property var modelData
-                readonly property bool picked: window.selectedHazard === modelData.id
+                readonly property bool picked: window.selectedHazard === modelData.id && !routeLayer.far
+                z: routeLayer.far ? 1 : 0
                 readonly property point at: {
                     const z = map.zoomLevel, c = map.coordinate, b = chart.mapBearing
                     return chart.latLonToScreen(modelData.at[0], modelData.at[1])
@@ -2497,7 +2499,7 @@ Item {
                 HazardMark {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -size * 0.08
-                    size: hz.picked ? 32 : 24
+                    size: routeLayer.far ? 11 : hz.picked ? 32 : 24
                     halo: true
                 }
                 TapHandler {

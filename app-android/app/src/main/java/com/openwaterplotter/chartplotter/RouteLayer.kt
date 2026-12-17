@@ -114,8 +114,8 @@ internal fun addRouteLayers(style: Style, context: Context) {
     style.addLayer(SymbolLayer("route-plus", "route-plus").withProperties(*free, PropertyFactory.iconImage("route-plus"))
         .also { it.minZoom = RouteDetailZoom })
     // A hazard to verify (FR-NAV-015): a yellow triangle where the route passes it; the one
-    // being looked at larger.
-    style.addLayer(SymbolLayer("route-hazards", "route-hazards").withProperties(*free,
+    // being looked at larger. Zoomed out, route-hazards-far instead.
+    style.addLayer(SymbolLayer("route-hazards", "route-hazards").also { it.minZoom = RouteDetailZoom }.withProperties(*free,
         PropertyFactory.iconImage("route-hazard"),
         PropertyFactory.iconSize(Expression.switchCase(Expression.get("picked"), Expression.literal(1.0), Expression.literal(0.75)))))
     val isNext = Expression.get("next")
@@ -132,6 +132,9 @@ internal fun addRouteLayers(style: Style, context: Context) {
         PropertyFactory.textSize(14f),
         PropertyFactory.textColor(Expression.switchCase(isNext, Expression.literal(Theme.hex("#1b1f24")), Expression.literal(Theme.hex("#ffffff")))),
     ))
+    // Zoomed out, the hazards at the route points' size and over them, so one at a point shows.
+    style.addLayer(SymbolLayer("route-hazards-far", "route-hazards").also { it.maxZoom = RouteDetailZoom }.withProperties(*free,
+        PropertyFactory.iconImage("route-hazard"), PropertyFactory.iconSize(0.33f)))
 }
 
 /**
