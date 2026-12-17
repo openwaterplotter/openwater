@@ -722,9 +722,10 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
         }
 
         // The first run, or only its safety notice (once the settings are known: someone who has
-        // used the app before may have accepted it). Over everything else but an alarm.
+        // used the app before may have accepted it), or only its Allow step (a restored device).
+        // Over everything else but an alarm.
         val notice = FirstRun.step == 1 || (settings.length() > 0 && !settings.settingOn("app.notice_accepted") && !noticeAccepted)
-        if (notice || FirstRun.step > 0) StartScreens(
+        if (notice || FirstRun.step > 0 || FirstRun.allowAlone) StartScreens(
             notice, settingsState, settings, prefs, phone, ::send,
             alarm = if (alarmsShown) ({
                 // (Without Show: the chart is behind these.)

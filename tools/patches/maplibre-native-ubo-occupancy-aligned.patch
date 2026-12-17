@@ -1,0 +1,35 @@
+diff --git a/src/mbgl/gl/buffer_allocator.cpp b/src/mbgl/gl/buffer_allocator.cpp
+index 975af80c633e..56c945b77091 100644
+--- a/src/mbgl/gl/buffer_allocator.cpp
++++ b/src/mbgl/gl/buffer_allocator.cpp
+@@ -185,7 +185,7 @@ public:
+             }
+ 
+             refs.emplace_back(bufObj, bufferIndex, bufPtr, size_);
+-            occupancyBytes += size_;
++            occupancyBytes += occupancyCost(size_);
+             return &refs.back();
+         }
+ 
+@@ -208,8 +208,19 @@ public:
+ #endif
+             bufObj->setOwner(nullptr);
+ 
+-            assert(occupancyBytes >= bufObj->getSize());
+-            occupancyBytes -= bufObj->getSize();
++            const auto cost = occupancyCost(bufObj->getSize());
++            assert(occupancyBytes >= cost);
++            occupancyBytes -= cost;
++        }
++
++        // ChartPlotter patch (maplibre/maplibre-native#4433): occupancy is counted in the page
++        // space an allocation takes, aligned as write() advances `pointer`. Counted unaligned, a
++        // full page on a GPU with a large UBO alignment (256 on the Raspberry Pi's V3D) looked
++        // nearly empty, so defragment() moved its refs to fresh pages again and again and the
++        // pool grew without end: the app's memory rose ~3 MB a minute until Linux closed it.
++        size_t occupancyCost(size_t size_) const noexcept {
++            const auto alignment = allocator.sharedBufferAlignment;
++            return alignment ? align(size_, alignment) : size_;
+         }
+ 
+         // Align a pointer on a set block size

@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -31,16 +30,9 @@ class MainActivity : ComponentActivity() {
         val core = CoreHolder.get(this)
         readOpen(intent)
         setContent { MaterialTheme(colorScheme = appColors()) { AppScreen(core, openAsked) } }
-        // The GPS and the notification need asking for; the service starts either way, in
-        // onStart (without the GPS, it still keeps the network data coming with the screen off).
-        // On the first run, its second step says why, then asks (StartScreens). After it, Android
-        // is asked here once: an answer, even no, is kept, and Settings can ask again.
-        val wanted = permissionsWanted(this)
-        val prefs = getSharedPreferences("permissions", MODE_PRIVATE)
-        if (FirstRun.step == 0 && wanted.isNotEmpty() && !prefs.getBoolean(ASKED_AT_START, false)) {
-            prefs.edit().putBoolean(ASKED_AT_START, true).apply()
-            askPermissions.launch(wanted.toTypedArray())
-        }
+        // The GPS and notifications are asked for in the first run, after saying why, and after
+        // that only from Settings' Allow buttons (Permissions.kt): never here, so a "Not now"
+        // stays one. The service starts either way, in onStart.
     }
 
     // The phone going into or out of dark mode (at sunset, say) changes the colors in place: the
@@ -53,9 +45,6 @@ class MainActivity : ComponentActivity() {
     private fun readDarkMode(c: Configuration) {
         Theme.phoneDark = (c.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
-
-    private val askPermissions =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { startCoreService(this) }
 
     // On screen or not: the service notifies an alarm only while the app is out of sight (on
     // screen, its red card says it).
@@ -83,7 +72,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val OPEN = "open"
         const val OPEN_ALARMS = "alarms"
-        private const val ASKED_AT_START = "asked_at_start"
     }
 
     override fun onStop() {

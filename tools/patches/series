@@ -25,3 +25,8 @@ vendor/maplibre-native  maplibre-native-placement-no-fade.patch
 # A tile the MBTiles file doesn't have is drawn from its parent, overzoomed, not as nothing: past
 # where an area's most detailed chart stops, the map was blank.
 vendor/maplibre-native  maplibre-native-missing-tiles-overzoom.patch
+# The OpenGL uniform buffer pool counts a page's use in aligned bytes, as it fills it: counted
+# unaligned, on the Pi's GPU (alignment 256) the pool grew without end and Linux closed the app
+# within a day (maplibre/maplibre-native#4433, not merged upstream). Not in android/series: the
+# Android library is MapLibre's Vulkan build, which doesn't use this pool.
+vendor/maplibre-native  maplibre-native-ubo-occupancy-aligned.patch

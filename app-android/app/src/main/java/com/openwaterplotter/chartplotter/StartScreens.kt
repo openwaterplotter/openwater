@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,6 +89,14 @@ internal object FirstRun {
     var step by mutableIntStateOf(0)
         private set
 
+    /**
+     * Set up, yet this device never asked for location and notifications: a device restored from
+     * a backup (settings.db comes back, the first run's progress doesn't). Its Allow step is
+     * shown once, on its own.
+     */
+    var allowAlone by mutableStateOf(false)
+        private set
+
     private fun prefs(context: Context) = context.getSharedPreferences("first_run", Context.MODE_PRIVATE)
 
     /**
@@ -100,6 +107,11 @@ internal object FirstRun {
         val p = prefs(context)
         if (!p.contains(STEP)) p.edit().putInt(STEP, if (File(context.filesDir, "settings.db").exists()) 0 else 1).commit()
         step = p.getInt(STEP, 0)
+        allowAlone = step == 0 && !askedOnThisDevice(context) && permissionsWanted(context).isNotEmpty()
+    }
+
+    fun allowDone() {
+        allowAlone = false
     }
 
     fun go(context: Context, to: Int) {
@@ -139,7 +151,7 @@ private data class OwnGps(val has: Boolean, val allowed: Boolean, val on: Boolea
 
 private fun ownGps(context: Context) = OwnGps(
     context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS),
-    context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+    locationAllowed(context),
     context.getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true,
 )
 
@@ -154,14 +166,14 @@ internal fun StartScreens(
     alarm: (@Composable () -> Unit)?, onAccept: () -> Unit, onCharts: () -> Unit,
 ) {
     val context = LocalContext.current
-    val step = if (notice) 1 else FirstRun.step
+    val step = if (notice) 1 else if (FirstRun.step == 0 && FirstRun.allowAlone) 2 else FirstRun.step
     var connecting by remember { mutableStateOf(false) }
     if (step != 3 && connecting) connecting = false
     fun go(to: Int) = FirstRun.go(context, to)
     fun back() {
         when {
             connecting -> connecting = false
-            step > 1 -> go(step - 1)
+            step > 1 && FirstRun.step > 0 -> go(step - 1)
             else -> (context as? Activity)?.moveTaskToBack(true)
         }
     }
@@ -191,7 +203,8 @@ internal fun StartScreens(
                                 onAccept()
                                 if (FirstRun.step == 1) go(2)
                             }
-                            "2" -> AllowStep(alarm, { back() }) { go(3) }
+                            "2" -> if (FirstRun.step == 2) AllowStep(2, alarm, { back() }) { go(3) }
+                            else AllowStep(0, alarm, null) { FirstRun.allowDone() }
                             "3" -> PositionStep(state, phone, alarm, { back() }, onFind = { connecting = true }) { go(4) }
                             "connect" -> ConnectStep(state, send, alarm, { connecting = false }) { connecting = false }
                             "4" -> AlarmsStep(settings, send, alarm, { back() }) { go(5) }
@@ -300,7 +313,7 @@ private fun NoticeStep(step: Int, alarm: (@Composable () -> Unit)?, onAccept: ()
  * 2. Why, before Android asks. The service starts whatever the answer: boat data needs neither.
  */
 @Composable
-private fun AllowStep(alarm: (@Composable () -> Unit)?, onBack: () -> Unit, onNext: () -> Unit) {
+private fun AllowStep(step: Int, alarm: (@Composable () -> Unit)?, onBack: (() -> Unit)?, onNext: () -> Unit) {
     val context = LocalContext.current
     fun next() {
         startCoreService(context)
@@ -308,12 +321,17 @@ private fun AllowStep(alarm: (@Composable () -> Unit)?, onBack: () -> Unit, onNe
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { next() }
     StartPage(
-        2, "Two things to allow", alarm,
+        step, "Two things to allow", alarm,
         StartButton("Continue") {
+            markAsked(context)
             val wanted = permissionsWanted(context)
             if (wanted.isEmpty()) next() else ask.launch(wanted.toTypedArray())
         },
-        StartButton("Not now") { next() }, onBack,
+        StartButton("Not now") {
+            markAsked(context)
+            next()
+        },
+        onBack,
     ) {
         StartItem(AppIcons.Pin, "Location", "Shows where you are, and recognizes your boat's Wi-Fi.")
         StartItem(AppIcons.Bell, "Notifications", "Shows alarms while you're in another app.")
@@ -326,16 +344,7 @@ private fun AllowStep(alarm: (@Composable () -> Unit)?, onBack: () -> Unit, onNe
 @Composable
 private fun AllowLocation() {
     val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
-        val given = got[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (given) startCoreService(context)
-        else if ((context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) == false) {
-            open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-        }
-    }
-    DrawerButton("Allow location", ButtonLook.Tonal, {
-        ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }, Modifier.fillMaxWidth(), fill = true)
+    DrawerButton("Allow location", ButtonLook.Tonal, rememberAllowLocation { startCoreService(context) }, Modifier.fillMaxWidth(), fill = true)
 }
 
 private fun open(context: Context, intent: Intent) {
