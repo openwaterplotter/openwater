@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -311,7 +310,10 @@ private fun AllowStep(alarm: (@Composable () -> Unit)?, onBack: () -> Unit, onNe
         2, "Two things to allow", alarm,
         StartButton("Continue") {
             val wanted = permissionsWanted(context)
-            if (wanted.isEmpty()) next() else ask.launch(wanted.toTypedArray())
+            if (wanted.isEmpty()) next() else {
+                markAsked(context, wanted)
+                ask.launch(wanted.toTypedArray())
+            }
         },
         StartButton("Not now") { next() }, onBack,
     ) {
@@ -326,16 +328,7 @@ private fun AllowStep(alarm: (@Composable () -> Unit)?, onBack: () -> Unit, onNe
 @Composable
 private fun AllowLocation() {
     val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
-        val given = got[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        if (given) startCoreService(context)
-        else if ((context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) == false) {
-            open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-        }
-    }
-    DrawerButton("Allow location", ButtonLook.Tonal, {
-        ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }, Modifier.fillMaxWidth(), fill = true)
+    DrawerButton("Allow location", ButtonLook.Tonal, rememberAllowLocation { startCoreService(context) }, Modifier.fillMaxWidth(), fill = true)
 }
 
 private fun open(context: Context, intent: Intent) {

@@ -550,6 +550,23 @@ private fun AlarmsSection(schema: JSONArray, settings: JSONObject, state: JSONOb
         }
         Text(AlarmsHelp, fontSize = 15.sp, color = Soft)
     }
+    // Alarms sound without notifications (CoreService plays them); what's missing is the
+    // notification saying what sounds, with Silence, while the app is out of sight.
+    val notifications by allowedNow(::notificationsAllowed)
+    val allowNotifications = rememberAllowNotifications()
+    if (!notifications) Column(
+        Modifier.fillMaxWidth().background(tc(0xFFFDF0C4), RoundedCornerShape(10.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.Warn, contentDescription = null, tint = tc(0xFF6B4E00))
+            Text(
+                "Notifications are off. Alarms still sound, but while you're in another app they can't show what's wrong or be silenced from the notification.",
+                fontSize = 15.sp, color = tc(0xFF3D2D00),
+            )
+        }
+        BarButton("Allow notifications", null, Dark, allowNotifications)
+    }
     if (!on && "anchor" in reasons) Row(
         Modifier.fillMaxWidth().background(tc(0xFFFDF0C4), RoundedCornerShape(10.dp)).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -803,6 +820,8 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
     val noLocal = net.optBoolean("no_local")
     // Off the boat network, the page is read-only: one button to make this network the boat's.
     val unlocked = net.optBoolean("trusted")
+    // Android gives the Wi-Fi's name only with location allowed (and Location on).
+    val location by allowedNow(::locationAllowed)
     var openId by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
@@ -839,7 +858,8 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
             )
             Text(
                 when {
-                    here.isEmpty() -> "Allow OpenWater to use this device's location (Android's settings, Apps), so it can tell your boat's Wi-Fi from a marina's."
+                    here.isEmpty() && !location -> "Allow location (This device's GPS, below), so OpenWater can tell your boat's Wi-Fi from a marina's."
+                    here.isEmpty() -> "Turn on Location in Android's settings, so OpenWater can tell your boat's Wi-Fi from a marina's."
                     unlocked -> "Boat data is accepted from your designated boat Wi-Fi connection only."
                     else -> (if (boat.isNotEmpty()) "Your boat network is “$boat”. " else "") +
                         "Connections can only be set up and used on your boat network, so other networks, like a marina's, can't send this device data."
@@ -995,7 +1015,12 @@ internal fun ConnectionCard(
     modifier: Modifier = Modifier,
 ) {
     val id = e.optString("id")
-    val on = e.optBoolean("on", true)
+    // This device's GPS without location allowed: shown off, its switch grayed, with the one
+    // button that asks (Permissions.kt).
+    val context = LocalContext.current
+    val noLocation = e.optString("type") == "device_gps" && !allowedNow(::locationAllowed).value
+    val allowLocation = rememberAllowLocation { startCoreService(context) }
+    val on = e.optBoolean("on", true) && !noLocation
     val status = st?.optString("status") ?: ""
     // Green receiving; red when something's wrong; gray: off, not there, or waiting.
     val dot = when {
@@ -1041,10 +1066,11 @@ internal fun ConnectionCard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
                 Text(entryTitle(e, st), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
-                Text(entryNote(e, st), fontSize = 14.sp, color = Soft)
+                Text(if (noLocation) "Location isn't allowed" else entryNote(e, st), fontSize = 14.sp, color = Soft)
             }
-            OnOff(on) { if (editable) send(JSONObject().put("cmd", "connection_set").put("id", id).put("on", it)) }
+            OnOff(on, enabled = !noLocation) { if (editable) send(JSONObject().put("cmd", "connection_set").put("id", id).put("on", it)) }
         }
+        if (noLocation) BarButton("Allow location", null, Dark, allowLocation)
         st?.let { s ->
             if (s.optString("status") == "refused") BarButton("Ask again", null, Dark, { send(JSONObject().put("cmd", "connection_ask_again").put("id", id)) })
             if (s.optString("status") == "cert_changed") BarButton("Trust it", null, Dark, { send(JSONObject().put("cmd", "connection_trust_server").put("id", id)) })
