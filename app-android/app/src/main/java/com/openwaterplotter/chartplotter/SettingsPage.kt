@@ -822,6 +822,9 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
     val unlocked = net.optBoolean("trusted")
     // Android gives the Wi-Fi's name only with location allowed (and Location on).
     val location by allowedNow(::locationAllowed)
+    // One for the page: only this device's GPS card shows it.
+    val context = LocalContext.current
+    val allowLocation = rememberAllowLocation { startCoreService(context) }
     var openId by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
@@ -953,6 +956,8 @@ private fun ConnectionsSection(state: JSONObject, settings: JSONObject, scroll: 
             }
             ConnectionCard(
                 e, st, unlocked || !network, open = openId == id,
+                noLocation = e.optString("type") == "device_gps" && !location,
+                onAllowLocation = allowLocation,
                 onOpen = { if (network && unlocked) openId = if (openId == id) "" else id },
                 send = send,
                 onClosed = { openId = "" },
@@ -1013,13 +1018,12 @@ internal fun ConnectionCard(
     grip: Boolean,
     onGrip: (Float?) -> Unit,
     modifier: Modifier = Modifier,
+    noLocation: Boolean = false,
+    onAllowLocation: () -> Unit = {},
 ) {
     val id = e.optString("id")
-    // This device's GPS without location allowed: shown off, its switch grayed, with the one
-    // button that asks (Permissions.kt).
-    val context = LocalContext.current
-    val noLocation = e.optString("type") == "device_gps" && !allowedNow(::locationAllowed).value
-    val allowLocation = rememberAllowLocation { startCoreService(context) }
+    // `noLocation`: this device's GPS without location allowed, shown off, its switch grayed,
+    // with the one button that asks (Permissions.kt).
     val on = e.optBoolean("on", true) && !noLocation
     val status = st?.optString("status") ?: ""
     // Green receiving; red when something's wrong; gray: off, not there, or waiting.
@@ -1070,7 +1074,7 @@ internal fun ConnectionCard(
             }
             OnOff(on, enabled = !noLocation) { if (editable) send(JSONObject().put("cmd", "connection_set").put("id", id).put("on", it)) }
         }
-        if (noLocation) BarButton("Allow location", null, Dark, allowLocation)
+        if (noLocation) BarButton("Allow location", null, Dark, onAllowLocation)
         st?.let { s ->
             if (s.optString("status") == "refused") BarButton("Ask again", null, Dark, { send(JSONObject().put("cmd", "connection_ask_again").put("id", id)) })
             if (s.optString("status") == "cert_changed") BarButton("Trust it", null, Dark, { send(JSONObject().put("cmd", "connection_trust_server").put("id", id)) })
