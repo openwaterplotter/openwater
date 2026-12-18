@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 55;
+pub const FORMAT: u32 = 56;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -125,6 +125,8 @@ struct Summary {
     /// Which cell (for `load`).
     index: usize,
     scale: u32,
+    /// S-57's intended use (INTU): 1 overview to 6 berthing; 3 coastal, 4 approach, 5 harbor.
+    intended_use: u8,
     zooms: std::ops::RangeInclusive<u8>,
     coverage: Vec<coverage::Polygon>,
     /// Around the coverage (coverage::bbox), to rule most finer cells out quickly.
@@ -132,6 +134,9 @@ struct Summary {
     /// The lowest zoom its depth areas and land are drawn from, when part of it has no
     /// coarser chart over it ([`FILL_ZOOM`]); None: not filled.
     fill_from: Option<u8>,
+    /// A harbor or berthing chart with part of it under no coastal or approach chart, whose
+    /// details are shown sooner there ([`shown_sooner`]).
+    sooner: bool,
     /// Per layer (or kind of name) the zoom at which the cell really starts drawing it: its first zoom, or
     /// later if SCAMIN hides that layer's features until then. A coarser cell gives way only
     /// from there, so a layer is never missing at any zoom.
@@ -149,6 +154,8 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
     Summary {
         index,
         scale: cell.scale,
+        intended_use: cell.id.intended_use,
+        sooner: false,
         starts: layer_starts(&items, *zooms.start()),
         zooms,
         cover_box: coverage::bbox(&cover),
@@ -241,6 +248,16 @@ pub fn compile_with(
         .collect();
     for (s, fill) in summaries.iter_mut().zip(fills) {
         s.fill_from = fill;
+    }
+    let sooner: Vec<bool> = summaries
+        .iter()
+        .map(|s| {
+            s.intended_use >= HARBOR
+                && has_uncovered_part(&s.coverage, &s.cover_box, &middle_charts(&summaries, s))
+        })
+        .collect();
+    for (s, sooner) in summaries.iter_mut().zip(sooner) {
+        s.sooner = sooner;
     }
 
     let min_zoom = summaries
@@ -398,7 +415,12 @@ fn cut_cell(
         .skip(k + 1)
         .filter(|f| f.scale < me.scale && !f.coverage.is_empty())
         .collect();
-    let (mut items, safety_index) = own_items(&cell, me, &finer);
+    let middle = if me.sooner {
+        middle_charts(summaries, me)
+    } else {
+        Vec::new()
+    };
+    let (mut items, safety_index) = own_items(&cell, me, &finer, &middle);
     let fill = fill_below(&cell, me);
     let mut tiles = Tiles::new();
     let first = *me.zooms.start();
@@ -438,12 +460,22 @@ fn cut_cell(
 
 /// The cell's items at its own zooms, each hidden where a finer cell takes its layer over;
 /// and the object index's own copies of the safety items, hidden only where a finer cell
-/// starts.
-fn own_items(cell: &Cell, me: &Summary, finer: &[&Summary]) -> (Vec<tile::Item>, Vec<tile::Item>) {
+/// starts. `middle`: the coastal and approach charts over a harbor chart ([`shown_sooner`]).
+fn own_items(
+    cell: &Cell,
+    me: &Summary,
+    finer: &[&Summary],
+    middle: &[(&[coverage::Polygon], [f64; 4])],
+) -> (Vec<tile::Item>, Vec<tile::Item>) {
     let first = *me.zooms.start();
     let mut items = Vec::new();
     let mut safety_index = Vec::new();
     for item in portrayal::items(cell, me.zooms.clone()) {
+        let item = if me.sooner {
+            shown_sooner(item, first, middle)
+        } else {
+            item
+        };
         if is_safety(&item) {
             // A tap lists what could hurt the boat from the finest chart that covers the spot
             // from that chart's first zoom, whatever the chart's display limit says about when
@@ -465,13 +497,18 @@ fn own_items(cell: &Cell, me: &Summary, finer: &[&Summary]) -> (Vec<tile::Item>,
         let starts: Vec<Finer> = finer
             .iter()
             .filter_map(|f| {
-                let start = match f.starts.get(key) {
+                let mut start = match f.starts.get(key) {
                     Some(&z) => z,
                     // A name gives way only to a name of its kind: a harbor cell without
                     // the town's name mustn't take the town's name away.
                     None if key.contains(':') => return None,
                     None => *f.zooms.start(),
                 };
+                // Where a harbor chart shows its details sooner, an overview or general chart
+                // gives way sooner too (a coastal or approach chart is where they aren't).
+                if f.sooner && !is_middle(me.intended_use) {
+                    start = start.saturating_sub(HARBOR_SOONER).max(*f.zooms.start());
+                }
                 Some(Finer {
                     coverage: f.coverage.as_slice(),
                     bbox: f.cover_box,
@@ -482,6 +519,76 @@ fn own_items(cell: &Cell, me: &Summary, finer: &[&Summary]) -> (Vec<tile::Item>,
         items.extend(hide_where_finer_boxed(item, &starts));
     }
     (items, safety_index)
+}
+
+/// Intended use from which a chart is a harbor chart (S-57 INTU 5; 6 is berthing).
+const HARBOR: u8 = 5;
+
+/// How many zoom levels sooner a harbor chart's details are shown where no coastal or approach
+/// chart is over it (FR-CHT-002, #61).
+const HARBOR_SOONER: u8 = 2;
+
+fn is_middle(intended_use: u8) -> bool {
+    matches!(intended_use, 3 | 4)
+}
+
+/// The coastal and approach charts coarser than `me`: their coverage and its box.
+fn middle_charts<'a>(
+    summaries: &'a [Summary],
+    me: &Summary,
+) -> Vec<(&'a [coverage::Polygon], [f64; 4])> {
+    summaries
+        .iter()
+        .filter(|c| c.scale > me.scale && is_middle(c.intended_use))
+        .map(|c| (c.coverage.as_slice(), c.cover_box))
+        .collect()
+}
+
+/// A harbor chart's item where no coastal or approach chart is over it (judged at the middle of
+/// its box): its display limit (SCAMIN, "minz") [`HARBOR_SOONER`] levels sooner, never before
+/// the chart's `first` zoom. A harbor chart's limits are set for a coarser chart to take over
+/// further out; on a narrow river or a small harbor NOAA makes none between the harbor chart
+/// and a 1:700,000 one (the Delaware above Philadelphia), and there buoys waited until zoom 13.8
+/// and depths until 14.5 with only the shore and depth shading before.
+fn shown_sooner(
+    mut item: tile::Item,
+    first: u8,
+    middle: &[(&[coverage::Polygon], [f64; 4])],
+) -> tile::Item {
+    let Some(minz) = item.properties.iter_mut().find_map(|(k, v)| match v {
+        tile::Value::Number(z) if k == "minz" => Some(z),
+        _ => None,
+    }) else {
+        return item;
+    };
+    let b = match &item.shape {
+        tile::Shape::Points(points) => line_box(points),
+        tile::Shape::Lines(lines) | tile::Shape::Area(lines) => lines
+            .iter()
+            .map(|l| line_box(l))
+            .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            }),
+    };
+    let at = crate::Pos {
+        lon: (b[0] + b[2]) / 2.0,
+        lat: (b[1] + b[3]) / 2.0,
+    };
+    if middle
+        .iter()
+        .any(|(cov, bx)| coverage::box_has(bx, at) && coverage::contains(cov, at))
+    {
+        return item;
+    }
+    let sooner = (*minz - f64::from(HARBOR_SOONER)).max(f64::from(first));
+    *minz = sooner;
+    item.minzoom = item.minzoom.min(sooner.floor() as u8).max(first);
+    item
 }
 
 /// Below its first zoom, where no coarser chart reaches: only its depth areas and land (not
@@ -1232,6 +1339,35 @@ mod tests {
             &[f64::MAX, f64::MAX, f64::MIN, f64::MIN],
             &[]
         ));
+    }
+
+    #[test]
+    fn a_harbor_charts_details_come_sooner_only_where_no_middle_chart_is_over_it() {
+        let buoy = |lon: f64, minz: f64| tile::Item {
+            layer: Layer::Marks,
+            properties: vec![("minz".to_string(), tile::Value::Number(minz))],
+            shape: tile::Shape::Points(vec![crate::Pos { lon, lat: 5.0 }]),
+            minzoom: minz.floor() as u8,
+            maxzoom: 16,
+            source: 0,
+        };
+        let minz = |i: &tile::Item| match i.properties.first() {
+            Some((_, tile::Value::Number(z))) => *z,
+            _ => f64::NAN,
+        };
+        // An approach chart over the west half.
+        let approach = square(0.0, 0.0, 5.0, 10.0);
+        let middle = [(approach.as_slice(), coverage::bbox(&approach))];
+        // Under it: as charted.
+        let west = shown_sooner(buoy(2.0, 13.8), 11, &middle);
+        assert_eq!((minz(&west), west.minzoom), (13.8, 13));
+        // Not under it: two levels sooner.
+        let east = shown_sooner(buoy(8.0, 13.8), 11, &middle);
+        assert!((minz(&east) - 11.8).abs() < 1e-9);
+        assert_eq!(east.minzoom, 11);
+        // Never before the chart starts.
+        let early = shown_sooner(buoy(8.0, 12.0), 11, &middle);
+        assert_eq!((minz(&early), early.minzoom), (11.0, 11));
     }
 
     #[test]
