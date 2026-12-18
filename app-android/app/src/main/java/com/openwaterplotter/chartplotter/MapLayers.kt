@@ -242,7 +242,7 @@ private val Free = mapOf<String, Any>("icon-allow-overlap" to true, "icon-ignore
  * The chart's own layers (from its style) that stay while the wind's colors show: land, water and
  * the shore, and the towns' and land's names (the desktop's windPlainKeep).
  */
-private val PlainKeep = setOf("background", "under", "depare", "lndare", "coalne", "names", "wind-colors")
+private val PlainKeep = setOf("background", "under", "depare", "coalne", "names", "wind-colors")
 
 /**
  * Under the user's own marks: the wind's colors (under the chart's shore), the tide stations,

@@ -138,6 +138,11 @@ pub fn pick_contour(contours: &[f64], depth: f64) -> f64 {
         .unwrap_or(depth)
 }
 
+/// The depth areas layer's edge: the land's in `land`, none round water.
+pub fn land_edge(land: &str) -> Value {
+    json!(["case", ["has", "land"], land, "rgba(0, 0, 0, 0)"])
+}
+
 pub fn depth_area_colour(s: &DepthSettings) -> Value {
     json!([
         "case",
@@ -314,6 +319,44 @@ pub fn danger_priority(safety_contour: f64) -> Value {
     ])
 }
 
+/// The first zoom at which a traffic separation scheme is drawn: the buoys' first, the approach
+/// charts' (FR-CHT-001), so its lanes and circles show with the marks that go with them.
+const SCHEME_ZOOM: u8 = 10;
+
+/// A traffic separation scheme's part: its lanes, separation zones and lines, boundary,
+/// roundabouts, inshore traffic zones, the lanes' and zones' edges, and the precautionary
+/// areas that touch it ("scheme", items.rs). A precautionary area on its own isn't.
+fn scheme_part() -> Value {
+    json!([
+        "any",
+        [
+            "match",
+            ["get", "kind"],
+            [
+                "tss lane",
+                "separation zone",
+                "separation line",
+                "tss boundary",
+                "roundabout",
+                "inshore traffic zone",
+                "lane edge"
+            ],
+            true,
+            false
+        ],
+        [
+            "all",
+            ["==", ["get", "kind"], "precautionary"],
+            ["has", "scheme"]
+        ]
+    ])
+}
+
+/// Anything but a traffic scheme's part, which waits for [`SCHEME_ZOOM`].
+fn scheme_filter() -> Value {
+    json!(["any", ["!", scheme_part()], [">=", ["zoom"], SCHEME_ZOOM]])
+}
+
 /// An area that only informs (a caution area, a reserve with nothing restricted): its limit and
 /// symbol only when zoomed in.
 fn quiet_area() -> Value {
@@ -440,7 +483,8 @@ pub fn depth_restyle(
     };
     json!({
         "under": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
-        "depare": { "paint": { "fill-color": area } },
+        "depare": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area],
+                               "fill-outline-color": land_edge(colour::LAND) } },
         "depcnt": { "paint": { "line-color": contour_colour(&s), "line-width": contour_width(&s) } },
         "soundg": { "paint": { "text-color": sounding_ink },
                     "layout": { "text-field": sounding_text, "text-font": sounding_font } },
@@ -556,11 +600,13 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
         json!({ "id": "under", "type": "fill", "source": SRC, "source-layer": "under",
           "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
                      "fill-antialias": false } }),
+        // Depth areas and land areas (flagged "land") in one layer, each chart's together,
+        // coarsest first (compile::tile_layer): a finer chart's water covers a coarser one's
+        // land. Only the land's edge is smoothed: an edge drawn round each depth area shows
+        // the tiles' seams.
         json!({ "id": "depare", "type": "fill", "source": SRC, "source-layer": "depare",
-          "paint": { "fill-color": depth_area_colour(s), "fill-antialias": false } }),
-        json!({ "id": "lndare", "type": "fill", "source": SRC, "source-layer": "lndare",
-          "filter": ["==", ["geometry-type"], "Polygon"],
-          "paint": { "fill-color": colour::LAND } }),
+          "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
+                     "fill-outline-color": land_edge(colour::LAND) } }),
         json!({ "id": "depcnt", "type": "line", "source": SRC, "source-layer": "depcnt",
           "paint": { "line-color": contour_colour(s), "line-width": contour_width(s) } }),
         json!({ "id": "coalne", "type": "line", "source": SRC, "source-layer": "coalne",
@@ -576,18 +622,18 @@ fn area_lines() -> Vec<Value> {
         // magenta dashes, ferry routes dash-dot. Under the harbour structures and the charts'
         // points; what each area is by its symbol (below) and on tap. One line layer per dash
         // pattern (no data expressions for line-dasharray).
-        json!({ "id": "areas-zone", "type": "fill", "source": SRC, "source-layer": "areas",
+        json!({ "id": "areas-zone", "type": "fill", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
           "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["match", ["get", "kind"], ["separation zone", "roundabout"], true, false]],
           "paint": { "fill-color": look::ZONE_FILL.0, "fill-opacity": look::ZONE_FILL.1 } }),
-        json!({ "id": "areas-separation-line", "type": "line", "source": SRC, "source-layer": "areas",
+        json!({ "id": "areas-separation-line", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
           "filter": ["==", ["get", "kind"], "separation line"],
           "paint": look::SEPARATION_LINE.paint() }),
         // Lanes' and separation zones' edges, thin and solid: where lanes meet at a junction
         // buoy NOAA cuts them round a circle, which is how the circle shows.
-        json!({ "id": "areas-lane-edge", "type": "line", "source": SRC, "source-layer": "areas",
+        json!({ "id": "areas-lane-edge", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
           "filter": ["==", ["get", "kind"], "lane edge"],
           "paint": look::LANE_EDGE.paint() }),
-        json!({ "id": "areas-tss-boundary", "type": "line", "source": SRC, "source-layer": "areas",
+        json!({ "id": "areas-tss-boundary", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
           "filter": ["==", ["get", "kind"], "tss boundary"],
           "paint": look::TSS_BOUNDARY.paint() }),
         // Few lines: anchorages thin green dashes; cable and pipeline areas no outline, the
@@ -609,7 +655,7 @@ fn area_lines() -> Vec<Value> {
           "paint": look::PIPELINE.paint() }),
         json!({ "id": "areas-limit", "type": "line", "source": SRC, "source-layer": "areas",
           // Precautionary areas also charted as lines (their circle's limit).
-          "filter": ["all", scamin_filter(), ["!", quiet_area()],
+          "filter": ["all", scamin_filter(), scheme_filter(), ["!", quiet_area()],
                      ["any", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "kind"], "precautionary"]],
                      ["!", ["match", ["get", "kind"], ["separation zone", "roundabout", "tss lane", "anchorage",
                                                       "cable area", "pipeline area"], true, false]]],
@@ -681,7 +727,7 @@ fn area_symbols() -> Vec<Value> {
         // drawn (soundings crowd most areas, and a lane without its arrow says nothing), under
         // every label above it in the list, and never pushing one off the chart.
         json!({ "id": "areas-label", "type": "symbol", "source": SRC, "source-layer": "areas-label",
-          "filter": ["all", scamin_filter(), ["!=", ["get", "symbol"], "ar-arrow"],
+          "filter": ["all", scamin_filter(), scheme_filter(), ["!=", ["get", "symbol"], "ar-arrow"],
                      ["any", [">=", ["zoom"], 13],
                              ["!", ["any", quiet_area(), ["match", ["get", "kind"], ["cable area", "pipeline area"], true, false]]]]],
           "layout": { "icon-image": ["get", "symbol"],
@@ -905,6 +951,34 @@ mod tests {
     }
 
     #[test]
+    fn traffic_schemes_wait_for_the_buoys() {
+        let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
+        let layer = |id: &str| {
+            s["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|l| l["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        for id in [
+            "areas-zone",
+            "areas-separation-line",
+            "areas-lane-edge",
+            "areas-tss-boundary",
+        ] {
+            assert_eq!(layer(id)["minzoom"], SCHEME_ZOOM, "{id}");
+        }
+        // Layers that draw other areas too hide only the scheme's parts.
+        for id in ["areas-limit", "areas-label"] {
+            let filter = layer(id)["filter"].as_array().unwrap().clone();
+            assert!(filter.contains(&scheme_filter()), "{id}");
+        }
+        assert!(layer("areas-arrow")["minzoom"].as_u64().unwrap() >= u64::from(SCHEME_ZOOM));
+    }
+
+    #[test]
     fn with_the_tide_tidal_soundings_add_it_in_italics() {
         let r = depth_restyle(&[2.0, 5.0, 10.0], DepthUnit::Metres, 3.0, Some(1.5));
         let soundg = &r["soundg"];
@@ -922,9 +996,9 @@ mod tests {
             json!(["literal", ["Noto Sans Italic"]])
         );
         // Drying areas cover with the tide.
-        assert_eq!(r["depare"]["paint"]["fill-color"][2][2][1][1][2], 1.5);
+        assert_eq!(r["depare"]["paint"]["fill-color"][3][2][2][1][1][2], 1.5);
         assert_eq!(
-            r["under"]["paint"]["fill-color"][3],
+            r["under"]["paint"]["fill-color"],
             r["depare"]["paint"]["fill-color"]
         );
     }
@@ -970,7 +1044,11 @@ mod tests {
         for name in &named {
             assert!(crate::portrayal::Layer::from_name(name).is_some(), "{name}");
         }
+        // Land is drawn in the depth areas' layer (compile::tile_layer).
         for layer in crate::portrayal::Layer::ALL {
+            if layer == crate::portrayal::Layer::Land {
+                continue;
+            }
             assert!(named.contains(&layer.name()), "{layer:?}");
         }
     }
@@ -994,6 +1072,16 @@ mod tests {
                 .unwrap()
         };
         assert!(at("under") < at("depare"));
-        assert!(at("under") < at("lndare"));
+        // Land is drawn with the water, in the depth areas' layer (compile::tile_layer).
+        assert!(
+            style["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|l| l["id"] != "lndare")
+        );
+        let depare = &style["layers"][at("depare")]["paint"];
+        assert_eq!(depare["fill-color"][2], colour::LAND);
+        assert_eq!(depare["fill-outline-color"], land_edge(colour::LAND));
     }
 }

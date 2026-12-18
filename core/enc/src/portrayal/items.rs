@@ -97,6 +97,9 @@ struct CellWide<'c> {
     light_texts: std::collections::HashMap<(i64, i64), String>,
     /// The features whose name is shown (largest_named_areas).
     named: std::collections::HashSet<usize>,
+    /// [west, south, east, north] of each traffic scheme part: its lanes, zones, lines,
+    /// boundaries and roundabouts.
+    scheme_boxes: Vec<[f64; 4]>,
 }
 
 /// Where one feature's items go.
@@ -151,6 +154,7 @@ pub fn items(cell: &Cell, zooms: std::ops::RangeInclusive<u8>) -> Vec<Item> {
         depth_areas: depth_areas(cell),
         light_texts: light_descriptions(cell),
         named: largest_named_areas(cell),
+        scheme_boxes: scheme_boxes(cell),
     };
     let mut described = std::collections::HashSet::new();
     let mut items = Vec::new();
@@ -158,7 +162,7 @@ pub fn items(cell: &Cell, zooms: std::ops::RangeInclusive<u8>) -> Vec<Item> {
         let Some(class) = f.class else { continue };
         // The traffic scheme's precautionary areas at every zoom their chart covers, whatever
         // its SCAMIN: NOAA has most of them from 1:30,000 only, and the circles say where
-        // traffic lanes meet.
+        // traffic lanes meet. The style shows the whole scheme from its own zoom (style.rs).
         let minz = if is_scheme_circle(f) {
             None
         } else {
@@ -471,6 +475,19 @@ fn area(out: &mut Out, wide: &CellWide, f: &Feature, geometry: &Geometry) {
         }
     };
     let mut props = vec![("kind", Value::Text(kind.to_string()))];
+    // A precautionary area touching a scheme's lane, zone or boundary is part of that scheme,
+    // and the style shows it with the scheme (style.rs); one on its own, at a harbor entrance
+    // say, at every zoom.
+    if class == "PRCARE" {
+        let b = feature_box(geometry);
+        if wide
+            .scheme_boxes
+            .iter()
+            .any(|s| crate::coverage::boxes_meet(&b, s))
+        {
+            props.push(("scheme", Value::Bool(true)));
+        }
+    }
     if let Some(o) = f.number("ORIENT") {
         props.push(("orient", Value::Number(o)));
     }
@@ -654,11 +671,46 @@ fn within_anchor_depth(lines: &[Vec<Pos>], areas: &[DepthArea<'_>]) -> Vec<Vec<P
     out
 }
 
-/// A traffic scheme's precautionary area or roundabout (PRCARE, TSSRON). The caution areas
-/// NOAA notes "... Traffic Separation Scheme" are the whole scheme cut along its chart grid,
-/// not circles: they stay caution areas.
+/// [`CellWide::scheme_boxes`].
+fn scheme_boxes(cell: &Cell) -> Vec<[f64; 4]> {
+    cell.features
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.class,
+                Some("TSSLPT" | "TSEZNE" | "TSELNE" | "TSSBND" | "TSSRON")
+            )
+        })
+        .map(|f| feature_box(&f.geometry))
+        .collect()
+}
+
+/// [west, south, east, north] of a feature's points; one that meets nothing without any.
+fn feature_box(geometry: &Geometry) -> [f64; 4] {
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let mut add = |p: &Pos| {
+        b = [
+            b[0].min(p.lon),
+            b[1].min(p.lat),
+            b[2].max(p.lon),
+            b[3].max(p.lat),
+        ];
+    };
+    match geometry {
+        Geometry::Point(p) => add(p),
+        Geometry::Soundings(s) => s.iter().for_each(|(p, _)| add(p)),
+        Geometry::Lines(parts) | Geometry::Area(parts) => parts.iter().flatten().for_each(&mut add),
+        Geometry::None => {}
+    }
+    b
+}
+
+/// A traffic scheme's precautionary area or roundabout (PRCARE, TSSRON), charted as an area.
+/// The caution areas NOAA notes "... Traffic Separation Scheme" are the whole scheme cut along
+/// its chart grid, not circles: they stay caution areas. Precautionary lines (Canada's
+/// calling-in points for Victoria Traffic) keep their SCAMIN.
 fn is_scheme_circle(f: &Feature) -> bool {
-    matches!(f.class, Some("PRCARE" | "TSSRON"))
+    matches!(f.class, Some("PRCARE" | "TSSRON")) && matches!(f.geometry, Geometry::Area(_))
 }
 
 /// The rings' segments as lines, leaving out those along a meridian or a parallel: where NOAA

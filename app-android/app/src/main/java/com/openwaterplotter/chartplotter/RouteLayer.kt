@@ -48,6 +48,13 @@ import kotlin.math.roundToInt
 // point, the same backwards). Following locks it, and the next point is larger and amber.
 
 internal const val RouteBlue = 0xFF1D4ED8
+
+/**
+ * Below this zoom the route is only shown (FR-NAV-013): a thinner line with small dots, no
+ * numbers, "+" or handles. The 64 dp handles would cover the map there, and a small slip of a
+ * drag would move a route point by kilometres.
+ */
+internal const val RouteDetailZoom = 8f
 private const val RouteBlueHex = "#1d4ed8"
 private const val NextAmberHex = "#f59e0b"
 
@@ -90,36 +97,46 @@ internal fun addRouteLayers(style: Style, context: Context) {
         style.addSource(GeoJsonSource(id))
     }
     val round = arrayOf(PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND))
+    // Zoomed in, from RouteDetailZoom: `near`; further out `far`.
+    fun byZoom(far: Any, near: Any): Expression =
+        Expression.step(Expression.zoom(), Expression.literal(far), Expression.stop(RouteDetailZoom, near))
     style.addLayer(LineLayer("route-halo", "route-line").withProperties(*round,
-        PropertyFactory.lineColor(Theme.hex("#ffffff")), PropertyFactory.lineWidth(9f)))
+        PropertyFactory.lineColor(Theme.hex("#ffffff")), PropertyFactory.lineWidth(byZoom(5f, 9f))))
     style.addLayer(LineLayer("route-line", "route-line").withProperties(*round,
-        PropertyFactory.lineColor(Theme.hex(RouteBlueHex)), PropertyFactory.lineWidth(5f)))
+        PropertyFactory.lineColor(Theme.hex(RouteBlueHex)), PropertyFactory.lineWidth(byZoom(2.5f, 5f))))
     style.addLayer(LineLayer("route-stub", "route-stub").withProperties(
         PropertyFactory.lineColor(Theme.hex(RouteBlueHex)), PropertyFactory.lineWidth(3f),
-        PropertyFactory.lineDasharray(arrayOf(2f, 2f))))
+        PropertyFactory.lineDasharray(arrayOf(2f, 2f))).also { it.minZoom = RouteDetailZoom })
     val free = arrayOf(
         PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
         PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
     )
-    style.addLayer(SymbolLayer("route-plus", "route-plus").withProperties(*free, PropertyFactory.iconImage("route-plus")))
+    style.addLayer(SymbolLayer("route-plus", "route-plus").withProperties(*free, PropertyFactory.iconImage("route-plus"))
+        .also { it.minZoom = RouteDetailZoom })
     // A hazard to verify (FR-NAV-015): a yellow triangle where the route passes it; the one
-    // being looked at larger.
-    style.addLayer(SymbolLayer("route-hazards", "route-hazards").withProperties(*free,
+    // being looked at larger. Zoomed out, route-hazards-far instead.
+    style.addLayer(SymbolLayer("route-hazards", "route-hazards").also { it.minZoom = RouteDetailZoom }.withProperties(*free,
         PropertyFactory.iconImage("route-hazard"),
         PropertyFactory.iconSize(Expression.switchCase(Expression.get("picked"), Expression.literal(1.0), Expression.literal(0.75)))))
     val isNext = Expression.get("next")
     style.addLayer(CircleLayer("route-points", "route-points").withProperties(
-        PropertyFactory.circleRadius(Expression.switchCase(isNext, Expression.literal(17f), Expression.literal(14f))),
+        PropertyFactory.circleRadius(byZoom(4.5f, Expression.switchCase(isNext, Expression.literal(17f), Expression.literal(14f)))),
         PropertyFactory.circleColor(Expression.switchCase(isNext, Expression.literal(Theme.hex(NextAmberHex)), Expression.literal(Theme.hex(RouteBlueHex)))),
-        PropertyFactory.circleStrokeColor(Expression.switchCase(Expression.get("selected"), Expression.literal(Theme.hex("#1b1f24")), Expression.literal(Theme.hex("#ffffff")))),
-        PropertyFactory.circleStrokeWidth(Expression.switchCase(Expression.get("selected"), Expression.literal(3.5f), Expression.literal(2.5f))),
+        PropertyFactory.circleStrokeColor(byZoom(Theme.hex("#ffffff"),
+            Expression.switchCase(Expression.get("selected"), Expression.literal(Theme.hex("#1b1f24")), Expression.literal(Theme.hex("#ffffff"))))),
+        PropertyFactory.circleStrokeWidth(byZoom(1.5f, Expression.switchCase(Expression.get("selected"), Expression.literal(3.5f), Expression.literal(2.5f)))),
     ))
-    style.addLayer(SymbolLayer("route-numbers", "route-points").withProperties(*free,
+    style.addLayer(SymbolLayer("route-numbers", "route-points").also { it.minZoom = RouteDetailZoom }.withProperties(*free,
         PropertyFactory.textField(Expression.get("label")),
         PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
         PropertyFactory.textSize(14f),
         PropertyFactory.textColor(Expression.switchCase(isNext, Expression.literal(Theme.hex("#1b1f24")), Expression.literal(Theme.hex("#ffffff")))),
     ))
+    // Zoomed out, the hazards at the route points' size and over them, so one at a point shows;
+    // the one being looked at still larger, as the list is used with the whole route in view.
+    style.addLayer(SymbolLayer("route-hazards-far", "route-hazards").also { it.maxZoom = RouteDetailZoom }.withProperties(*free,
+        PropertyFactory.iconImage("route-hazard"),
+        PropertyFactory.iconSize(Expression.switchCase(Expression.get("picked"), Expression.literal(0.6), Expression.literal(0.33)))))
 }
 
 /**
@@ -206,6 +223,7 @@ internal fun RouteHandles(
     onCommit: (RouteDrag) -> Unit,
 ) {
     tick() // read here, so only the handles recompose as the map moves
+    if (map.cameraPosition.zoom < RouteDetailZoom) return
     val proj = map.projection
     val pts = route.points.map(proj::toScreenLocation)
     val (pluses, _) = routePluses(route, pts, selected, stubPx)
@@ -250,26 +268,30 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGe
         val camera = map.cameraPosition
         var total = Offset.Zero
         var dragging = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null || event.changes.count { it.pressed } > 1) {
-                if (dragging) onDrag(null)
-                return@awaitEachGesture
-            }
-            if (!change.pressed) {
-                if (dragging) {
-                    onDrag(null)
-                    if (map.cameraPosition == camera) onCommit(drag!!(PointF(at.x + total.x, at.y + total.y)))
-                } else {
-                    onTap()
+        // The handles go when the map zooms out past RouteDetailZoom (a camera move mid-drag):
+        // the gesture is cancelled then, and its half-done drag mustn't stay drawn.
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || event.changes.count { it.pressed } > 1) return@awaitEachGesture
+                if (!change.pressed) {
+                    if (dragging) {
+                        dragging = false
+                        onDrag(null)
+                        if (map.cameraPosition == camera) onCommit(drag!!(PointF(at.x + total.x, at.y + total.y)))
+                    } else {
+                        onTap()
+                    }
+                    return@awaitEachGesture
                 }
-                return@awaitEachGesture
+                total += change.positionChange()
+                change.consume()
+                if (!dragging && drag != null && total.getDistance() > viewConfiguration.touchSlop) dragging = true
+                if (dragging) onDrag(drag!!(PointF(at.x + total.x, at.y + total.y)))
             }
-            total += change.positionChange()
-            change.consume()
-            if (!dragging && drag != null && total.getDistance() > viewConfiguration.touchSlop) dragging = true
-            if (dragging) onDrag(drag!!(PointF(at.x + total.x, at.y + total.y)))
+        } finally {
+            if (dragging) onDrag(null)
         }
     }
 }

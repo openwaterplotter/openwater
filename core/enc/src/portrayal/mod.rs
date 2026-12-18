@@ -1031,6 +1031,64 @@ mod tests {
         assert_eq!(symbol(&zone), None);
         // Its area, and no edge: the test square is all meridians and parallels.
         assert_eq!(zone.len(), 1);
+        // A precautionary area is part of a scheme only where it touches one.
+        let feature = |class: &'static str, code| Feature {
+            code,
+            other: vec![],
+            class: Some(class),
+            attrs: vec![],
+            geometry: square(),
+        };
+        let scheme = |features| {
+            let cell = Cell {
+                sounding_datum: 12,
+                vertical_datum: 16,
+                features,
+                id: Default::default(),
+                scale: 12_000,
+            };
+            items(&cell, 10..=16)
+                .iter()
+                .find(|i| {
+                    i.layer == Layer::Areas
+                        && prop(i, "kind") == Some(&Value::Text("precautionary".into()))
+                })
+                .map(|i| prop(i, "scheme").is_some())
+        };
+        assert_eq!(
+            scheme(vec![feature("PRCARE", 104), feature("TSSLPT", 148)]),
+            Some(true)
+        );
+        assert_eq!(scheme(vec![feature("PRCARE", 104)]), Some(false));
+        // A precautionary area shows at every zoom its chart covers; a precautionary line
+        // (Canada's calling-in points) only from its SCAMIN.
+        let minz = |geometry| {
+            let cell = Cell {
+                sounding_datum: 12,
+                vertical_datum: 16,
+                features: vec![Feature {
+                    code: 104,
+                    other: vec![],
+                    class: Some("PRCARE"),
+                    attrs: vec![("SCAMIN", "499999".into())],
+                    geometry,
+                }],
+                id: Default::default(),
+                scale: 12_000,
+            };
+            items(&cell, 6..=16)
+                .first()
+                .map(|i| prop(i, "minz").is_some())
+        };
+        assert_eq!(minz(square()), Some(false));
+        let line = Geometry::Lines(vec![vec![
+            Pos { lon: 0.0, lat: 0.0 },
+            Pos {
+                lon: 0.01,
+                lat: 0.0,
+            },
+        ]]);
+        assert_eq!(minz(line), Some(true));
     }
 
     #[test]
