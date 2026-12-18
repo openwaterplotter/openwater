@@ -202,8 +202,6 @@ impl Swatch {
     }
 }
 
-/// At most this many entries: the nearest of each kind come first.
-const MOST: usize = 8;
 /// Lights this close to a mark (metres) are the mark's own.
 const SAME_SPOT_M: f64 = 2.0;
 
@@ -283,9 +281,9 @@ pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
             kept.push(e);
         }
     }
-    let mut out = kept;
-    out.truncate(MOST);
-    out
+    // Every one, however many: the card scrolls, and a tap is how a sailor learns all that's
+    // in the ring.
+    kept
 }
 
 fn near(a: &Found, b: &Found) -> bool {
@@ -1082,7 +1080,9 @@ fn area(f: &Found) -> Entry {
         title,
         name: name(f),
         lines,
-        icon: None,
+        // The symbol the map draws inside it ("!", an anchor...), over the outline sample: the
+        // card shows the area as the map does.
+        icon: f.prop_text(Prop::Symbol).map(str::to_string),
         warning: restrictions.iter().any(|c| matches!(c, 7 | 14)),
     }
 }
@@ -2004,6 +2004,43 @@ mod tests {
         let json = serde_json::to_value(e).unwrap();
         assert_eq!(json["swatch"]["line"], colour::AREA_LIMIT);
         assert_eq!(json["swatch"]["dash"], serde_json::json!([5.0, 3.0]));
+    }
+
+    #[test]
+    fn an_area_shows_its_maps_symbol_over_its_outline() {
+        let caution = found(
+            "CTNARE",
+            Layer::Areas,
+            &[],
+            serde_json::json!({ "kind": "caution", "symbol": "ar-caution" }),
+        );
+        let e = &explain(&[caution], &BOAT)[0];
+        assert_eq!(e.icon.as_deref(), Some("ar-caution"));
+        assert!(e.swatch.is_some());
+    }
+
+    #[test]
+    fn a_crowded_tap_lists_everything() {
+        let rocks: Vec<Found> = (0..12)
+            .map(|i| {
+                found(
+                    "UWTROC",
+                    Layer::Dangers,
+                    &[("OBJNAM", &format!("Rock {i}"))],
+                    serde_json::json!({}),
+                )
+            })
+            .collect();
+        let mut all = rocks;
+        all.push(found(
+            "CTNARE",
+            Layer::Areas,
+            &[],
+            serde_json::json!({ "kind": "caution" }),
+        ));
+        let entries = explain(&all, &BOAT);
+        assert_eq!(entries.len(), 13);
+        assert_eq!(entries[12].title, "Caution area");
     }
 
     #[test]

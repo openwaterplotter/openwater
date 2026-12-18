@@ -224,6 +224,8 @@ private fun EntryMark(e: JSONObject, chartset: String?) {
     // wreck's black lines wouldn't show on a dark card).
     val patch = if (Theme.ui == palette) Modifier else Modifier.background(tm(0xFFCFE2F1), RoundedCornerShape(8.dp))
     Canvas(Modifier.size(44.dp).then(if (spot != null || swatch != null) patch else Modifier)) {
+        // The sample of how it's drawn, and over it its symbol (an area's "!" or anchor, as on the map).
+        if (swatch != null) drawSwatch(swatch)
         val picture = sheet?.picture
         if (spot != null && picture != null) {
             val w = spot.optInt("width")
@@ -236,7 +238,7 @@ private fun EntryMark(e: JSONObject, chartset: String?) {
                 picture, IntOffset(spot.optInt("x"), spot.optInt("y")), IntSize(w, h),
                 IntOffset(((size.width - shown.width) / 2).toInt(), ((size.height - shown.height) / 2).toInt()), shown,
             )
-        } else if (swatch != null) drawSwatch(swatch)
+        }
     }
 }
 

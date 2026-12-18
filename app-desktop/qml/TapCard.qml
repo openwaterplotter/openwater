@@ -842,6 +842,7 @@ Rectangle {
                             color: Theme.m("#cfe2f1")
                         }
                         Image {
+                            z: 1
                             visible: !!symbolBox.symbol.url
                             anchors.centerIn: parent
                             source: symbolBox.symbol.url || ""
@@ -850,14 +851,14 @@ Rectangle {
                             width: (symbolBox.symbol.width || 0) / 2
                             height: (symbolBox.symbol.height || 0) / 2
                         }
-                        // Where there's no symbol, a sample of how the object is drawn on the
-                        // map: a boundary's colour and dashes, a bridge's grey, a pier's land
-                        // colour, so it's clear what the words refer to.
+                        // A sample of how the object is drawn on the map: a boundary's colour
+                        // and dashes, a bridge's grey, a pier's land colour, so it's clear what
+                        // the words refer to. An area's symbol goes over it, as on the map.
                         // The core sends the day colours; Theme.c turns them for dusk and night.
                         Canvas {
                             id: swatchCanvas
                             readonly property var sw: entry.modelData.swatch
-                            visible: !!sw && !symbolBox.symbol.url
+                            visible: !!sw
                             anchors.fill: parent
                             renderTarget: Canvas.Image
                             onSwChanged: requestPaint()
