@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import kotlin.math.floor
+import java.util.Locale
 
 // The Chart page over the map: its buttons, the helm strip, the wind's chip, the alarms,
 // and the drawer with the route, the messages and whatever was asked for (Layers, the wind, a
@@ -225,5 +227,8 @@ internal fun ChartPageUi(
         onBarRect = { barRect = it },
         onCovered = { if (it != coveredNow) coveredNow = it },
         mapBearing = mapState.bearing,
+        // Rounded down, as the desktop's: the tiles shown are the level below until a level is
+        // reached, so 8.99 is "8.9".
+        zoomText = if (settings.settingOn("display.show_zoom")) "Zoom " + "%.1f".format(Locale.US, floor(mapState.zoom * 10) / 10) else null,
     )
 }

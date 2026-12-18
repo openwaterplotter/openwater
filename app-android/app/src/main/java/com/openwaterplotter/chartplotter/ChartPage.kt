@@ -67,6 +67,7 @@ import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import uniffi.chartcore_uniffi.Core
+import java.util.Locale
 
 /**
  * Where a map starts before the boat's position or a saved view says otherwise: Puget Sound,
@@ -401,7 +402,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 
         CardClearOfSpot(mapState, card, routeEdit, mapView, small)
 
-        fun closeCard() = closeTapCard(feed, mapState, card, prefs.moveBack, ::send)
+        fun closeCard() = closeTapCard(feed, mapState, card, ::send)
 
         // A ship's card, as a tap on it opens it: from the alarm card, a watched row.
         fun showShip(mmsi: Long) {
@@ -607,7 +608,14 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 if (place != Place.Chart) Box(
                     Modifier.fillMaxSize().then(if (place == Place.Dashboard) Modifier.background(dashEdge).padding(room) else Modifier)
                 ) { when {
-                    place == Place.Settings -> SettingsPage(prefs, phone, schema, settings, settingsState, ::send, room, openAsked) {
+                    place == Place.Settings -> SettingsPage(
+                        prefs, phone, schema, settings, settingsState, ::send, room, openAsked,
+                        mapLine = mapState.camera?.let { c ->
+                            "zoom " + "%.1f".format(Locale.US, c.zoom) + "; " +
+                                (if (courseUp) "course up" else "north up") +
+                                ", turned ${Math.round(c.bearing)}°; " + (if (mapState.following) "following the boat" else "not following")
+                        },
+                    ) {
                         place = Place.Chart
                         chartsOpen = true
                     }
@@ -639,7 +647,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                             cardTile = tileTapKey, cardSpot = tapped.takeIf { tileTapKey.isNotEmpty() },
                             card = tapCardContent.takeIf { tileTapKey.isNotEmpty() },
                             onCardClose = { if (tileTapKey.isNotEmpty()) closeCard() },
-                            moveBack = prefs.moveBack, phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { !stripStill || stripChoosing },
+                            phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { !stripStill || stripChoosing },
                             core = core, currentArrows = dashArrows, weatherBarbs = dashBarbs, weather = weather,
                             onWindUsed = ::windUsed,
                             alarmPanel = alarmPanel,

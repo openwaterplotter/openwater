@@ -131,8 +131,8 @@ internal fun AlarmPanel(
 private fun AlarmBlock(words: String, buttons: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            RowIcon(AppIcons.Warn, LookWhite, 32.dp)
-            Text(words, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LookWhite)
+            RowIcon(AppIcons.Warn, LookAlarmInk, 32.dp)
+            Text(words, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LookAlarmInk)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
     }

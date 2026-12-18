@@ -238,8 +238,8 @@ navigation bar for everything else.**
     as a dashboard's chart tile can already hide them (`zoom_buttons`).
   - **The tap card** takes about the bottom half of the screen, above the bar. If the tapped
     spot would be under it, the map moves up so the spot shows above the card (below the route
-    bar, when there's a route); if the spot is already in the visible half, the map stays still. Whether it moves back when the card
-    closes is still open (Q24): both are to be tried on a phone. On its side, the card is a panel beside
+    bar, when there's a route); if the spot is already in the visible half, the map stays still. When the card
+    closes, the map moves back, if it hasn't been moved since (Q24). On its side, the card is a panel beside
     the rail instead.
   - **On a dashboard**, everything about the chart stays inside its tile (the
     card and the route's progress, each can be turned off; docs/10 §10.12). *Before:*

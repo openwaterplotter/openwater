@@ -110,12 +110,6 @@ class ChartPrefs(context: Context) {
         private set
 
     /**
-     * When the tap card closes after it moved the map: move it back (true) or leave it (false).
-     */
-    var moveBack by mutableStateOf(prefs.getBoolean(MOVE_BACK, true))
-        private set
-
-    /**
      * The screen stays on while the app is on it and the device is charging, on any page
      * (on unless turned off; never on battery alone).
      */
@@ -160,18 +154,12 @@ class ChartPrefs(context: Context) {
         prefs.edit().putBoolean(ZOOM, on).apply()
     }
 
-    fun chooseMoveBack(on: Boolean) {
-        moveBack = on
-        prefs.edit().putBoolean(MOVE_BACK, on).apply()
-    }
-
     private companion object {
         const val SCREEN_ON = "keep_screen_on"
         const val STRIP = "strip_values"
         const val MINI = "mini_menu"
         const val DARK = "dark_mode"
         const val ZOOM = "zoom_buttons"
-        const val MOVE_BACK = "card_moves_map_back"
     }
 }
 
@@ -194,8 +182,8 @@ private val Sections = listOf(
     Section("about", "About", ""),
 )
 
-/** Settings this app doesn't act on yet (the screen's own brightness, the zoom level shown). */
-private val NotOnAndroid = setOf("display.brightness", "display.show_zoom")
+/** Settings this app doesn't act on yet (the screen's own brightness). */
+private val NotOnAndroid = setOf("display.brightness")
 
 /** The desktop's words for each setting (the core has only keys). */
 private class Words(val title: String, val help: String = "", val zero: String = "", val dependsOn: String = "")
@@ -219,6 +207,7 @@ private val SettingWords = mapOf(
     "units.time" to Words("Time of day", "How times are written everywhere: the clock, sunrise and sunset, tides, the timeline, arrival times. \"Like this device\" follows its regional settings."),
     "units.speed" to Words("Speed and distance", "Knots go with nautical miles, mph with miles, km/h with kilometers."),
     "display.palette" to Words("Colors", "Day for sunlight. Dusk and Night are dark, so the screen doesn't dazzle; Night is dim and red, to keep your night vision."),
+    "display.show_zoom" to Words("Show the zoom level", "Under the chart's buttons, e.g. \"Zoom 12.4\". Useful when reporting a problem with the chart."),
     "display.time_return_minutes" to Words("Return to now", "The time slider goes back to now after this long without a touch."),
 )
 
@@ -243,6 +232,8 @@ fun SettingsPage(
     room: PaddingValues,
     // A section asked for from the notification's Settings: opened, then cleared.
     asked: OpenAsked,
+    // The chart's view for the bug report's "Map" row; null: no chart yet.
+    mapLine: String?,
     onOpenCharts: () -> Unit,
 ) {
     var section by rememberSaveable { mutableStateOf("boat") }
@@ -289,7 +280,7 @@ fun SettingsPage(
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (section) {
                         "connections" -> ConnectionsSection(state, settings, scroll, send)
-                        "about" -> AboutSection(state, settings, send)
+                        "about" -> AboutSection(state, settings, mapLine, send)
                         "alarms" -> AlarmsSection(schema, settings, state, ::set, send)
                         // Dangers ahead and its distances are with the alarms.
                         else -> SchemaSection(current.prefix, schema, settings, ::set, send, skip = DangersAhead.toSet()) {
@@ -509,12 +500,6 @@ private fun ChartPrefsRows(prefs: ChartPrefs, phone: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom buttons", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
             OnOff(prefs.zoomButtonsShown(phone)) { prefs.chooseZoomButtons(it) }
-        }
-        Text("When the chart's card closes", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip("Move the map back", prefs.moveBack) { prefs.chooseMoveBack(true) }
-            ChoiceChip("Leave the map where it is", !prefs.moveBack) { prefs.chooseMoveBack(false) }
         }
     }
 }

@@ -129,6 +129,8 @@ internal fun ChartOverlays(
     toolCount: Int = 2,
     // The map's rotation in degrees, for the north marker (FR-CHT-016); null: none.
     mapBearing: Double? = null,
+    // "Zoom 12.4" under the buttons (Settings → Display → Advanced, for bug reports); null: none.
+    zoomText: String? = null,
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -171,7 +173,15 @@ internal fun ChartOverlays(
         )
 
         // ---- The map's buttons, top and middle ----
-        Column(Modifier.align(Alignment.TopEnd).padding(top = toolsTop, end = roomEnd + margin)) { tools() }
+        Column(Modifier.align(Alignment.TopEnd).padding(top = toolsTop, end = roomEnd + margin), horizontalAlignment = Alignment.End) {
+            tools()
+            zoomText?.let {
+                Text(
+                    it, Modifier.padding(top = 4.dp).background(tc(0xCCFFFFFF), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                    fontSize = 12.sp, color = tc(0xFF333333),
+                )
+            }
+        }
         if (zoomButtons && (!inTile || fullHeight / 2 - TouchSize >= toolsBottom)) Column(Modifier.align(Alignment.CenterEnd).padding(end = roomEnd + margin)) {
             MapButton(AppIcons.ZoomIn, "Zoom in", { onZoom(1) })
             MapButton(AppIcons.ZoomOut, "Zoom out", { onZoom(-1) })

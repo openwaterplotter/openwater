@@ -156,9 +156,9 @@ internal fun CardClearOfSpot(mapState: ChartMapState, card: TapCardState, routeE
 
 /**
  * Closes the card: the map back where it was before the card moved it, if it hasn't moved since
- * and the setting `moveBack` says so; the core's answers for the spot dropped.
+ * ; the core's answers for the spot dropped.
  */
-internal fun closeTapCard(feed: CoreFeed, mapState: ChartMapState, card: TapCardState, moveBack: Boolean, send: (JSONObject) -> Unit) {
+internal fun closeTapCard(feed: CoreFeed, mapState: ChartMapState, card: TapCardState, send: (JSONObject) -> Unit) {
     val map = mapState.map
     val boat = feed.boat
     val tapSource = mapState.tapSource
@@ -171,7 +171,7 @@ internal fun closeTapCard(feed: CoreFeed, mapState: ChartMapState, card: TapCard
     var cardRect by card::cardRect
     val m = map
     val mv = moved
-    if (m != null && mv != null && moveBack && sameView(m.cameraPosition, mv.to)) {
+    if (m != null && mv != null && sameView(m.cameraPosition, mv.to)) {
         // (Following moves it there itself.)
         if (mv.followed && boat != null) following = true
         else m.animateCamera(CameraUpdateFactory.newCameraPosition(mv.from), 300)

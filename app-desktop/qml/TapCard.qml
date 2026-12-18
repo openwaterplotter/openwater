@@ -625,12 +625,33 @@ Rectangle {
                                     text: modelData
                                 }
                             }
-                            Text {
+                            // With the station's map symbol, the "T" (ChartView's tide-stations
+                            // layers), as the chart doesn't name it.
+                            Row {
                                 width: parent.width
-                                wrapMode: Text.WordWrap
-                                font.pixelSize: 15
-                                color: Theme.c("#1b1f24")
-                                text: explainPanel.app.tideStation ? "Tide station: " + explainPanel.app.tideStation.name + ", " + explainPanel.app.nmText(explainPanel.app.tideStation.distance_m) : ""
+                                spacing: 6
+                                visible: !!explainPanel.app.tideStation
+                                Rectangle {
+                                    id: tideMark
+                                    width: 20; height: 20; radius: 10
+                                    color: Theme.mkeep("#0b6fa4")
+                                    border.color: Theme.mkeep("#ffffff")
+                                    border.width: 1.5
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "T"
+                                        font.pixelSize: 13
+                                        color: Theme.mkeep("#ffffff")
+                                    }
+                                }
+                                Text {
+                                    id: tideStationText
+                                    width: parent.width - tideMark.width - parent.spacing
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 15
+                                    color: Theme.c("#1b1f24")
+                                    text: explainPanel.app.tideStation ? "Tide station: " + explainPanel.app.tideStation.name + ", " + explainPanel.app.nmText(explainPanel.app.tideStation.distance_m) : ""
+                                }
                             }
                             Text {
                                 width: parent.width

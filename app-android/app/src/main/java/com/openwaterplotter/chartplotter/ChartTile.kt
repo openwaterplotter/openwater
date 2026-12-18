@@ -101,7 +101,6 @@ internal data class DashFeed(
     val cardSpot: LatLng? = null,
     val card: (@Composable () -> Unit)? = null,
     val onCardClose: (() -> Unit)? = null,
-    val moveBack: Boolean = true,
     /**
      * The boat's alarm while there's one, for over a sheet, which covers where the page shows it.
      */
@@ -200,7 +199,7 @@ internal fun ChartTile(
     // Paused with the app, as the Chart page's map (MapLibre keeps drawing otherwise).
     FollowLifecycle(mapView) {
         // Its card goes with it, and it follows the boat again if it did before its card.
-        if (moved?.followed == true && tapFeed.moveBack) feed.tileViews.following[key] = true
+        if (moved?.followed == true) feed.tileViews.following[key] = true
         if (tapFeed.cardTile == key) tapFeed.onCardClose?.invoke()
         map?.let { feed.tileViews.cameras[key] = it.cameraPosition }
     }
@@ -381,7 +380,7 @@ internal fun ChartTile(
         val m = map
         val mv = moved
         moved = null
-        if (m != null && mv != null && feed.moveBack && sameView(m.cameraPosition, mv.to)) {
+        if (m != null && mv != null && sameView(m.cameraPosition, mv.to)) {
             // Following again: to where the boat is now, then following it from there (unless a
             // finger stops the map on the way).
             val b = feed.boat?.takeIf { mv.followed }

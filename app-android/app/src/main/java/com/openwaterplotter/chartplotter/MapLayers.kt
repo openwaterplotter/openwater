@@ -269,6 +269,7 @@ internal fun addUnderLayers(style: Style, context: Context) {
         "fill-color" to "#eef0f2", "fill-opacity" to ex("""["interpolate", ["linear"], ["zoom"], 8, 0.55, 9, 0]"""),
     )), "wind-colors")
 
+    // Each station is its "T", no name: the names crowded the chart, and its card names it (#5).
     style.addSource(GeoJsonSource("tide-stations"))
     style.addLayer(set(CircleLayer("tide-stations-dot", "tide-stations"), paint = mapOf(
         "circle-radius" to 9f, "circle-color" to "#0b6fa4", "circle-stroke-color" to "#ffffff", "circle-stroke-width" to 1.5f,
@@ -277,12 +278,6 @@ internal fun addUnderLayers(style: Style, context: Context) {
         "text-field" to "T", "text-font" to arrayOf("Noto Sans Regular"), "text-size" to 13f,
         "text-allow-overlap" to true, "text-ignore-placement" to true,
     )).apply { minZoom = TideMinZoom.toFloat() })
-    style.addLayer(set(SymbolLayer("tide-stations-name", "tide-stations"),
-        paint = mapOf("text-color" to "#0b6fa4", "text-halo-color" to "#ffffff", "text-halo-width" to 1.5f),
-        layout = mapOf(
-            "text-field" to ex("""["step", ["zoom"], "", 11, ["get", "name"]]"""), "text-font" to arrayOf("Noto Sans Regular"),
-            "text-size" to 12f, "text-anchor" to "left", "text-offset" to arrayOf(1f, 0f), "text-optional" to true,
-        )).apply { minZoom = TideMinZoom.toFloat() })
 
     // Current arrows: eight lengths in steps of about half a knot, slack, and the trend marks.
     listOf(70, 90, 110, 130, 154, 178, 200, 220).forEachIndexed { i, len -> style.addImage("cur-$i", currentIcon(len, d)) }

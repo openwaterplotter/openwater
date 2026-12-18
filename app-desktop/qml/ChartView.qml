@@ -1170,7 +1170,7 @@ Item {
     // Style objects for the map, sources before the layers that use them. MapLibre keeps them
     // and adds them again whenever the style reloads.
     function addParameters() {
-        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, veilSource, veilLayer, tideSource, tideDots, tideLetters, tideNames,
+        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, veilSource, veilLayer, tideSource, tideDots, tideLetters,
                          currentImage0, currentImage1, currentImage2, currentImage3,
                          currentImage4, currentImage5, currentImage6, currentImage7, currentSlackImage,
                          currentArrowSource, currentMovingLayer, currentSlackLayer,
@@ -1267,6 +1267,7 @@ Item {
                   "fill-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 9, 0] })
     }
 
+    // Each station is its "T", no name: the names crowded the chart, and its card names it (#5).
     SourceParameter {
         id: tideSource
         styleId: "tide-stations"
@@ -1299,23 +1300,6 @@ Item {
                    "text-allow-overlap": true,
                    "text-ignore-placement": true })
         paint: ({ "text-color": Theme.mkeep("#ffffff") })
-    }
-
-    LayerParameter {
-        id: tideNames
-        styleId: "tide-stations-name"
-        type: "symbol"
-        property string source: "tide-stations"
-        property real minzoom: window.tideMinZoom
-        layout: ({ "text-field": ["step", ["zoom"], "", 11, ["get", "name"]],
-                   "text-font": ["Noto Sans Regular"],
-                   "text-size": 12,
-                   "text-anchor": "left",
-                   "text-offset": [1, 0],
-                   "text-optional": true })
-        paint: ({ "text-color": Theme.m("#0b6fa4"),
-                  "text-halo-color": Theme.m("#ffffff"),
-                  "text-halo-width": 1.5 })
     }
 
     // Eight lengths in steps of about half a knot, each its own image of one thickness.
