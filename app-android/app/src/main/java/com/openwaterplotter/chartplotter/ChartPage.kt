@@ -851,16 +851,15 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 
 /**
  * The chart plain under the wind's colors (the desktop's plainWater, plainLand), and as charted.
- * The water's color is worked out for each area, though it's always the same: changed from one
- * color for all to one for each area, MapLibre draws the water black until it has made its tiles
- * again.
+ * Land is in the depth areas' layer, flagged "land" (the chart's style). The colors are worked
+ * out for each area, though they're always the same: changed from one color for all to one for
+ * each area, MapLibre draws the water black until it has made its tiles again.
  */
 internal const val PlainLooks = """{"background": {"paint": {"background-color": "#ffffff"}},
-    "lndare": {"paint": {"fill-color": "#9ba1a7"}},
-    "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"]}},
+    "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"],
+        "fill-outline-color": ["case", ["has", "land"], "#9ba1a7", "rgba(0, 0, 0, 0)"]}},
     "under": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"]}}}"""
-internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}},
-    "lndare": {"paint": {"fill-color": "#e4d5a5"}}}"""
+internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}}}"""
 
 /** The tides layer is on and the chart zoomed in: soundings include the tide. */
 internal fun tideInSoundings(settings: JSONObject, map: MapLibreMap?): Boolean =

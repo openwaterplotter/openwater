@@ -32,14 +32,7 @@ fn cells() -> Vec<Cell> {
 fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
     let mut prepared: Vec<(&Cell, std::ops::RangeInclusive<u8>, Vec<coverage::Polygon>)> = cells
         .iter()
-        .map(|c| {
-            let b = compile::bounds(c);
-            (
-                c,
-                compile::zoom_range(c.scale, (b[1] + b[3]) / 2.0),
-                coverage::of_cell(c),
-            )
-        })
+        .map(|c| (c, compile::cell_zooms(c), coverage::of_cell(c)))
         .collect();
     prepared.sort_by_key(|p| std::cmp::Reverse(p.0.scale));
     let own: Vec<Vec<Item>> = prepared
@@ -89,14 +82,19 @@ fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
             items.extend(compile::hide_where_finer(item, &finer));
         }
     }
-    // Land areas go in the depth areas' layer, flagged "land", as the compiler writes them.
-    for item in &mut items {
-        if item.layer == portrayal::Layer::Land && matches!(item.shape, tile::Shape::Area(_)) {
-            item.layer = portrayal::Layer::DepthAreas;
-            item.properties
-                .push(("land".to_string(), tile::Value::Int(1)));
-        }
-    }
+    // In the tile layers the compiler draws them in.
+    let items: Vec<Item> = items
+        .into_iter()
+        .filter_map(|i| {
+            let (layer, properties) = compile::tile_layer(&i)?;
+            let properties = properties.into_owned();
+            Some(Item {
+                layer,
+                properties,
+                ..i
+            })
+        })
+        .collect();
     let min = prepared.iter().map(|p| *p.1.start()).min().unwrap();
     let max = prepared.iter().map(|p| *p.1.end()).max().unwrap();
     tile::tile_all(&items, min..=max)

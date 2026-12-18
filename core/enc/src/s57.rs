@@ -32,6 +32,9 @@ pub struct DatasetId {
     pub update_date: String,
     /// Issue date (YYYYMMDD).
     pub issue_date: String,
+    /// What the cell is meant for (INTU): 1 overview, 2 general, 3 coastal, 4 approach,
+    /// 5 harbour, 6 berthing; 0 not given.
+    pub intended_use: u8,
 }
 
 /// Dataset parameters (DSPM): how to turn stored integers into degrees and metres.
@@ -320,7 +323,7 @@ fn dataset_id(data: &[u8]) -> Result<DatasetId, Error> {
     let _rcnm = c.u8("RCNM")?;
     let _rcid = c.u32("RCID")?;
     let _expp = c.u8("EXPP")?;
-    let _intu = c.u8("INTU")?;
+    let intended_use = c.u8("INTU")?;
     let name = c.text("DSNM")?;
     // Not a number is a damaged file: never 0, which in an update means the cell is cancelled.
     let edition = c
@@ -341,6 +344,7 @@ fn dataset_id(data: &[u8]) -> Result<DatasetId, Error> {
         update,
         update_date,
         issue_date,
+        intended_use,
     })
 }
 

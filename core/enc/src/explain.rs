@@ -262,7 +262,9 @@ pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
     out.extend(of(Layer::Structures).map(structure));
     // The areas the tap is in (or a route line near it), after the symbols: a tap in a
     // traffic lane says it's a lane and what that means.
+    let areas_from = out.len();
     out.extend(of(Layer::Areas).map(area));
+    let areas_to = out.len();
     out.extend(
         of(Layer::Lights)
             .filter(|l| !marks.iter().any(|m| near(l, m)))
@@ -272,19 +274,45 @@ pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
     // Lights at one spot that sit on no mark (e.g. on a pile) are one light structure, and an
     // area charted on two overlapping charts is one area: every repeat goes, not only
     // neighbours.
-    let mut kept: Vec<Entry> = Vec::with_capacity(out.len());
-    for e in out {
+    let mut kept: Vec<(Entry, bool)> = Vec::with_capacity(out.len());
+    for (i, e) in out.into_iter().enumerate() {
         if !kept
             .iter()
-            .any(|k| k.title == e.title && k.name == e.name && k.lines == e.lines)
+            .any(|(k, _)| k.title == e.title && k.name == e.name && k.lines == e.lines)
         {
-            kept.push(e);
+            kept.push((e, (areas_from..areas_to).contains(&i)));
         }
     }
-    // Every one, however many: the card scrolls, and a tap is how a sailor learns all that's
-    // in the ring.
-    kept
+    // Everything in the ring (FR-CHT-009): the card scrolls. Zoomed far out, the ring is tens
+    // of kilometres across and can hold thousands of rocks and marks, too many to read or to
+    // build at once: then the first MOST, every area the tap is in, and how many more.
+    let others = kept.iter().filter(|(_, area)| !area).count();
+    if others <= MOST {
+        return kept.into_iter().map(|(e, _)| e).collect();
+    }
+    let mut listed = 0;
+    let mut out: Vec<Entry> = kept
+        .into_iter()
+        .filter(|(_, area)| {
+            listed += usize::from(!area);
+            *area || listed <= MOST
+        })
+        .map(|(e, _)| e)
+        .collect();
+    out.push(Entry {
+        title: format!("{} more here", others - MOST),
+        name: None,
+        lines: vec!["Zoom in to list them.".to_string()],
+        callout: Vec::new(),
+        swatch: None,
+        icon: None,
+        warning: false,
+    });
+    out
 }
+
+/// How many things a tap lists, besides the areas it's in, before saying how many more.
+const MOST: usize = 50;
 
 fn near(a: &Found, b: &Found) -> bool {
     let (dx, dy) = crate::geo::Frame::new(a.at).xy(b.at);
@@ -2041,6 +2069,31 @@ mod tests {
         let entries = explain(&all, &BOAT);
         assert_eq!(entries.len(), 13);
         assert_eq!(entries[12].title, "Caution area");
+    }
+
+    #[test]
+    fn a_tap_far_out_lists_the_first_ones_and_how_many_more() {
+        let mut all: Vec<Found> = (0..80)
+            .map(|i| {
+                found(
+                    "UWTROC",
+                    Layer::Dangers,
+                    &[("OBJNAM", &format!("Rock {i}"))],
+                    serde_json::json!({}),
+                )
+            })
+            .collect();
+        all.push(found(
+            "CTNARE",
+            Layer::Areas,
+            &[],
+            serde_json::json!({ "kind": "caution" }),
+        ));
+        let entries = explain(&all, &BOAT);
+        // 50 rocks, the area the tap is in, and the rest counted.
+        assert_eq!(entries.len(), MOST + 2);
+        assert_eq!(entries[MOST].title, "Caution area");
+        assert_eq!(entries[MOST + 1].title, "30 more here");
     }
 
     #[test]

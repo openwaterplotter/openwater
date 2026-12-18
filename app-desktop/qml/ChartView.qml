@@ -939,7 +939,7 @@ Item {
     }
 
     // The chart's layers that stay: what land and water are, and the shoreline.
-    readonly property var windPlainKeep: ["background", "under", "depare", "lndare", "coalne", "world-sea", "world-land",
+    readonly property var windPlainKeep: ["background", "under", "depare", "coalne", "world-sea", "world-land",
                                           "world-lakes", "wind-colors-a", "wind-colors-b", "wind-coast",
                                           // Place names to find one's way by:
                                           // the chart's towns and land, the world map's cities.
@@ -1194,7 +1194,7 @@ Item {
     }
     // Restyling only applies to a chart: added when one appears, dropped when it goes.
     function restyleChart(on) {
-        for (const p of [underStyle, depareStyle, plainBackground, plainLndare, plainWorldSea, plainWorldLand, plainWorldLakes, plainNames, plainNamesInk, plainPlacesInk,
+        for (const p of [underStyle, depareStyle, plainBackground, plainWorldSea, plainWorldLand, plainWorldLakes, plainNames, plainNamesInk, plainPlacesInk,
                            depcntStyle, soundgStyle, depcntLabelStyle, dangersStyle,
                            overheadLabelStyle]) {
             if (on) map.addStyleParameter(p)
@@ -1966,7 +1966,9 @@ Item {
         styleId: "depare"
         type: "fill"
         property string source: "enc"
-        paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater] })
+        // Land is in this layer too, flagged "land" (the chart's style), its edge smoothed.
+        paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater],
+                                    "fill-outline-color": ["case", ["has", "land"], chart.plainLand, "rgba(0, 0, 0, 0)"] })
                                : chart.looks(chart.areaLooks, "depare", "paint")
     }
 
@@ -2012,14 +2014,6 @@ Item {
         styleId: "background"
         type: "background"
         paint: ({ "background-color": chart.windPlain ? chart.plainWater : Theme.m("#d3d6d9") })
-    }
-
-    LayerParameter {
-        id: plainLndare
-        styleId: "lndare"
-        type: "fill"
-        property string source: "enc"
-        paint: ({ "fill-color": chart.windPlain ? chart.plainLand : Theme.m("#e4d5a5") })
     }
 
     LayerParameter {
@@ -2468,13 +2462,14 @@ Item {
         // The hazards to verify (FR-NAV-015): a yellow triangle where the route
         // passes each, until it's acknowledged. The one picked in the suggested route's list is
         // larger, in a ring. Tap: its card, with what it is and Ack. Zoomed out (routeLayer.far) it
-        // shrinks to the route points' size and goes over them, so a hazard at a point still shows.
+        // shrinks to the route points' size and goes over them, so a hazard at a point still shows;
+        // the picked one stays larger, as the list is used with the whole route in view.
         Repeater {
             model: window.routeHazards
             Item {
                 id: hz
                 required property var modelData
-                readonly property bool picked: window.selectedHazard === modelData.id && !routeLayer.far
+                readonly property bool picked: window.selectedHazard === modelData.id
                 z: routeLayer.far ? 1 : 0
                 readonly property point at: {
                     const z = map.zoomLevel, c = map.coordinate, b = chart.mapBearing
@@ -2500,7 +2495,7 @@ Item {
                 HazardMark {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -size * 0.08
-                    size: routeLayer.far ? 11 : hz.picked ? 32 : 24
+                    size: routeLayer.far ? (hz.picked ? 20 : 11) : hz.picked ? 32 : 24
                     halo: true
                 }
                 TapHandler {
@@ -2555,7 +2550,9 @@ Item {
                 }
                 RouteDrag {
                     id: wpDrag
-                    enabled: window.routeEditable && !routeLayer.far
+                    // Kept on through a drag the zoom takes below routeLayer.far (a scroll
+                    // mid-drag): turned off, its release would never be handled.
+                    enabled: window.routeEditable && (!routeLayer.far || active)
                     kind: "move"
                     index: wp.index
                     origin: routeLayer.pts[wp.index] || Qt.point(0, 0)

@@ -138,6 +138,11 @@ pub fn pick_contour(contours: &[f64], depth: f64) -> f64 {
         .unwrap_or(depth)
 }
 
+/// The depth areas layer's edge: the land's in `land`, none round water.
+pub fn land_edge(land: &str) -> Value {
+    json!(["case", ["has", "land"], land, "rgba(0, 0, 0, 0)"])
+}
+
 pub fn depth_area_colour(s: &DepthSettings) -> Value {
     json!([
         "case",
@@ -315,27 +320,35 @@ pub fn danger_priority(safety_contour: f64) -> Value {
 }
 
 /// The first zoom at which a traffic separation scheme is drawn: the buoys' first, the approach
-/// charts'. Further out its lanes and circles were drawn alone, with none of the marks that go
-/// with them.
+/// charts' (FR-CHT-001), so its lanes and circles show with the marks that go with them.
 const SCHEME_ZOOM: u8 = 10;
 
 /// A traffic separation scheme's part: its lanes, separation zones and lines, boundary,
-/// roundabouts and precautionary areas, and the lanes' and zones' edges.
+/// roundabouts, inshore traffic zones, the lanes' and zones' edges, and the precautionary
+/// areas that touch it ("scheme", items.rs). A precautionary area on its own isn't.
 fn scheme_part() -> Value {
     json!([
-        "match",
-        ["get", "kind"],
+        "any",
         [
-            "tss lane",
-            "separation zone",
-            "separation line",
-            "tss boundary",
-            "roundabout",
-            "precautionary",
-            "lane edge"
+            "match",
+            ["get", "kind"],
+            [
+                "tss lane",
+                "separation zone",
+                "separation line",
+                "tss boundary",
+                "roundabout",
+                "inshore traffic zone",
+                "lane edge"
+            ],
+            true,
+            false
         ],
-        true,
-        false
+        [
+            "all",
+            ["==", ["get", "kind"], "precautionary"],
+            ["has", "scheme"]
+        ]
     ])
 }
 
@@ -470,7 +483,8 @@ pub fn depth_restyle(
     };
     json!({
         "under": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
-        "depare": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
+        "depare": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area],
+                               "fill-outline-color": land_edge(colour::LAND) } },
         "depcnt": { "paint": { "line-color": contour_colour(&s), "line-width": contour_width(&s) } },
         "soundg": { "paint": { "text-color": sounding_ink },
                     "layout": { "text-field": sounding_text, "text-font": sounding_font } },
@@ -587,14 +601,12 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
           "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
                      "fill-antialias": false } }),
         // Depth areas and land areas (flagged "land") in one layer, each chart's together,
-        // coarsest first (compile.rs): a finer chart's water then covers a coarser one's land.
+        // coarsest first (compile::tile_layer): a finer chart's water covers a coarser one's
+        // land. Only the land's edge is smoothed: an edge drawn round each depth area shows
+        // the tiles' seams.
         json!({ "id": "depare", "type": "fill", "source": SRC, "source-layer": "depare",
           "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
-                     "fill-antialias": false } }),
-        // Land charted as anything but an area; kept by its id, which the apps restyle.
-        json!({ "id": "lndare", "type": "fill", "source": SRC, "source-layer": "lndare",
-          "filter": ["==", ["geometry-type"], "Polygon"],
-          "paint": { "fill-color": colour::LAND } }),
+                     "fill-outline-color": land_edge(colour::LAND) } }),
         json!({ "id": "depcnt", "type": "line", "source": SRC, "source-layer": "depcnt",
           "paint": { "line-color": contour_colour(s), "line-width": contour_width(s) } }),
         json!({ "id": "coalne", "type": "line", "source": SRC, "source-layer": "coalne",
@@ -1032,7 +1044,11 @@ mod tests {
         for name in &named {
             assert!(crate::portrayal::Layer::from_name(name).is_some(), "{name}");
         }
+        // Land is drawn in the depth areas' layer (compile::tile_layer).
         for layer in crate::portrayal::Layer::ALL {
+            if layer == crate::portrayal::Layer::Land {
+                continue;
+            }
             assert!(named.contains(&layer.name()), "{layer:?}");
         }
     }
@@ -1056,6 +1072,16 @@ mod tests {
                 .unwrap()
         };
         assert!(at("under") < at("depare"));
-        assert!(at("under") < at("lndare"));
+        // Land is drawn with the water, in the depth areas' layer (compile::tile_layer).
+        assert!(
+            style["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|l| l["id"] != "lndare")
+        );
+        let depare = &style["layers"][at("depare")]["paint"];
+        assert_eq!(depare["fill-color"][2], colour::LAND);
+        assert_eq!(depare["fill-outline-color"], land_edge(colour::LAND));
     }
 }

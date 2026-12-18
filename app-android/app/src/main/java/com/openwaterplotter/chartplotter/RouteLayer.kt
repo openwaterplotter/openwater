@@ -132,9 +132,11 @@ internal fun addRouteLayers(style: Style, context: Context) {
         PropertyFactory.textSize(14f),
         PropertyFactory.textColor(Expression.switchCase(isNext, Expression.literal(Theme.hex("#1b1f24")), Expression.literal(Theme.hex("#ffffff")))),
     ))
-    // Zoomed out, the hazards at the route points' size and over them, so one at a point shows.
+    // Zoomed out, the hazards at the route points' size and over them, so one at a point shows;
+    // the one being looked at still larger, as the list is used with the whole route in view.
     style.addLayer(SymbolLayer("route-hazards-far", "route-hazards").also { it.maxZoom = RouteDetailZoom }.withProperties(*free,
-        PropertyFactory.iconImage("route-hazard"), PropertyFactory.iconSize(0.33f)))
+        PropertyFactory.iconImage("route-hazard"),
+        PropertyFactory.iconSize(Expression.switchCase(Expression.get("picked"), Expression.literal(0.6), Expression.literal(0.33)))))
 }
 
 /**
@@ -266,26 +268,30 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGe
         val camera = map.cameraPosition
         var total = Offset.Zero
         var dragging = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null || event.changes.count { it.pressed } > 1) {
-                if (dragging) onDrag(null)
-                return@awaitEachGesture
-            }
-            if (!change.pressed) {
-                if (dragging) {
-                    onDrag(null)
-                    if (map.cameraPosition == camera) onCommit(drag!!(PointF(at.x + total.x, at.y + total.y)))
-                } else {
-                    onTap()
+        // The handles go when the map zooms out past RouteDetailZoom (a camera move mid-drag):
+        // the gesture is cancelled then, and its half-done drag mustn't stay drawn.
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || event.changes.count { it.pressed } > 1) return@awaitEachGesture
+                if (!change.pressed) {
+                    if (dragging) {
+                        dragging = false
+                        onDrag(null)
+                        if (map.cameraPosition == camera) onCommit(drag!!(PointF(at.x + total.x, at.y + total.y)))
+                    } else {
+                        onTap()
+                    }
+                    return@awaitEachGesture
                 }
-                return@awaitEachGesture
+                total += change.positionChange()
+                change.consume()
+                if (!dragging && drag != null && total.getDistance() > viewConfiguration.touchSlop) dragging = true
+                if (dragging) onDrag(drag!!(PointF(at.x + total.x, at.y + total.y)))
             }
-            total += change.positionChange()
-            change.consume()
-            if (!dragging && drag != null && total.getDistance() > viewConfiguration.touchSlop) dragging = true
-            if (dragging) onDrag(drag!!(PointF(at.x + total.x, at.y + total.y)))
+        } finally {
+            if (dragging) onDrag(null)
         }
     }
 }
