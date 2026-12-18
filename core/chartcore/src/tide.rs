@@ -15,7 +15,7 @@ use enc::explain::{DepthUnit, Measure, Reading, height, length};
 use serde::Serialize;
 use tides::bundle::{Bundle, Entry, Kind, Levels};
 
-use crate::{SharedState, clock, lock};
+use crate::{SharedState, chart_manager, clock, lock};
 use settings::keys;
 
 /// How far a station is offered from (NOAA gives no reach, so the panel says how far it is).
@@ -257,6 +257,10 @@ pub struct ChartTide {
     pub curve: Vec<[f64; 2]>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<Turn>,
+    /// Asked with the chart's view: whether any sounding with the tide in it is drawn there,
+    /// for "Purple depths include the tide" (FR-ENV-004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depths_shown: Option<bool>,
 }
 
 /// A tide tile's curve: this long before now, and after, unless it asks otherwise (a wide tile
@@ -291,18 +295,29 @@ pub fn chart_at(
     lon: f64,
     station: Option<String>,
     detail: Option<(f64, f64)>,
+    shown: Option<(f64, [f64; 4])>,
 ) {
     if ![lat, lon].iter().all(|v| v.is_finite()) || lat.abs() > 90.0 || lon.abs() > 180.0 {
         return;
     }
-    let (seq, at) = {
+    let shown = shown.filter(|(z, b)| z.is_finite() && b.iter().all(|v| v.is_finite()));
+    let (seq, at, path) = {
         let mut s = lock(shared);
-        (s.chart_tide.ask(view), clock::now_unix(&s))
+        let path = chart_manager::chartset_path(&s.charts);
+        (s.chart_tide.ask(view), clock::now_unix(&s), path)
     };
     let shared = Arc::clone(shared);
     let view = view.to_string();
     tokio::task::spawn_blocking(move || {
-        let answer = chart_answer(lat, lon, station.as_deref(), at, detail);
+        let answer = chart_answer(lat, lon, station.as_deref(), at, detail).map(|mut a| {
+            // A chart set too old to have the index, or none: nothing to say (no message).
+            a.depths_shown = shown.map(|(zoom, area)| {
+                path.as_deref()
+                    .and_then(|p| enc::objects::tidal_soundings_shown(p, area, zoom).ok())
+                    .unwrap_or(false)
+            });
+            a
+        });
         let mut s = lock(&shared);
         // No tide near: no answer, as charted.
         match answer {
@@ -345,6 +360,7 @@ fn chart_answer(
         next: None,
         curve: Vec::new(),
         turns: Vec::new(),
+        depths_shown: None,
     };
     if let Some((before_s, after_s)) = detail {
         // Rising: higher in ten minutes (unrounded, so a slow turn still says which way).

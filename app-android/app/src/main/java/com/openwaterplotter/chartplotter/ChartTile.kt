@@ -279,6 +279,7 @@ internal fun ChartTile(
     val depthUnit = feed.settings.settingText("units.depth")
     val safetyDepth = feed.settings.settingNumber("boat.safety_depth")
     val chartTide = feed.tides?.optJSONObject(view)
+    var tideDismissed by remember(view) { mutableStateOf(false) }
     val zoomedIn = (map?.cameraPosition?.zoom ?: 0.0) >= TideMinZoom
     // In steps of 3 cm, so the map is redone only when something could change.
     val tideM = chartTide?.optDouble("height_m")?.takeIf { it.isFinite() && tidesOn && zoomedIn && !plain }?.let { Math.round(it / 0.03) * 0.03 }
@@ -554,7 +555,12 @@ internal fun ChartTile(
                 })
             }) else null,
             routeMore = if (progress) ({ RouteMore(feed.route, units) { feed.onRouteSettings?.invoke() } }) else null,
-            messages = emptyList(),
+            // What the purple depths are, as on the Chart page, while any are in view.
+            messages = listOfNotNull(
+                chartTide?.takeIf { tideM != null && !tideDismissed && purpleDepthsShown(it) }?.let { tide ->
+                    DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } }
+                },
+            ),
             open = drawerOpen,
             full = drawerFull != null && drawerFull == inDrawer,
             onStop = { stop ->

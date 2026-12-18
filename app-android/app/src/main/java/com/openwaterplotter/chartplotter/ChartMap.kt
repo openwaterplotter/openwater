@@ -125,7 +125,8 @@ internal fun requestLayers(
     else sendToCore(core, ask("currents_map_clear"))
     val at = m.cameraPosition.target
     if (tides && zoom >= TideMinZoom && at != null) {
-        val tide = ask("tide_chart").put("lat", at.latitude).put("lon", at.longitude)
+        // With the view, so the answer says whether purple depths are in it (depths_shown).
+        val tide = boxed("tide_chart").put("lat", at.latitude).put("lon", at.longitude).put("zoom", zoom)
         station?.let { tide.put("station", it) }
         sendToCore(core, tide)
     } else sendToCore(core, ask("tide_chart_clear"))

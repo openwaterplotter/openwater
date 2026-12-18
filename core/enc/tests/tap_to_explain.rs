@@ -264,3 +264,22 @@ fn a_coarse_charts_caution_gives_way_to_a_finer_chart() {
     );
     let _ = std::fs::remove_dir_all(out.parent().unwrap());
 }
+
+/// "Purple depths include the tide" (FR-ENV-004) only where the map shows tidal soundings:
+/// none before their display limit, some once zoomed in, none away from the chart.
+#[test]
+fn tidal_soundings_are_found_where_the_map_shows_them() {
+    let cell = enc::read_base_file(CELL).unwrap();
+    let dir = std::env::temp_dir().join(format!("tidal-shown-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("set.mbtiles");
+    enc::compile::compile(&cell, "set", &out).unwrap();
+    let b = enc::compile::bounds(&cell);
+    assert!(enc::objects::tidal_soundings_shown(&out, b, 16.0).unwrap());
+    // Below the cell's first zoom (11) nothing of it is drawn.
+    assert!(!enc::objects::tidal_soundings_shown(&out, b, 10.0).unwrap());
+    // Far from the chart.
+    let away = [b[0] + 10.0, b[1], b[2] + 10.0, b[3]];
+    assert!(!enc::objects::tidal_soundings_shown(&out, away, 16.0).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+}

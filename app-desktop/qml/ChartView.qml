@@ -132,6 +132,7 @@ Item {
         function onZoomLevelChanged() { chart.mapMoved() }
     }
     function mapMoved() {
+        if (chartTideWanted) chartTideSettle.restart()
         if (currentArrowsWanted) currentSettle.restart()
         if (windBarbsWanted) windSettle.restart()
     }
@@ -1117,8 +1118,16 @@ Item {
     readonly property string chartTideStation: window.tide ? (window.tide.chosen || "") : ""
 
     function askChartTide() {
-        if (chartTideWanted) chart.core.tideChart(viewName, map.coordinate[0], map.coordinate[1], chartTideStation)
-        else chart.core.tideChartClear(viewName)
+        if (!chartTideWanted) {
+            chart.core.tideChartClear(viewName)
+            return
+        }
+        // The view's box, so the answer says whether any purple depths are in it (depths_shown).
+        const corners = [[0, 0], [map.width, 0], [0, map.height], [map.width, map.height]]
+            .map(c => chart.screenToLatLon(c[0], c[1]))
+        const lats = corners.map(c => c[0]), lons = corners.map(c => c[1])
+        chart.core.tideChartView(viewName, map.coordinate[0], map.coordinate[1], chartTideStation, map.zoomLevel,
+                                 Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats))
     }
 
     onChartTideWantedChanged: chartTideSettle.restart()
@@ -2846,10 +2855,13 @@ Item {
     // What the purple numbers are (FR-ENV-004). Two lines, what they are and the tide's figures
     // (on a narrow chart one long sentence would wrap a word a line, seven lines
     // high, over the chart's notice). Between the buttons on the right and their mirror on the left,
-    // above the notice; where the figures don't fit, the station is left out.
+    // above the notice; where the figures don't fit, the station is left out. Only while purple
+    // depths are in view (the core's depths_shown), on the Chart page and in a dashboard's chart
+    // tile alike; not on a backdrop, nor in a tile too low for it to leave any chart.
     Rectangle {
         id: tideChipBox
-        visible: chart.active && chart.labelTideOn && !window.bench
+        visible: chart.labelTideOn && chart.chartTide.depths_shown === true && !chart.backdrop && !window.bench
+                 && chart.height >= 160
         z: 2
         anchors { bottom: chart.bottom; bottomMargin: 24; horizontalCenter: chart.horizontalCenter }
         readonly property real room: Math.max(140, chart.width - 160)

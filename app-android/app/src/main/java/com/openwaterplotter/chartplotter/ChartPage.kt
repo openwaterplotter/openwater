@@ -872,6 +872,9 @@ internal const val ChartLooks = """{"background": {"paint": {"background-color":
 internal fun tideInSoundings(settings: JSONObject, map: MapLibreMap?): Boolean =
     settings.settingOn("map.tides") && (map?.cameraPosition?.zoom ?: 0.0) >= TideMinZoom
 
+/** Whether the core found purple depths in the chart's view (FR-ENV-004), for their message. */
+internal fun purpleDepthsShown(chartTide: JSONObject?): Boolean = chartTide?.optBoolean("depths_shown") == true
+
 /** The station the tap card's "Tide here" names, for the soundings too. */
 internal fun tideStation(tide: JSONObject?): String? = tide?.optString("chosen")?.takeIf { it.isNotEmpty() && !tide.isNull("chosen") }
 

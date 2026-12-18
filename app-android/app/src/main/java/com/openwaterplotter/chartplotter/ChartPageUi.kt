@@ -140,7 +140,7 @@ internal fun ChartPageUi(
                 WordsMessage(words) { CircularProgressIndicator(Modifier.size(18.dp), color = tc(0xFF8A5A12), strokeWidth = 2.5.dp) }
             })
         }
-        chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && !windShow.plain }?.let { tide ->
+        chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && purpleDepthsShown(it) && !windShow.plain }?.let { tide ->
             add(DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } })
         }
     }

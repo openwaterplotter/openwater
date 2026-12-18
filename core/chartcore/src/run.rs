@@ -347,6 +347,11 @@ pub(crate) async fn run(
                 detail,
                 before_h,
                 after_h,
+                zoom,
+                west,
+                south,
+                east,
+                north,
             } => tide::chart_at(
                 &shared,
                 &view,
@@ -354,6 +359,8 @@ pub(crate) async fn run(
                 lon,
                 station,
                 detail.then(|| tide::span(before_h, after_h)),
+                zoom.zip(west.zip(south).zip(east.zip(north)))
+                    .map(|(z, ((w, s), (e, n)))| (z, [w, s, e, n])),
             ),
             Command::TideChartClear { view } => tide::chart_clear(&shared, &view),
             Command::ViewClose { view } => {
