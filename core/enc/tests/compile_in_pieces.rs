@@ -89,6 +89,14 @@ fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
             items.extend(compile::hide_where_finer(item, &finer));
         }
     }
+    // Land areas go in the depth areas' layer, flagged "land", as the compiler writes them.
+    for item in &mut items {
+        if item.layer == portrayal::Layer::Land && matches!(item.shape, tile::Shape::Area(_)) {
+            item.layer = portrayal::Layer::DepthAreas;
+            item.properties
+                .push(("land".to_string(), tile::Value::Int(1)));
+        }
+    }
     let min = prepared.iter().map(|p| *p.1.start()).min().unwrap();
     let max = prepared.iter().map(|p| *p.1.end()).max().unwrap();
     tile::tile_all(&items, min..=max)

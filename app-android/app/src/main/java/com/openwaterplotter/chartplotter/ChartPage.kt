@@ -857,7 +857,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
  */
 internal const val PlainLooks = """{"background": {"paint": {"background-color": "#ffffff"}},
     "lndare": {"paint": {"fill-color": "#9ba1a7"}},
-    "depare": {"paint": {"fill-color": ["case", ["has", "drval1"], "#ffffff", "#ffffff"]}},
+    "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"]}},
     "under": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"]}}}"""
 internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}},
     "lndare": {"paint": {"fill-color": "#e4d5a5"}}}"""

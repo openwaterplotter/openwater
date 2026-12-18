@@ -1966,7 +1966,8 @@ Item {
         styleId: "depare"
         type: "fill"
         property string source: "enc"
-        paint: chart.windPlain ? ({ "fill-color": chart.plainWater }) : chart.looks(chart.areaLooks, "depare", "paint")
+        paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater] })
+                               : chart.looks(chart.areaLooks, "depare", "paint")
     }
 
     // The same for what fills the gaps between charts, which has land in it too.

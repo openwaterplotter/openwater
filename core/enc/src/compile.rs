@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 53;
+pub const FORMAT: u32 = 54;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -408,13 +408,22 @@ fn cut_cell(
             .chain(&items)
             .filter(|i| i.minzoom <= z && z <= i.maxzoom)
         {
-            let layer = item.layer.number();
+            // Land areas go in the depth areas' tile layer, flagged "land", so the map draws
+            // each chart's land and water together, coarsest chart first. In layers of their
+            // own, all land was drawn over all water: the ocean chart's land, which has no
+            // lakes, covered the coastal chart's Lake Washington.
+            let land_area = item.layer == Layer::Land && matches!(item.shape, tile::Shape::Area(_));
+            let (layer, properties) = if land_area {
+                (Layer::DepthAreas.number(), under_properties(item))
+            } else {
+                (item.layer.number(), item.properties.clone())
+            };
             for (id, geometry) in tile::cut(&item.shape, z) {
                 tiles
                     .entry((id, layer))
                     .or_default()
                     .push(tile::TileFeature {
-                        properties: item.properties.clone(),
+                        properties: properties.clone(),
                         geometry,
                     });
             }
@@ -1071,18 +1080,33 @@ fn line_box(line: &[crate::Pos]) -> [f64; 4] {
 /// zoom band from the cell that suits it). The cell's *natural* zoom is where a screen
 /// pixel shows about the detail its scale holds: map scale at zoom z is roughly
 /// 1 : 559,082,264 * cos(latitude) / 2^z (256-pixel tiles, 0.28 mm pixels). Tiles go from
-/// `LEVELS_BELOW` levels below that to one above (ocean 3-8, offshore 6-11, coastal 8-13,
-/// approach 10-15, harbour 11-16), so each band overlaps the next and also covers for a
-/// missing one; MapLibre overzooms past the last level itself.
+/// `LEVELS_BELOW` levels below that to one above (ocean 3-8, offshore 6-11, approach 10-15,
+/// harbour 11-16; coastal 6-13, from [`COASTAL_FIRST`]), so each band overlaps the next and
+/// also covers for a missing one; MapLibre overzooms past the last level itself.
 ///
 /// e.g. an ocean overview at 1:3,500,000 gets zoom 3-8, a harbour cell at 1:12,000 zoom
 /// 11-16. Without this, a small-scale cell compiled at harbour zooms means millions of tiles.
 pub fn zoom_range(scale: u32, lat: f64) -> std::ops::RangeInclusive<u8> {
+    let coastal = COASTAL_SCALES.contains(&scale);
     let scale = f64::from(scale.max(1));
     let natural = (559_082_264.0 * lat.to_radians().cos().max(0.01) / scale).log2();
     let max = (natural.ceil() + 1.0).clamp(0.0, f64::from(MAX_ZOOM)) as u8;
-    max.saturating_sub(LEVELS_BELOW)..=max
+    let first = max.saturating_sub(LEVELS_BELOW);
+    let first = if coastal {
+        first.min(COASTAL_FIRST)
+    } else {
+        first
+    };
+    first..=max
 }
+
+/// Coastal charts (NOAA's usage band 3, 1:180,000 in Puget Sound) are drawn from
+/// [`COASTAL_FIRST`], earlier than their scale suggests. The coarser charts left to draw those
+/// zooms leave inland waters out: all of Puget Sound is one 0-18 m depth area on the
+/// 1:700,000 chart (shallow blue, however deep) and Lake Washington is land on it. The
+/// coastal chart has the depth bands and the lakes.
+const COASTAL_SCALES: std::ops::RangeInclusive<u32> = 100_000..=500_000;
+const COASTAL_FIRST: u8 = 6;
 
 /// [west, south, east, north] of everything in the cell.
 pub fn bounds(cell: &Cell) -> [f64; 4] {
@@ -1197,7 +1221,7 @@ mod tests {
     fn zoom_ranges_follow_scale() {
         assert_eq!(zoom_range(3_500_000, 47.7), 3..=8); // ocean overview
         assert_eq!(zoom_range(700_000, 47.7), 6..=11); // offshore
-        assert_eq!(zoom_range(180_000, 47.7), 8..=13); // coastal
+        assert_eq!(zoom_range(180_000, 47.7), 6..=13); // coastal, from COASTAL_FIRST
         assert_eq!(zoom_range(45_000, 47.7), 10..=15); // approach
         assert_eq!(zoom_range(12_000, 47.7), 11..=16); // harbour
         assert_eq!(zoom_range(2_000, 47.7), 11..=16); // berthing: capped at MAX_ZOOM

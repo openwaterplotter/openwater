@@ -470,7 +470,7 @@ pub fn depth_restyle(
     };
     json!({
         "under": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
-        "depare": { "paint": { "fill-color": area } },
+        "depare": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
         "depcnt": { "paint": { "line-color": contour_colour(&s), "line-width": contour_width(&s) } },
         "soundg": { "paint": { "text-color": sounding_ink },
                     "layout": { "text-field": sounding_text, "text-font": sounding_font } },
@@ -586,8 +586,12 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
         json!({ "id": "under", "type": "fill", "source": SRC, "source-layer": "under",
           "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
                      "fill-antialias": false } }),
+        // Depth areas and land areas (flagged "land") in one layer, each chart's together,
+        // coarsest first (compile.rs): a finer chart's water then covers a coarser one's land.
         json!({ "id": "depare", "type": "fill", "source": SRC, "source-layer": "depare",
-          "paint": { "fill-color": depth_area_colour(s), "fill-antialias": false } }),
+          "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
+                     "fill-antialias": false } }),
+        // Land charted as anything but an area; kept by its id, which the apps restyle.
         json!({ "id": "lndare", "type": "fill", "source": SRC, "source-layer": "lndare",
           "filter": ["==", ["geometry-type"], "Polygon"],
           "paint": { "fill-color": colour::LAND } }),
@@ -980,9 +984,9 @@ mod tests {
             json!(["literal", ["Noto Sans Italic"]])
         );
         // Drying areas cover with the tide.
-        assert_eq!(r["depare"]["paint"]["fill-color"][2][2][1][1][2], 1.5);
+        assert_eq!(r["depare"]["paint"]["fill-color"][3][2][2][1][1][2], 1.5);
         assert_eq!(
-            r["under"]["paint"]["fill-color"][3],
+            r["under"]["paint"]["fill-color"],
             r["depare"]["paint"]["fill-color"]
         );
     }
