@@ -155,8 +155,8 @@ internal fun CardClearOfSpot(mapState: ChartMapState, card: TapCardState, routeE
 }
 
 /**
- * Closes the card: the map back where it was before the card moved it, if it hasn't moved since
- * ; the core's answers for the spot dropped.
+ * Closes the card: the map back where it was before the card moved it, if it hasn't moved since;
+ * the core's answers for the spot dropped.
  */
 internal fun closeTapCard(feed: CoreFeed, mapState: ChartMapState, card: TapCardState, send: (JSONObject) -> Unit) {
     val map = mapState.map

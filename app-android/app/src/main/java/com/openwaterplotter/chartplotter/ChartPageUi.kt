@@ -24,6 +24,12 @@ import java.util.Locale
  * `helm`, `askedCard`, `timeBar` and `alarms` are the shared panels (ChartPanels.kt; null: not
  * shown); `lag`, what's still catching up with the time shown (ChartEffects.kt).
  */
+/**
+ * The zoom as the chart's label and the bug report show it: rounded down, as the desktop's, since
+ * the tiles shown are the level below until a level is reached, so 8.99 is "8.9".
+ */
+internal fun zoomShown(zoom: Double): String = "%.1f".format(Locale.US, floor(zoom * 10) / 10)
+
 @Composable
 internal fun ChartPageUi(
     feed: CoreFeed, mapState: ChartMapState, card: TapCardState, timeline: TimelineState, routeEdit: RouteEditState,
@@ -227,8 +233,7 @@ internal fun ChartPageUi(
         onBarRect = { barRect = it },
         onCovered = { if (it != coveredNow) coveredNow = it },
         mapBearing = mapState.bearing,
-        // Rounded down, as the desktop's: the tiles shown are the level below until a level is
-        // reached, so 8.99 is "8.9".
-        zoomText = if (settings.settingOn("display.show_zoom")) "Zoom " + "%.1f".format(Locale.US, floor(mapState.zoom * 10) / 10) else null,
+        // Once a chart is shown and the map has come to rest (before that its zoom is 0).
+        zoomText = if (settings.settingOn("display.show_zoom") && feed.chartsetName != null && mapState.camera != null) "Zoom " + zoomShown(mapState.zoom) else null,
     )
 }

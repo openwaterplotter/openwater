@@ -82,6 +82,8 @@ internal data class Covered(val bottom: Int = 0, val card: Rect? = null)
 private val CardWide = 380.dp
 /** What the orientation buttons take, with the gap under them. */
 private val ButtonsRoom = TouchSize * 2 + 8.dp
+/** The zoom label's height under the map's tools, with its gap (12 sp text, also at larger text sizes). */
+private val ZoomLabelRoom = 28.dp
 
 private fun LayoutCoordinates.rootRect() = Rect(positionInRoot(), size.toSize())
 
@@ -157,7 +159,12 @@ internal fun ChartOverlays(
         var stripH by remember { mutableStateOf(56.dp) }
         val stripRoom = if (helm == null) 0.dp else maxOf(stripH, 56.dp) + 4.dp
         val toolsTop = if (beside) stripTop else stripTop + stripRoom
-        val toolsBottom = toolsTop + TouchSize * toolCount
+        val toolsEnd = toolsTop + TouchSize * toolCount
+        // The zoom buttons, in the middle on the right: always on the Chart page, in a tile only
+        // where they clear the tools. The zoom label under the tools gives way to them.
+        val zoomButtonsShown = zoomButtons && (!inTile || fullHeight / 2 - TouchSize >= toolsEnd)
+        val zoomLabel = zoomText?.takeIf { !zoomButtonsShown || fullHeight / 2 - TouchSize >= toolsEnd + ZoomLabelRoom }
+        val toolsBottom = toolsEnd + if (zoomLabel != null) ZoomLabelRoom else 0.dp
         val buttonsRoom = if (inTile) TouchSize + 8.dp else ButtonsRoom
         val margin = if (small) 8.dp else 12.dp
 
@@ -175,14 +182,14 @@ internal fun ChartOverlays(
         // ---- The map's buttons, top and middle ----
         Column(Modifier.align(Alignment.TopEnd).padding(top = toolsTop, end = roomEnd + margin), horizontalAlignment = Alignment.End) {
             tools()
-            zoomText?.let {
+            zoomLabel?.let {
                 Text(
                     it, Modifier.padding(top = 4.dp).background(tc(0xCCFFFFFF), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
                     fontSize = 12.sp, color = tc(0xFF333333),
                 )
             }
         }
-        if (zoomButtons && (!inTile || fullHeight / 2 - TouchSize >= toolsBottom)) Column(Modifier.align(Alignment.CenterEnd).padding(end = roomEnd + margin)) {
+        if (zoomButtonsShown) Column(Modifier.align(Alignment.CenterEnd).padding(end = roomEnd + margin)) {
             MapButton(AppIcons.ZoomIn, "Zoom in", { onZoom(1) })
             MapButton(AppIcons.ZoomOut, "Zoom out", { onZoom(-1) })
         }

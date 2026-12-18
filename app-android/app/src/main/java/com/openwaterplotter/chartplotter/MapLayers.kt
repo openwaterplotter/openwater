@@ -226,10 +226,11 @@ private fun windArrowIcon(d: Float) = icon(64, 64, d) {
 
 // ---- Layers ----
 
-private fun set(layer: Layer, paint: Map<String, Any> = emptyMap(), layout: Map<String, Any> = emptyMap()): Layer {
+private fun set(layer: Layer, paint: Map<String, Any> = emptyMap(), layout: Map<String, Any> = emptyMap(), keep: Boolean = false): Layer {
     val values = buildList<PropertyValue<*>> {
-        // Colors in the palette (FR-CHT-005): the style is made again when it changes.
-        for ((k, v) in paint) add(PaintPropertyValue(k, if (v is String) Theme.hex(v) else v))
+        // Colors in the palette (FR-CHT-005): the style is made again when it changes. `keep`:
+        // only dimmed at night, as Theme.hex's.
+        for ((k, v) in paint) add(PaintPropertyValue(k, if (v is String) Theme.hex(v, keep) else v))
         for ((k, v) in layout) add(LayoutPropertyValue(k, v))
     }
     layer.setProperties(*values.toTypedArray())
@@ -270,14 +271,15 @@ internal fun addUnderLayers(style: Style, context: Context) {
     )), "wind-colors")
 
     // Each station is its "T", no name: the names crowded the chart, and its card names it (#5).
+    // Its colors kept (dimmed at night), as the desktop's and the card's beside the name.
     style.addSource(GeoJsonSource("tide-stations"))
     style.addLayer(set(CircleLayer("tide-stations-dot", "tide-stations"), paint = mapOf(
         "circle-radius" to 9f, "circle-color" to "#0b6fa4", "circle-stroke-color" to "#ffffff", "circle-stroke-width" to 1.5f,
-    )).apply { minZoom = TideMinZoom.toFloat() })
+    ), keep = true).apply { minZoom = TideMinZoom.toFloat() })
     style.addLayer(set(SymbolLayer("tide-stations-label", "tide-stations"), paint = mapOf("text-color" to "#ffffff"), layout = mapOf(
         "text-field" to "T", "text-font" to arrayOf("Noto Sans Regular"), "text-size" to 13f,
         "text-allow-overlap" to true, "text-ignore-placement" to true,
-    )).apply { minZoom = TideMinZoom.toFloat() })
+    ), keep = true).apply { minZoom = TideMinZoom.toFloat() })
 
     // Current arrows: eight lengths in steps of about half a knot, slack, and the trend marks.
     listOf(70, 90, 110, 130, 154, 178, 200, 220).forEachIndexed { i, len -> style.addImage("cur-$i", currentIcon(len, d)) }

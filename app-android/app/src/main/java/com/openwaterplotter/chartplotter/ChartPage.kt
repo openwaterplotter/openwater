@@ -67,7 +67,6 @@ import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import uniffi.chartcore_uniffi.Core
-import java.util.Locale
 
 /**
  * Where a map starts before the boat's position or a saved view says otherwise: Puget Sound,
@@ -611,7 +610,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                     place == Place.Settings -> SettingsPage(
                         prefs, phone, schema, settings, settingsState, ::send, room, openAsked,
                         mapLine = mapState.camera?.let { c ->
-                            "zoom " + "%.1f".format(Locale.US, c.zoom) + "; " +
+                            "zoom " + zoomShown(c.zoom) + "; " +
                                 (if (courseUp) "course up" else "north up") +
                                 ", turned ${Math.round(c.bearing)}°; " + (if (mapState.following) "following the boat" else "not following")
                         },

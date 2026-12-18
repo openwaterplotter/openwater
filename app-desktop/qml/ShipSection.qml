@@ -114,14 +114,14 @@ Rectangle {
             width: parent.width
             height: alarmWhy.implicitHeight + 16
             radius: 8
-            color: shipSection.ship.beacon_test ? Theme.keep("#475467") : Theme.keep("#b42318")
+            color: shipSection.ship.beacon_test ? Theme.keep("#475467") : Theme.alarmFill
             Text {
                 id: alarmWhy
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
                 wrapMode: Text.WordWrap
                 font.pixelSize: 15
                 font.bold: true
-                color: Theme.keep("white")
+                color: Theme.alarmInk
                 text: shipSection.ship.beacon_test
                       ? "A rescue beacon being tested: it says nobody needs help, so its alarm doesn't sound."
                       : shipSection.ship.beacon
