@@ -401,7 +401,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 
         CardClearOfSpot(mapState, card, routeEdit, mapView, small)
 
-        fun closeCard() = closeTapCard(feed, mapState, card, prefs.moveBack, ::send)
+        fun closeCard() = closeTapCard(feed, mapState, card, ::send)
 
         // A ship's card, as a tap on it opens it: from the alarm card, a watched row.
         fun showShip(mmsi: Long) {
@@ -607,7 +607,14 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 if (place != Place.Chart) Box(
                     Modifier.fillMaxSize().then(if (place == Place.Dashboard) Modifier.background(dashEdge).padding(room) else Modifier)
                 ) { when {
-                    place == Place.Settings -> SettingsPage(prefs, phone, schema, settings, settingsState, ::send, room, openAsked) {
+                    place == Place.Settings -> SettingsPage(
+                        prefs, phone, schema, settings, settingsState, ::send, room, openAsked,
+                        mapLine = mapState.camera?.let { c ->
+                            "zoom " + zoomShown(c.zoom) + "; " +
+                                (if (courseUp) "course up" else "north up") +
+                                ", turned ${Math.round(c.bearing)}°; " + (if (mapState.following) "following the boat" else "not following")
+                        },
+                    ) {
                         place = Place.Chart
                         chartsOpen = true
                     }
@@ -639,7 +646,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                             cardTile = tileTapKey, cardSpot = tapped.takeIf { tileTapKey.isNotEmpty() },
                             card = tapCardContent.takeIf { tileTapKey.isNotEmpty() },
                             onCardClose = { if (tileTapKey.isNotEmpty()) closeCard() },
-                            moveBack = prefs.moveBack, phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { !stripStill || stripChoosing },
+                            phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { !stripStill || stripChoosing },
                             core = core, currentArrows = dashArrows, weatherBarbs = dashBarbs, weather = weather,
                             onWindUsed = ::windUsed,
                             alarmPanel = alarmPanel,
@@ -651,8 +658,10 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         onMade = { vm.dashMade = it },
                     )
                 }
-                // Alarms are the whole boat's: over the dashboard, above the menu.
-                if (place == Place.Dashboard && alarmPanel != null) Surface(
+                // Alarms are the whole boat's: over the dashboard, above the menu. The test's over
+                // any page, as it's started from Settings and is there to be seen as well as heard.
+                val testSounding = alarm?.optBoolean("test") == true
+                if ((place == Place.Dashboard || (testSounding && place != Place.Chart)) && alarmPanel != null) Surface(
                     shape = RoundedCornerShape(20.dp), color = LookRedFill, shadowElevation = 8.dp,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .padding(start = 12.dp, end = 12.dp, bottom = if (menu == MenuShape.MiniBottom) 0.dp else 12.dp).widthIn(max = 560.dp),
@@ -864,6 +873,9 @@ internal const val ChartLooks = """{"background": {"paint": {"background-color":
 /** The tides layer is on and the chart zoomed in: soundings include the tide. */
 internal fun tideInSoundings(settings: JSONObject, map: MapLibreMap?): Boolean =
     settings.settingOn("map.tides") && (map?.cameraPosition?.zoom ?: 0.0) >= TideMinZoom
+
+/** Whether the core found purple depths in the chart's view (FR-ENV-004), for their message. */
+internal fun purpleDepthsShown(chartTide: JSONObject?): Boolean = chartTide?.optBoolean("depths_shown") == true
 
 /** The station the tap card's "Tide here" names, for the soundings too. */
 internal fun tideStation(tide: JSONObject?): String? = tide?.optString("chosen")?.takeIf { it.isNotEmpty() && !tide.isNull("chosen") }

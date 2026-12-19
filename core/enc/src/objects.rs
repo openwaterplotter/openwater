@@ -638,6 +638,43 @@ pub fn query(path: &Path, at: Pos, zoom: f64, radius_m: f64) -> Result<Vec<Found
     Ok(kept)
 }
 
+/// Whether the map shows any sounding with the tide in it (FR-ENV-004: "tidal") inside
+/// [west, south, east, north] at `zoom` (MapLibre's): the soundings' display limits and the
+/// finer charts' takeover, as the tiles have them. Says when "Purple depths include the tide"
+/// has purple depths to explain. Across the date line `west` may be below -180 or `east` above
+/// 180 (the view's own longitudes); the box is then looked at as its two halves.
+pub fn tidal_soundings_shown(path: &Path, area: [f64; 4], zoom: f64) -> Result<bool, ObjectsError> {
+    let [west, south, east, north] = area;
+    if east - west >= 360.0 {
+        return tidal_soundings_in(path, [-180.0, south, 180.0, north], zoom);
+    }
+    if west < -180.0 {
+        return Ok(
+            tidal_soundings_in(path, [west + 360.0, south, 180.0, north], zoom)?
+                || tidal_soundings_in(path, [-180.0, south, east, north], zoom)?,
+        );
+    }
+    if east > 180.0 {
+        return Ok(tidal_soundings_in(path, [west, south, 180.0, north], zoom)?
+            || tidal_soundings_in(path, [-180.0, south, east - 360.0, north], zoom)?);
+    }
+    tidal_soundings_in(path, area, zoom)
+}
+
+fn tidal_soundings_in(path: &Path, area: [f64; 4], zoom: f64) -> Result<bool, ObjectsError> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut stmt = db.prepare_cached(
+        "SELECT 1
+         FROM objects_box b JOIN objects o ON o.id = b.id
+         WHERE b.west <= ?3 AND b.east >= ?1 AND b.south <= ?4 AND b.north >= ?2
+           AND o.layer = 'soundg' AND o.minzoom <= ?5 AND o.maxzoom >= ?6
+           AND json_extract(o.props, '$.tidal') = 1
+         LIMIT 1",
+    )?;
+    let [west, south, east, north] = area;
+    Ok(stmt.exists(params![west, south, east, north, zoom, zoom.floor()])?)
+}
+
 /// Whether a chart of a larger scale than 1:`scale` has depth areas or land at `at` at `zoom`:
 /// that chart covers the spot.
 fn finer_chart_covers(

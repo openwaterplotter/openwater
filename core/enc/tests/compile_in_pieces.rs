@@ -22,9 +22,12 @@ fn cells() -> Vec<Cell> {
     // zoom (see `a_coarser_chart_fills_the_finer_charts_partly_covered_tiles`).
     let mut approach = harbour.clone();
     approach.scale = 17_000;
+    // An approach chart over all of the harbour chart: its details stay where the chart puts them.
+    approach.id.intended_use = 4;
     // 1:7,000,000 ends at zoom 7, three levels below the others' first (11): no fill.
     let mut overview = harbour.clone();
     overview.scale = 7_000_000;
+    overview.id.intended_use = 1;
     vec![overview, approach, harbour]
 }
 

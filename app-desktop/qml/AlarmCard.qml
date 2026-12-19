@@ -11,13 +11,13 @@ Rectangle {
 
     height: Math.max(56, shipAlarmText.implicitHeight + 20)
     radius: 12
-    color: Theme.keep("#b42318")
+    color: Theme.alarmFill
     Text {
         id: shipAlarmIcon
         anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
         text: "⚠"
         font.pixelSize: 20
-        color: Theme.keep("white")
+        color: Theme.alarmInk
     }
     Text {
         id: shipAlarmText
@@ -29,7 +29,7 @@ Rectangle {
               : shipAlarmCard.app.timerAlarmText !== "" ? shipAlarmCard.app.timerAlarmText : shipAlarmCard.app.testAlarmText
         font.pixelSize: 17
         font.bold: true
-        color: Theme.keep("white")
+        color: Theme.alarmInk
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: if (shipAlarmCard.app.anchorAlarmText === "" && !!shipAlarmCard.app.alarmShip) shipAlarmCard.app.showShip(shipAlarmCard.app.alarmShip.mmsi)
@@ -41,14 +41,14 @@ Rectangle {
         width: silenceText.implicitWidth + 32
         height: 44
         radius: 8
-        color: Theme.keep("white")
+        color: Theme.alarmInk
         Text {
             id: silenceText
             anchors.centerIn: parent
             text: "Silence"
             font.pixelSize: 16
             font.bold: true
-            color: Theme.keep("#b42318")
+            color: Theme.alarmFill
         }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: shipAlarmCard.app.core.alarmsSilence() }
     }

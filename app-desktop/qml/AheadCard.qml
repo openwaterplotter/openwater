@@ -10,13 +10,13 @@ Rectangle {
 
     height: Math.max(56, aheadText.implicitHeight + 20)
     radius: 12
-    color: Theme.keep("#b42318")
+    color: Theme.alarmFill
     Text {
         id: aheadIcon
         anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
         text: "⚠"
         font.pixelSize: 20
-        color: Theme.keep("white")
+        color: Theme.alarmInk
     }
     Text {
         id: aheadText
@@ -26,7 +26,7 @@ Rectangle {
         text: aheadCard.app.ahead.warning || ""
         font.pixelSize: 17
         font.bold: true
-        color: Theme.keep("white")
+        color: Theme.alarmInk
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: {
@@ -49,14 +49,14 @@ Rectangle {
             width: visible ? aheadSilenceText.implicitWidth + 32 : 0
             height: 44
             radius: 8
-            color: Theme.keep("white")
+            color: Theme.alarmInk
             Text {
                 id: aheadSilenceText
                 anchors.centerIn: parent
                 text: "Silence"
                 font.pixelSize: 16
                 font.bold: true
-                color: Theme.keep("#b42318")
+                color: Theme.alarmFill
             }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: aheadCard.app.core.alarmsSilence() }
         }
@@ -66,14 +66,14 @@ Rectangle {
             width: visible ? okText.implicitWidth + 32 : 0
             height: 44
             radius: 8
-            color: Theme.keep("white")
+            color: Theme.alarmInk
             Text {
                 id: okText
                 anchors.centerIn: parent
                 text: "OK"
                 font.pixelSize: 16
                 font.bold: true
-                color: Theme.keep("#b42318")
+                color: Theme.alarmFill
             }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: aheadCard.app.core.aheadAck() }
         }

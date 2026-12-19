@@ -27,6 +27,14 @@ QtObject {
     // The C++ side that applies the core's rules (ChartStyles), set by Main.qml.
     property var styles: null
 
+    // The alarm's red and the words on it (AlarmCard, AheadCard; FR-CHT-005, #12). The night
+    // palette halves every kept color, white and red alike, which would leave white on the red at
+    // about 2:1; at night the words are night's brightest text (black turned around) instead,
+    // about 3.7:1 on the dark red, where a night card's text is about 3.9:1. Android's
+    // LookRedFill and LookAlarmInk.
+    readonly property color alarmFill: palette === "night" ? keep("#460c08") : keep("#b42318")
+    readonly property color alarmInk: palette === "night" ? c("#000000") : keep("white")
+
     function c(day) { return convert(day, false) }
     function keep(day) { return convert(day, true) }
     // In the chart's colors: what's drawn on the chart or to match it.

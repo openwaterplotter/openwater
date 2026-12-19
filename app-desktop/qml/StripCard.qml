@@ -65,10 +65,10 @@ Rectangle {
         id: stripStop
         visible: stripCard.app.routeFollowing
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 14 }
-        color: Theme.keep("#b42318")
+        color: Theme.alarmFill
         text: "Stop"
         strong: true
-        ink: Theme.keep("#ffffff")
+        ink: Theme.alarmInk
         onClicked: {
             stripCard.app.stripCardOpen = false
             stripCard.app.core.routeFollow(false)

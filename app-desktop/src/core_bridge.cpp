@@ -259,6 +259,20 @@ void CoreBridge::tideChart(const QString &view, double lat, double lon, const QS
     if (detail && afterH >= 0) command.insert(QStringLiteral("after_h"), afterH);
     sendCommand(command);
 }
+void CoreBridge::tideChartView(const QString &view, double lat, double lon, const QString &station, double zoom,
+                               double west, double south, double east, double north) {
+    QJsonObject command{{QStringLiteral("cmd"), QStringLiteral("tide_chart")},
+                        {QStringLiteral("view"), view},
+                        {QStringLiteral("lat"), lat},
+                        {QStringLiteral("lon"), lon},
+                        {QStringLiteral("zoom"), zoom},
+                        {QStringLiteral("west"), west},
+                        {QStringLiteral("south"), south},
+                        {QStringLiteral("east"), east},
+                        {QStringLiteral("north"), north}};
+    if (!station.isEmpty()) command.insert(QStringLiteral("station"), station);
+    sendCommand(command);
+}
 void CoreBridge::tideChartClear(const QString &view) {
     sendCommand(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("tide_chart_clear")}, {QStringLiteral("view"), view}});
 }

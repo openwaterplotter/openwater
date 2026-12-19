@@ -9,13 +9,14 @@
 //! These figures are for reading only: the look-ahead, dangers and alarms keep to the charted
 //! depths and clearances, with no credit for the tide (FR-ENV-004).
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use enc::explain::{DepthUnit, Measure, Reading, height, length};
 use serde::Serialize;
 use tides::bundle::{Bundle, Entry, Kind, Levels};
 
-use crate::{SharedState, clock, lock};
+use crate::{SharedState, chart_manager, clock, lock};
 use settings::keys;
 
 /// How far a station is offered from (NOAA gives no reach, so the panel says how far it is).
@@ -257,6 +258,10 @@ pub struct ChartTide {
     pub curve: Vec<[f64; 2]>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<Turn>,
+    /// Asked with the chart's view: whether any sounding with the tide in it is drawn there,
+    /// for "Purple depths include the tide" (FR-ENV-004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depths_shown: Option<bool>,
 }
 
 /// A tide tile's curve: this long before now, and after, unless it asks otherwise (a wide tile
@@ -291,18 +296,26 @@ pub fn chart_at(
     lon: f64,
     station: Option<String>,
     detail: Option<(f64, f64)>,
+    shown: Option<(f64, [f64; 4])>,
 ) {
     if ![lat, lon].iter().all(|v| v.is_finite()) || lat.abs() > 90.0 || lon.abs() > 180.0 {
         return;
     }
-    let (seq, at) = {
+    let shown = shown.filter(|(z, b)| z.is_finite() && b.iter().all(|v| v.is_finite()));
+    let (seq, at, path) = {
         let mut s = lock(shared);
-        (s.chart_tide.ask(view), clock::now_unix(&s))
+        let path = chart_manager::chartset_path(&s.charts);
+        (s.chart_tide.ask(view), clock::now_unix(&s), path)
     };
     let shared = Arc::clone(shared);
     let view = view.to_string();
     tokio::task::spawn_blocking(move || {
-        let answer = chart_answer(lat, lon, station.as_deref(), at, detail);
+        let answer = chart_answer(lat, lon, station.as_deref(), at, detail).map(|mut a| {
+            // A chart set too old to have the index, or none: nothing to say (no message).
+            a.depths_shown =
+                shown.map(|(zoom, area)| depths_shown(&view, path.as_deref(), zoom, area));
+            a
+        });
         let mut s = lock(&shared);
         // No tide near: no answer, as charted.
         match answer {
@@ -313,6 +326,37 @@ pub fn chart_at(
             None => {}
         }
     });
+}
+
+/// Whether `view` shows purple depths: [`enc::objects::tidal_soundings_shown`], asked again
+/// only when the chart set (its file, or the file rewritten), the zoom or the box has changed.
+/// The tide is asked again many times a second while the timeline moves, with the same view,
+/// and the answer doesn't depend on the time.
+fn depths_shown(view: &str, path: Option<&std::path::Path>, zoom: f64, area: [f64; 4]) -> bool {
+    type Key = (
+        std::path::PathBuf,
+        Option<std::time::SystemTime>,
+        f64,
+        [f64; 4],
+    );
+    static LAST: OnceLock<Mutex<HashMap<String, (Key, bool)>>> = OnceLock::new();
+    // A chart set too old to have the index, or none: nothing to say (no message).
+    let Some(path) = path else {
+        return false;
+    };
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let key: Key = (path.to_path_buf(), written, zoom, area);
+    let last = LAST.get_or_init(Default::default);
+    if let Some((k, shown)) = last.lock().ok().and_then(|m| m.get(view).cloned())
+        && k == key
+    {
+        return shown;
+    }
+    let shown = enc::objects::tidal_soundings_shown(path, area, zoom).unwrap_or(false);
+    if let Ok(mut m) = last.lock() {
+        m.insert(view.to_string(), (key, shown));
+    }
+    shown
 }
 
 /// The chart (`view`) isn't showing it (the layer off, or too far out).
@@ -345,6 +389,7 @@ fn chart_answer(
         next: None,
         curve: Vec::new(),
         turns: Vec::new(),
+        depths_shown: None,
     };
     if let Some((before_s, after_s)) = detail {
         // Rising: higher in ten minutes (unrounded, so a slow turn still says which way).

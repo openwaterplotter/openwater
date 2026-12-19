@@ -62,10 +62,18 @@ internal val LookInk get() = tc(0xFF141A21)
 internal val LookSoft get() = tc(0xFF4A5560)
 internal val LookLine get() = tc(0xFFDFE4E8)
 internal val LookCard get() = tc(0xFFFFFFFF)
-/** Red as text or an outline (turned light by dusk and night), and as a fill under white. */
+/** Red as text or an outline (turned light by dusk and night). */
 internal val LookRed get() = tc(0xFFB42318)
-internal val LookRedFill get() = tk(0xFFB42318)
 internal val LookWhite get() = tk(0xFFFFFFFF)
+
+/**
+ * The alarm: its red, and the words on it (FR-CHT-005, #12). The night palette halves every kept
+ * color, white and red alike, which would leave white on the red at about 2:1; at night the
+ * words are night's brightest text (black turned around) instead, about 3.7:1 on the dark red,
+ * where a night card's text is about 3.9:1. The desktop's Theme.alarmFill and alarmInk.
+ */
+internal val LookRedFill get() = if (Theme.ui == "night") tk(0xFF460C08) else tk(0xFFB42318)
+internal val LookAlarmInk get() = if (Theme.ui == "night") tc(0xFF000000) else tk(0xFFFFFFFF)
 
 /** Some of the edges' room: a page in two parts gives each the edges it's at. */
 @Composable
@@ -162,8 +170,8 @@ internal fun DrawerButton(
         ButtonLook.Tonal -> { ground = tc(0xFFE6EDFD); ink = tc(0xFF1A43B8); line = null }
         ButtonLook.Plain -> { ground = Color.Transparent; ink = LookInk; line = tc(0xFF7B8791) }
         ButtonLook.Stop -> { ground = Color.Transparent; ink = LookRed; line = LookRed }
-        ButtonLook.OnRed -> { ground = LookWhite; ink = LookRedFill; line = null }
-        ButtonLook.OutlineOnRed -> { ground = Color.Transparent; ink = LookWhite; line = LookWhite }
+        ButtonLook.OnRed -> { ground = LookAlarmInk; ink = LookRedFill; line = null }
+        ButtonLook.OutlineOnRed -> { ground = Color.Transparent; ink = LookAlarmInk; line = LookAlarmInk }
     }
     TouchArea(onClick, if (enabled) modifier else modifier.alpha(0.4f), enabled = enabled) { press ->
         Box(

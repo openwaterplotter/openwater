@@ -281,6 +281,9 @@ public:
     // `beforeH` hours back to `afterH` ahead (negative: the core's defaults, 6 and 12).
     Q_INVOKABLE void tideChart(const QString &view, double lat, double lon, const QString &station, bool detail = false,
                                double beforeH = -1, double afterH = -1);
+    // A chart's own: with its zoom and box, so the answer says whether purple depths are in view.
+    Q_INVOKABLE void tideChartView(const QString &view, double lat, double lon, const QString &station, double zoom,
+                                   double west, double south, double east, double north);
     Q_INVOKABLE void tideChartClear(const QString &view);
     // A chart is gone (a dashboard closed): the core forgets its answers.
     Q_INVOKABLE void viewClose(const QString &view);

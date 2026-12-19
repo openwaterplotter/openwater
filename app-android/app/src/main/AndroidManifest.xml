@@ -25,6 +25,9 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- Android takes a touch screen as required unless told otherwise, and the Play Store then
+         hides the app from Chromebooks without one (#8). -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- Android's own backup is on (the privacy policy says so), for what the
          rules list. It stops the app while it runs, so backupInForeground stays off: with the

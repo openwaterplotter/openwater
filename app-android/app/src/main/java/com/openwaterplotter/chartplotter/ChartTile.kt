@@ -101,7 +101,6 @@ internal data class DashFeed(
     val cardSpot: LatLng? = null,
     val card: (@Composable () -> Unit)? = null,
     val onCardClose: (() -> Unit)? = null,
-    val moveBack: Boolean = true,
     /**
      * The boat's alarm while there's one, for over a sheet, which covers where the page shows it.
      */
@@ -200,7 +199,7 @@ internal fun ChartTile(
     // Paused with the app, as the Chart page's map (MapLibre keeps drawing otherwise).
     FollowLifecycle(mapView) {
         // Its card goes with it, and it follows the boat again if it did before its card.
-        if (moved?.followed == true && tapFeed.moveBack) feed.tileViews.following[key] = true
+        if (moved?.followed == true) feed.tileViews.following[key] = true
         if (tapFeed.cardTile == key) tapFeed.onCardClose?.invoke()
         map?.let { feed.tileViews.cameras[key] = it.cameraPosition }
     }
@@ -280,6 +279,7 @@ internal fun ChartTile(
     val depthUnit = feed.settings.settingText("units.depth")
     val safetyDepth = feed.settings.settingNumber("boat.safety_depth")
     val chartTide = feed.tides?.optJSONObject(view)
+    var tideDismissed by remember(view) { mutableStateOf(false) }
     val zoomedIn = (map?.cameraPosition?.zoom ?: 0.0) >= TideMinZoom
     // In steps of 3 cm, so the map is redone only when something could change.
     val tideM = chartTide?.optDouble("height_m")?.takeIf { it.isFinite() && tidesOn && zoomedIn && !plain }?.let { Math.round(it / 0.03) * 0.03 }
@@ -381,7 +381,7 @@ internal fun ChartTile(
         val m = map
         val mv = moved
         moved = null
-        if (m != null && mv != null && feed.moveBack && sameView(m.cameraPosition, mv.to)) {
+        if (m != null && mv != null && sameView(m.cameraPosition, mv.to)) {
             // Following again: to where the boat is now, then following it from there (unless a
             // finger stops the map on the way).
             val b = feed.boat?.takeIf { mv.followed }
@@ -555,7 +555,12 @@ internal fun ChartTile(
                 })
             }) else null,
             routeMore = if (progress) ({ RouteMore(feed.route, units) { feed.onRouteSettings?.invoke() } }) else null,
-            messages = emptyList(),
+            // What the purple depths are, as on the Chart page, while any are in view.
+            messages = listOfNotNull(
+                chartTide?.takeIf { tideM != null && !tideDismissed && purpleDepthsShown(it) }?.let { tide ->
+                    DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } }
+                },
+            ),
             open = drawerOpen,
             full = drawerFull != null && drawerFull == inDrawer,
             onStop = { stop ->

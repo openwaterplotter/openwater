@@ -125,13 +125,18 @@ Item {
         if (currentArrowsWanted && !currentSlide.running) currentSlide.start()
         if (windBarbsWanted && !windSlide.running) windSlide.start()
     }
-    // The map moved: the current arrows and wind barbs for the new view, once it settles.
+    // The map moved: the current arrows and wind barbs for the new view, once it settles; the
+    // tide too once the view has changed enough to change which depths it holds (tideViewMoved).
     Connections {
         target: map
         function onCoordinateChanged() { chart.mapMoved() }
         function onZoomLevelChanged() { chart.mapMoved() }
+        function onWidthChanged() { chart.mapMoved() }
+        function onHeightChanged() { chart.mapMoved() }
     }
+    onMapBearingChanged: mapMoved()
     function mapMoved() {
+        if (chartTideWanted && tideViewMoved()) chartTideSettle.restart()
         if (currentArrowsWanted) currentSettle.restart()
         if (windBarbsWanted) windSettle.restart()
     }
@@ -1117,8 +1122,33 @@ Item {
     readonly property string chartTideStation: window.tide ? (window.tide.chosen || "") : ""
 
     function askChartTide() {
-        if (chartTideWanted) chart.core.tideChart(viewName, map.coordinate[0], map.coordinate[1], chartTideStation)
-        else chart.core.tideChartClear(viewName)
+        if (!chartTideWanted) {
+            chart.core.tideChartClear(viewName)
+            return
+        }
+        // The view's box, so the answer says whether any purple depths are in it (depths_shown);
+        // across the date line its longitudes go past 180 (viewCorners), as the core expects.
+        const corners = chart.viewCorners()
+        const lats = corners.map(c => c[0]), lons = corners.map(c => c[1])
+        tideAskedAt = [map.coordinate[0], map.coordinate[1], map.zoomLevel, chart.mapBearing, map.width, map.height]
+        chart.core.tideChartView(viewName, map.coordinate[0], map.coordinate[1], chartTideStation, map.zoomLevel,
+                                 Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats))
+    }
+
+    // Where the tide was last asked for: [lat, lon, zoom, bearing, width, height].
+    property var tideAskedAt: null
+
+    // Whether the view has changed enough since the tide was asked for to change which depths it
+    // holds: a tenth of a zoom level, a quarter of the chart's width or height, 10° of turn, or a
+    // new size (a tile resized). Not each small step while following the boat, which moves the
+    // map with every fix.
+    function tideViewMoved() {
+        if (!tideAskedAt) return true
+        if (Math.abs(map.zoomLevel - tideAskedAt[2]) >= 0.1) return true
+        const turned = Math.abs(((chart.mapBearing - tideAskedAt[3]) % 360 + 540) % 360 - 180)
+        if (turned >= 10 || map.width !== tideAskedAt[4] || map.height !== tideAskedAt[5]) return true
+        const p = chart.latLonToScreen(tideAskedAt[0], tideAskedAt[1])
+        return Math.abs(p.x - map.width / 2) > map.width / 4 || Math.abs(p.y - map.height / 2) > map.height / 4
     }
 
     onChartTideWantedChanged: chartTideSettle.restart()
@@ -1170,7 +1200,7 @@ Item {
     // Style objects for the map, sources before the layers that use them. MapLibre keeps them
     // and adds them again whenever the style reloads.
     function addParameters() {
-        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, veilSource, veilLayer, tideSource, tideDots, tideLetters, tideNames,
+        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, veilSource, veilLayer, tideSource, tideDots, tideLetters,
                          currentImage0, currentImage1, currentImage2, currentImage3,
                          currentImage4, currentImage5, currentImage6, currentImage7, currentSlackImage,
                          currentArrowSource, currentMovingLayer, currentSlackLayer,
@@ -1267,6 +1297,8 @@ Item {
                   "fill-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 9, 0] })
     }
 
+    // Each station is its "T", unnamed, so the chart stays readable where stations are close
+    // together; its card names it, beside the same "T" (FR-ENV-001).
     SourceParameter {
         id: tideSource
         styleId: "tide-stations"
@@ -1299,23 +1331,6 @@ Item {
                    "text-allow-overlap": true,
                    "text-ignore-placement": true })
         paint: ({ "text-color": Theme.mkeep("#ffffff") })
-    }
-
-    LayerParameter {
-        id: tideNames
-        styleId: "tide-stations-name"
-        type: "symbol"
-        property string source: "tide-stations"
-        property real minzoom: window.tideMinZoom
-        layout: ({ "text-field": ["step", ["zoom"], "", 11, ["get", "name"]],
-                   "text-font": ["Noto Sans Regular"],
-                   "text-size": 12,
-                   "text-anchor": "left",
-                   "text-offset": [1, 0],
-                   "text-optional": true })
-        paint: ({ "text-color": Theme.m("#0b6fa4"),
-                  "text-halo-color": Theme.m("#ffffff"),
-                  "text-halo-width": 1.5 })
     }
 
     // Eight lengths in steps of about half a knot, each its own image of one thickness.
@@ -2862,10 +2877,13 @@ Item {
     // What the purple numbers are (FR-ENV-004). Two lines, what they are and the tide's figures
     // (on a narrow chart one long sentence would wrap a word a line, seven lines
     // high, over the chart's notice). Between the buttons on the right and their mirror on the left,
-    // above the notice; where the figures don't fit, the station is left out.
+    // above the notice; where the figures don't fit, the station is left out. Only while purple
+    // depths are in view (the core's depths_shown), on the Chart page and in a dashboard's chart
+    // tile alike; not on a backdrop, nor in a tile too low for it to leave any chart.
     Rectangle {
         id: tideChipBox
-        visible: chart.active && chart.labelTideOn && !window.bench
+        visible: chart.labelTideOn && chart.chartTide.depths_shown === true && !chart.backdrop && !window.bench
+                 && chart.height >= 160
         z: 2
         anchors { bottom: chart.bottom; bottomMargin: 24; horizontalCenter: chart.horizontalCenter }
         readonly property real room: Math.max(140, chart.width - 160)

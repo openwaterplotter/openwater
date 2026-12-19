@@ -538,6 +538,13 @@ pub enum Command {
         detail: bool,
         before_h: Option<f64>,
         after_h: Option<f64>,
+        /// The chart's view, MapLibre's zoom and its box: with them the answer says whether any
+        /// purple depths are in view (`depths_shown`).
+        zoom: Option<f64>,
+        west: Option<f64>,
+        south: Option<f64>,
+        east: Option<f64>,
+        north: Option<f64>,
     },
     /// The chart's soundings are as charted again.
     TideChartClear {

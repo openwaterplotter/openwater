@@ -13,10 +13,18 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import kotlin.math.floor
+import java.util.Locale
 
 // The Chart page over the map: its buttons, the helm strip, the wind's chip, the alarms,
 // and the drawer with the route, the messages and whatever was asked for (Layers, the wind, a
 // tap's card, a suggested route). AppScreen places it over the map when the page shows.
+
+/**
+ * The zoom as the chart's label and the bug report show it: rounded down, as the desktop's, since
+ * the tiles shown are the level below until a level is reached, so 8.99 is "8.9".
+ */
+internal fun zoomShown(zoom: Double): String = "%.1f".format(Locale.US, floor(zoom * 10) / 10)
 
 /**
  * `helm`, `askedCard`, `timeBar` and `alarms` are the shared panels (ChartPanels.kt; null: not
@@ -132,7 +140,7 @@ internal fun ChartPageUi(
                 WordsMessage(words) { CircularProgressIndicator(Modifier.size(18.dp), color = tc(0xFF8A5A12), strokeWidth = 2.5.dp) }
             })
         }
-        chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && !windShow.plain }?.let { tide ->
+        chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && purpleDepthsShown(it) && !windShow.plain }?.let { tide ->
             add(DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } })
         }
     }
@@ -225,5 +233,7 @@ internal fun ChartPageUi(
         onBarRect = { barRect = it },
         onCovered = { if (it != coveredNow) coveredNow = it },
         mapBearing = mapState.bearing,
+        // Once a chart is shown and the map has come to rest (before that its zoom is 0).
+        zoomText = if (settings.settingOn("display.show_zoom") && feed.chartsetName != null && mapState.camera != null) "Zoom " + zoomShown(mapState.zoom) else null,
     )
 }

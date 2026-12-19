@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -42,7 +44,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -295,7 +302,22 @@ private fun TideBox(tide: JSONObject, station: JSONObject, actions: TideActions,
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val readings = tide.optJSONArray("readings").strings()
                 for (r in readings) Text(r, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink, lineHeight = 22.sp)
-                Text("Tide station: ${station.optString("name")}, ${units.distance(station.optDouble("distance_m"))}", fontSize = 14.sp, color = Ink)
+                // With the station's map symbol, the "T" (MapLayers' tide-stations layers), as the
+                // chart doesn't name it. In the text, so a long name wraps under it as text does.
+                Text(
+                    buildAnnotatedString {
+                        appendInlineContent("t", "T")
+                        append(" Tide station: ${station.optString("name")}, ${units.distance(station.optDouble("distance_m"))}")
+                    },
+                    fontSize = 14.sp, color = Ink,
+                    inlineContent = mapOf("t" to InlineTextContent(Placeholder(18.sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
+                        Box(
+                            Modifier.fillMaxSize().background(tcIn(0xFF0B6FA4, Theme.palette, keep = true), CircleShape)
+                                .border(1.5.dp, tcIn(0xFFFFFFFF, Theme.palette, keep = true), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("T", fontSize = 11.sp, color = tcIn(0xFFFFFFFF, Theme.palette, keep = true), lineHeight = 11.sp) }
+                    }),
+                )
                 val next = tide.optJSONObject("next")
                 val height = if (tide.isNull("height_m")) "—" else units.height(tide.optDouble("height_m")) +
                     (next?.let { if (it.optBoolean("high")) ", rising" else ", falling" } ?: "")

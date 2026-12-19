@@ -46,7 +46,7 @@ private val Dark get() = tc(0xFF1E2A33)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AboutSection(state: JSONObject, settings: JSONObject, send: (JSONObject) -> Unit) {
+internal fun AboutSection(state: JSONObject, settings: JSONObject, mapLine: String?, send: (JSONObject) -> Unit) {
     val context = LocalContext.current
     var licenses by remember { mutableStateOf(false) }
     if (licenses) LicensesScreen { licenses = false }
@@ -86,7 +86,7 @@ internal fun AboutSection(state: JSONObject, settings: JSONObject, send: (JSONOb
         })
     }
     val code = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode }.getOrNull()
-    BugReport(state, "$version (${code ?: "?"}, ${context.packageName})", send)
+    BugReport(state, "$version (${code ?: "?"}, ${context.packageName})", mapLine, send)
 }
 
 /**
@@ -95,7 +95,7 @@ internal fun AboutSection(state: JSONObject, settings: JSONObject, send: (JSONOb
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BugReport(state: JSONObject, version: String, send: (JSONObject) -> Unit) {
+private fun BugReport(state: JSONObject, version: String, mapLine: String?, send: (JSONObject) -> Unit) {
     val context = LocalContext.current
     DisposableEffect(Unit) {
         send(JSONObject().put("cmd", "diagnostics").put("on", true))
@@ -103,7 +103,7 @@ private fun BugReport(state: JSONObject, version: String, send: (JSONObject) -> 
     }
     val config = LocalConfiguration.current
     val density = LocalDensity.current.density
-    val rows = diagnosticRows(state, version, "${config.screenWidthDp} × ${config.screenHeightDp} dp, scale " + "%.2f".format(Locale.US, density) +
+    val rows = diagnosticRows(state, version, mapLine, "${config.screenWidthDp} × ${config.screenHeightDp} dp, scale " + "%.2f".format(Locale.US, density) +
         ", text " + "%.2f".format(Locale.US, config.fontScale))
     // The settings as the core reports them: pasted into a public issue, so no Wi-Fi
     // names, hosts, tokens or positions.
@@ -141,7 +141,7 @@ private fun BugReport(state: JSONObject, version: String, send: (JSONObject) -> 
 }
 
 /** [label, value] rows (the desktop's), a value not known (yet) left out. */
-private fun diagnosticRows(state: JSONObject, version: String, screen: String): List<Pair<String, String>> {
+private fun diagnosticRows(state: JSONObject, version: String, mapLine: String?, screen: String): List<Pair<String, String>> {
     val rows = mutableListOf<Pair<String, String>>()
     fun add(label: String, value: String?) { if (!value.isNullOrEmpty()) rows += label to value }
     fun mb(v: Double?) = when {
@@ -163,6 +163,7 @@ private fun diagnosticRows(state: JSONObject, version: String, screen: String): 
         val s = sys.optLong("running_s")
         add("Running for", if (s >= 3600) "${s / 3600} h ${s % 3600 / 60} min" else if (s >= 60) "${s / 60} min ${s % 60} s" else "$s s")
     } else add("CPU", "Measuring…")
+    add("Map", mapLine)
     val c = state.optJSONObject("charts") ?: JSONObject()
     add(
         "Charts",

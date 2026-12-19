@@ -297,6 +297,9 @@ Window {
     readonly property bool chartShown: page === "chart"
         || (page === "dashboard" && !!dashChart && dashChart.wideEnough && !dashboardPage.editing && !dashboardPage.dialogOpen
             && dashboardPage.swipe === 0)
+    // The zoom as the chart's label and the bug report show it (one place, so they agree): rounded
+    // down, as the tiles shown are the level below until a level is reached, so 8.99 is "8.9".
+    function zoomShown(zoom) { return (Math.floor(zoom * 10) / 10).toFixed(1) }
     // The cards made for the Chart page's width (the route bar, the wind's key, the connection
     // status, the chart banners) need about as much: on a narrower chart tile they'd overflow it.
     readonly property bool chartRoomy: chartShown && (page === "chart" || chartArea.width >= 440)
@@ -1268,7 +1271,9 @@ Window {
         app: window
         visible: !!window.alarm.sounding && (!!window.alarmShip || window.anchorAlarmText !== "" || window.timerAlarmText !== ""
                                              || window.testAlarmText !== "")
-                 && (window.page === "chart" || window.page === "dashboard") && !window.bench
+                 // The test's on any page too: it's started from Settings, and is there to be seen
+                 // (its look, in each palette) as well as heard.
+                 && (window.page === "chart" || window.page === "dashboard" || window.testAlarmText !== "") && !window.bench
         z: 4
         anchors { top: aheadCard.visible ? aheadCard.bottom : stage.top; horizontalCenter: pageLane.horizontalCenter
                   topMargin: aheadCard.visible ? 8 : window.cardsOnPage ? 12
@@ -1962,9 +1967,8 @@ Window {
                   || (window.page === "dashboard" && !!window.dashChart && window.dayStyleUrl === window.osmStyleUrl))
                  && !(window.page === "dashboard" && window.dashControlsUp)
         anchors { right: chartArea.right; bottom: chartArea.bottom; margins: 4 }
-        // With the zoom level first, if wanted (Settings → Display → Advanced). Rounded down:
-        // the tiles shown are the level below until a level is reached, so 8.99 is "8.9".
-        text: (window.core.settings["display.show_zoom"] === true && window.chartShown ? "Zoom " + (Math.floor(map.zoomLevel * 10) / 10).toFixed(1) + " · " : "")
+        // With the zoom level first, if wanted (Settings → Display → Advanced).
+        text: (window.core.settings["display.show_zoom"] === true && window.chartShown ? "Zoom " + window.zoomShown(map.zoomLevel) + " · " : "")
             + (window.chartMode ? "NOAA ENC data. Test only: not for navigation"
             : window.dayStyleUrl === window.osmStyleUrl ? "© OpenStreetMap contributors"
             : "World map: Natural Earth. Not for navigation")

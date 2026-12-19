@@ -169,7 +169,7 @@ Rectangle {
         const ch = a.shownChart
         if (ch) {
             const v = ch.mapViewNow()
-            add("Map", "zoom " + v.zoom.toFixed(1) + "; "
+            add("Map", "zoom " + a.zoomShown(v.zoom) + "; "
                 + (ch.courseUp ? "course up" : "north up") + ", turned " + Math.round(ch.mapBearing) + "°; "
                 + (ch.following ? "following the boat" : "not following"))
         }

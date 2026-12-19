@@ -227,6 +227,7 @@ internal fun ShipBox(
             Text("Message: “$t”" + (s.num("safety_age_s")?.let { ", " + ago(it, units) + " ago" } ?: ""), fontSize = 15.sp, color = CardInk)
         }
         // Why it's red: passing inside the alarm's limits, or a rescue beacon (gray when tested).
+        // The alarm's red and words as the alarm card's (Look.kt: readable at night too).
         if (alarm || beacon) {
             Text(
                 when {
@@ -234,8 +235,8 @@ internal fun ShipBox(
                     beacon -> "A rescue beacon: someone may be in the water or in a life raft near it."
                     else -> "Passing closer than your alarm allows (Settings → Alarms)."
                 },
-                Modifier.fillMaxWidth().background(if (beaconTest) tc(0xFF475467) else tk(0xFFB42318), RoundedCornerShape(8.dp)).padding(10.dp),
-                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = tk(0xFFFFFFFF),
+                Modifier.fillMaxWidth().background(if (beaconTest) tk(0xFF475467) else LookRedFill, RoundedCornerShape(8.dp)).padding(10.dp),
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = LookAlarmInk,
             )
         } else if (alarmIn != null) {
             // Not alarming yet, but it will: outlined, not filled.
