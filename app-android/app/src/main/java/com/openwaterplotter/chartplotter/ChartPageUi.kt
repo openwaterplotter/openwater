@@ -21,15 +21,15 @@ import java.util.Locale
 // tap's card, a suggested route). AppScreen places it over the map when the page shows.
 
 /**
- * `helm`, `askedCard`, `timeBar` and `alarms` are the shared panels (ChartPanels.kt; null: not
- * shown); `lag`, what's still catching up with the time shown (ChartEffects.kt).
- */
-/**
  * The zoom as the chart's label and the bug report show it: rounded down, as the desktop's, since
  * the tiles shown are the level below until a level is reached, so 8.99 is "8.9".
  */
 internal fun zoomShown(zoom: Double): String = "%.1f".format(Locale.US, floor(zoom * 10) / 10)
 
+/**
+ * `helm`, `askedCard`, `timeBar` and `alarms` are the shared panels (ChartPanels.kt; null: not
+ * shown); `lag`, what's still catching up with the time shown (ChartEffects.kt).
+ */
 @Composable
 internal fun ChartPageUi(
     feed: CoreFeed, mapState: ChartMapState, card: TapCardState, timeline: TimelineState, routeEdit: RouteEditState,

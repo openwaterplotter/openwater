@@ -67,10 +67,10 @@ internal val LookRed get() = tc(0xFFB42318)
 internal val LookWhite get() = tk(0xFFFFFFFF)
 
 /**
- * The alarm: its red, and the white on it. At night, kept white dims as much as the red and was
- * about 2:1 on it; there the red is dark and the words are night's brightest text (black turned
- * around), no brighter than any other: about 3.7:1, where a night card's text is about 3:1.
- * The desktop's Theme.alarmFill and alarmInk.
+ * The alarm: its red, and the words on it (FR-CHT-005, #12). The night palette halves every kept
+ * color, white and red alike, which would leave white on the red at about 2:1; at night the
+ * words are night's brightest text (black turned around) instead, about 3.7:1 on the dark red,
+ * where a night card's text is about 3.9:1. The desktop's Theme.alarmFill and alarmInk.
  */
 internal val LookRedFill get() = if (Theme.ui == "night") tk(0xFF460C08) else tk(0xFFB42318)
 internal val LookAlarmInk get() = if (Theme.ui == "night") tc(0xFF000000) else tk(0xFFFFFFFF)

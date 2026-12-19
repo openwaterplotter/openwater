@@ -270,7 +270,8 @@ internal fun addUnderLayers(style: Style, context: Context) {
         "fill-color" to "#eef0f2", "fill-opacity" to ex("""["interpolate", ["linear"], ["zoom"], 8, 0.55, 9, 0]"""),
     )), "wind-colors")
 
-    // Each station is its "T", no name: the names crowded the chart, and its card names it (#5).
+    // Each station is its "T", unnamed, so the chart stays readable where stations are close
+    // together; its card names it, beside the same "T" (FR-ENV-001).
     // Its colors kept (dimmed at night), as the desktop's and the card's beside the name.
     style.addSource(GeoJsonSource("tide-stations"))
     style.addLayer(set(CircleLayer("tide-stations-dot", "tide-stations"), paint = mapOf(

@@ -9,7 +9,8 @@
 //! These figures are for reading only: the look-ahead, dangers and alarms keep to the charted
 //! depths and clearances, with no credit for the tide (FR-ENV-004).
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use enc::explain::{DepthUnit, Measure, Reading, height, length};
 use serde::Serialize;
@@ -311,11 +312,8 @@ pub fn chart_at(
     tokio::task::spawn_blocking(move || {
         let answer = chart_answer(lat, lon, station.as_deref(), at, detail).map(|mut a| {
             // A chart set too old to have the index, or none: nothing to say (no message).
-            a.depths_shown = shown.map(|(zoom, area)| {
-                path.as_deref()
-                    .and_then(|p| enc::objects::tidal_soundings_shown(p, area, zoom).ok())
-                    .unwrap_or(false)
-            });
+            a.depths_shown =
+                shown.map(|(zoom, area)| depths_shown(&view, path.as_deref(), zoom, area));
             a
         });
         let mut s = lock(&shared);
@@ -328,6 +326,31 @@ pub fn chart_at(
             None => {}
         }
     });
+}
+
+/// Whether `view` shows purple depths: [`enc::objects::tidal_soundings_shown`], asked again
+/// only when the chart set, the zoom or the box has changed. The tide is asked again many times
+/// a second while the timeline moves, with the same view, and the answer doesn't depend on the
+/// time.
+fn depths_shown(view: &str, path: Option<&std::path::Path>, zoom: f64, area: [f64; 4]) -> bool {
+    type Key = (std::path::PathBuf, f64, [f64; 4]);
+    static LAST: OnceLock<Mutex<HashMap<String, (Key, bool)>>> = OnceLock::new();
+    // A chart set too old to have the index, or none: nothing to say (no message).
+    let Some(path) = path else {
+        return false;
+    };
+    let key: Key = (path.to_path_buf(), zoom, area);
+    let last = LAST.get_or_init(Default::default);
+    if let Some((k, shown)) = last.lock().ok().and_then(|m| m.get(view).cloned())
+        && k == key
+    {
+        return shown;
+    }
+    let shown = enc::objects::tidal_soundings_shown(path, area, zoom).unwrap_or(false);
+    if let Ok(mut m) = last.lock() {
+        m.insert(view.to_string(), (key, shown));
+    }
+    shown
 }
 
 /// The chart (`view`) isn't showing it (the layer off, or too far out).

@@ -169,9 +169,7 @@ Rectangle {
         const ch = a.shownChart
         if (ch) {
             const v = ch.mapViewNow()
-            // Rounded down, as the zoom on the chart: the tiles shown are the level below until a
-            // level is reached.
-            add("Map", "zoom " + (Math.floor(v.zoom * 10) / 10).toFixed(1) + "; "
+            add("Map", "zoom " + a.zoomShown(v.zoom) + "; "
                 + (ch.courseUp ? "course up" : "north up") + ", turned " + Math.round(ch.mapBearing) + "°; "
                 + (ch.following ? "following the boat" : "not following"))
         }
