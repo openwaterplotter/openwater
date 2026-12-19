@@ -281,5 +281,13 @@ fn tidal_soundings_are_found_where_the_map_shows_them() {
     // Far from the chart.
     let away = [b[0] + 10.0, b[1], b[2] + 10.0, b[3]];
     assert!(!enc::objects::tidal_soundings_shown(&out, away, 16.0).unwrap());
+    // A view across the date line, its longitudes past 180 one way or the other (as the desktop
+    // sends them): the chart's half is found, and a view with the chart in neither half isn't.
+    let (s, n) = (b[1], b[3]);
+    assert!(enc::objects::tidal_soundings_shown(&out, [170.0, s, b[2] + 360.0, n], 16.0).unwrap());
+    assert!(enc::objects::tidal_soundings_shown(&out, [b[0] - 360.0, s, -170.0, n], 16.0).unwrap());
+    assert!(!enc::objects::tidal_soundings_shown(&out, [170.0, s, 190.0, n], 16.0).unwrap());
+    // Wider than the world: all of it.
+    assert!(enc::objects::tidal_soundings_shown(&out, [-200.0, s, 200.0, n], 16.0).unwrap());
     std::fs::remove_dir_all(&dir).ok();
 }

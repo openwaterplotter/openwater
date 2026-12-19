@@ -131,7 +131,10 @@ Item {
         target: map
         function onCoordinateChanged() { chart.mapMoved() }
         function onZoomLevelChanged() { chart.mapMoved() }
+        function onWidthChanged() { chart.mapMoved() }
+        function onHeightChanged() { chart.mapMoved() }
     }
+    onMapBearingChanged: mapMoved()
     function mapMoved() {
         if (chartTideWanted && tideViewMoved()) chartTideSettle.restart()
         if (currentArrowsWanted) currentSettle.restart()
@@ -1127,20 +1130,23 @@ Item {
         // across the date line its longitudes go past 180 (viewCorners), as the core expects.
         const corners = chart.viewCorners()
         const lats = corners.map(c => c[0]), lons = corners.map(c => c[1])
-        tideAskedAt = [map.coordinate[0], map.coordinate[1], map.zoomLevel]
+        tideAskedAt = [map.coordinate[0], map.coordinate[1], map.zoomLevel, chart.mapBearing, map.width, map.height]
         chart.core.tideChartView(viewName, map.coordinate[0], map.coordinate[1], chartTideStation, map.zoomLevel,
                                  Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats))
     }
 
-    // Where the tide was last asked for: [lat, lon, zoom].
+    // Where the tide was last asked for: [lat, lon, zoom, bearing, width, height].
     property var tideAskedAt: null
 
-    // Whether the view has moved enough since the tide was asked for to change which depths it
-    // holds: a tenth of a zoom level, or a quarter of the chart's width or height. Not each small
-    // step while following the boat, which moves the map with every fix.
+    // Whether the view has changed enough since the tide was asked for to change which depths it
+    // holds: a tenth of a zoom level, a quarter of the chart's width or height, 10° of turn, or a
+    // new size (a tile resized). Not each small step while following the boat, which moves the
+    // map with every fix.
     function tideViewMoved() {
         if (!tideAskedAt) return true
         if (Math.abs(map.zoomLevel - tideAskedAt[2]) >= 0.1) return true
+        const turned = Math.abs(((chart.mapBearing - tideAskedAt[3]) % 360 + 540) % 360 - 180)
+        if (turned >= 10 || map.width !== tideAskedAt[4] || map.height !== tideAskedAt[5]) return true
         const p = chart.latLonToScreen(tideAskedAt[0], tideAskedAt[1])
         return Math.abs(p.x - map.width / 2) > map.width / 4 || Math.abs(p.y - map.height / 2) > map.height / 4
     }

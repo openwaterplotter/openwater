@@ -329,17 +329,23 @@ pub fn chart_at(
 }
 
 /// Whether `view` shows purple depths: [`enc::objects::tidal_soundings_shown`], asked again
-/// only when the chart set, the zoom or the box has changed. The tide is asked again many times
-/// a second while the timeline moves, with the same view, and the answer doesn't depend on the
-/// time.
+/// only when the chart set (its file, or the file rewritten), the zoom or the box has changed.
+/// The tide is asked again many times a second while the timeline moves, with the same view,
+/// and the answer doesn't depend on the time.
 fn depths_shown(view: &str, path: Option<&std::path::Path>, zoom: f64, area: [f64; 4]) -> bool {
-    type Key = (std::path::PathBuf, f64, [f64; 4]);
+    type Key = (
+        std::path::PathBuf,
+        Option<std::time::SystemTime>,
+        f64,
+        [f64; 4],
+    );
     static LAST: OnceLock<Mutex<HashMap<String, (Key, bool)>>> = OnceLock::new();
     // A chart set too old to have the index, or none: nothing to say (no message).
     let Some(path) = path else {
         return false;
     };
-    let key: Key = (path.to_path_buf(), zoom, area);
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let key: Key = (path.to_path_buf(), written, zoom, area);
     let last = LAST.get_or_init(Default::default);
     if let Some((k, shown)) = last.lock().ok().and_then(|m| m.get(view).cloned())
         && k == key

@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 57;
+pub const FORMAT: u32 = 58;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -501,23 +501,19 @@ fn own_items(
             safety_index.extend(hide_where_finer_boxed(whole, &from_first));
         }
         let key = takeover_key(&item);
-        let at = spot(&item.shape);
+        let at = matches!(item.shape, tile::Shape::Points(_)).then(|| spot(&item.shape));
         let starts: Vec<Finer> = finer
             .iter()
             .zip(finer_middle)
             .filter_map(|(f, f_middle)| {
-                let mut start = match f.starts.get(key) {
+                let start = match f.starts.get(key) {
                     Some(&z) => z,
                     // A name gives way only to a name of its kind: a harbor cell without
                     // the town's name mustn't take the town's name away.
                     None if key.contains(':') => return None,
                     None => *f.zooms.start(),
                 };
-                // Where a finer chart shows its details sooner ([`shown_sooner`], judged at the
-                // same spot), this one gives way as much sooner.
-                if f_middle.as_deref().is_some_and(|m| !under(m, at)) {
-                    start = start.saturating_sub(HARBOR_SOONER).max(*f.zooms.start());
-                }
+                let start = give_way_from(start, *f.zooms.start(), f_middle.as_deref(), at);
                 Some(Finer {
                     coverage: f.coverage.as_slice(),
                     bbox: f.cover_box,
@@ -573,6 +569,26 @@ fn shown_sooner(mut item: tile::Item, first: u8, middle: &[Covering<'_>]) -> til
     *minz = sooner;
     item.minzoom = item.minzoom.min(sooner.floor() as u8).max(first);
     item
+}
+
+/// The zoom from which a coarser chart's item at `at` gives way to a finer chart that starts the
+/// layer at `start` (its first zoom `first`): where the finer chart shows its details sooner
+/// ([`shown_sooner`]: `middle` is the coastal and approach charts over it; None, it doesn't), as
+/// much sooner, judged at the same spot as the finer chart judges its own. Only for points
+/// (`at` None for lines and areas): a buoy's or a sounding's spot is where the finer chart has
+/// its own, but the middle of a long line or a large area can fall on the other side of a
+/// coastal chart's edge from the finer chart's, and a layer missing for two zooms is worse than
+/// one drawn twice.
+fn give_way_from(
+    start: u8,
+    first: u8,
+    middle: Option<&[Covering<'_>]>,
+    at: Option<crate::Pos>,
+) -> u8 {
+    match (middle, at) {
+        (Some(m), Some(at)) if !under(m, at) => start.saturating_sub(HARBOR_SOONER).max(first),
+        _ => start,
+    }
 }
 
 /// Where an item is judged to be, for [`shown_sooner`] and the takeover: the middle of its box.
@@ -1362,6 +1378,69 @@ mod tests {
             &[],
             &[f64::MAX, f64::MAX, f64::MIN, f64::MIN],
             &[]
+        ));
+    }
+
+    #[test]
+    fn a_coarser_chart_gives_way_sooner_exactly_where_the_finer_charts_details_come_sooner() {
+        let p = |lon: f64| crate::Pos { lon, lat: 5.0 };
+        // A coastal chart over the west half of a berthing chart that shows its details sooner.
+        let coastal = square(0.0, 0.0, 5.0, 10.0);
+        let middle = [(coastal.as_slice(), coverage::bbox(&coastal))];
+        let buoy = |lon: f64, minz: f64| tile::Item {
+            layer: Layer::Marks,
+            properties: vec![("minz".to_string(), tile::Value::Number(minz))],
+            shape: tile::Shape::Points(vec![p(lon)]),
+            minzoom: minz.floor() as u8,
+            maxzoom: 16,
+            source: 0,
+        };
+        for lon in [2.0, 8.0] {
+            // The finer chart's buoy here, and when a coarser one gives way to it.
+            let finer = shown_sooner(buoy(lon, 14.0), 11, &middle);
+            let gives_way = give_way_from(14, 11, Some(&middle), Some(p(lon)));
+            assert_eq!(finer.minzoom, gives_way, "at {lon}: no gap, nothing twice");
+        }
+        // Under the coastal chart both keep their zooms (the gap a coarser harbor chart left).
+        assert_eq!(give_way_from(14, 11, Some(&middle), Some(p(2.0))), 14);
+        assert_eq!(give_way_from(14, 11, Some(&middle), Some(p(8.0))), 12);
+        // A finer chart not showing anything sooner, or a line or area: as before.
+        assert_eq!(give_way_from(14, 11, None, Some(p(8.0))), 14);
+        assert_eq!(give_way_from(14, 11, Some(&middle), None), 14);
+    }
+
+    #[test]
+    fn a_narrow_diagonal_chart_is_sampled_finely_enough() {
+        let p = |lon, lat| crate::Pos { lon, lat };
+        // A river 0.1 wide running corner to corner, between the 12 x 12 grid's diagonals (no
+        // sample of that grid falls in it), and two specks setting the box at 0..10.
+        let river = vec![vec![
+            p(1.0, 1.35),
+            p(9.0, 9.35),
+            p(9.0, 9.45),
+            p(1.0, 1.45),
+            p(1.0, 1.35),
+        ]];
+        let speck = |x: f64| {
+            vec![vec![
+                p(x, x),
+                p(x + 0.05, x),
+                p(x + 0.05, x + 0.05),
+                p(x, x + 0.05),
+                p(x, x),
+            ]]
+        };
+        let own = vec![river, speck(0.0), speck(9.95)];
+        let own_box = coverage::bbox(&own);
+        assert_eq!(own_box, [0.0, 0.0, 10.0, 10.0]);
+        // Nothing coarser over it: found.
+        assert!(has_uncovered_part(&own, &own_box, &[]));
+        // A coastal chart over all of it: nothing uncovered.
+        let coastal = square(-1.0, -1.0, 11.0, 11.0);
+        assert!(!has_uncovered_part(
+            &own,
+            &own_box,
+            &[(&coastal, coverage::bbox(&coastal))]
         ));
     }
 
