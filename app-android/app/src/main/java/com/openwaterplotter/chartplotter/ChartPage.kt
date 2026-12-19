@@ -658,8 +658,10 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         onMade = { vm.dashMade = it },
                     )
                 }
-                // Alarms are the whole boat's: over the dashboard, above the menu.
-                if (place == Place.Dashboard && alarmPanel != null) Surface(
+                // Alarms are the whole boat's: over the dashboard, above the menu. The test's over
+                // any page, as it's started from Settings and is there to be seen as well as heard.
+                val testSounding = alarm?.optBoolean("test") == true
+                if ((place == Place.Dashboard || (testSounding && place != Place.Chart)) && alarmPanel != null) Surface(
                     shape = RoundedCornerShape(20.dp), color = LookRedFill, shadowElevation = 8.dp,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .padding(start = 12.dp, end = 12.dp, bottom = if (menu == MenuShape.MiniBottom) 0.dp else 12.dp).widthIn(max = 560.dp),

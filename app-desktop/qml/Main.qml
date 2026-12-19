@@ -1271,7 +1271,9 @@ Window {
         app: window
         visible: !!window.alarm.sounding && (!!window.alarmShip || window.anchorAlarmText !== "" || window.timerAlarmText !== ""
                                              || window.testAlarmText !== "")
-                 && (window.page === "chart" || window.page === "dashboard") && !window.bench
+                 // The test's on any page too: it's started from Settings, and is there to be seen
+                 // (its look, in each palette) as well as heard.
+                 && (window.page === "chart" || window.page === "dashboard" || window.testAlarmText !== "") && !window.bench
         z: 4
         anchors { top: aheadCard.visible ? aheadCard.bottom : stage.top; horizontalCenter: pageLane.horizontalCenter
                   topMargin: aheadCard.visible ? 8 : window.cardsOnPage ? 12
