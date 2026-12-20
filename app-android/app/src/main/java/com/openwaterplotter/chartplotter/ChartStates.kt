@@ -57,6 +57,7 @@ internal class ChartMapState {
      */
     var askTick by mutableIntStateOf(0)
     val windAsks = WindAsks()
+    val tideAsks = TideAsks()
     /** The wind as it's drawn (it fades in and out): for this map; a new one starts again. */
     var windShow by mutableStateOf(WindShow())
         private set

@@ -11,7 +11,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import org.maplibre.android.maps.MapView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import org.json.JSONObject
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.TransitionOptions
@@ -101,8 +103,45 @@ internal class WindAsks {
 }
 
 /**
+ * The box and zoom the tide was last asked with, for one view. The core's answer says whether
+ * purple depths are in the box (depths_shown), found by searching the chart file, and it keeps the
+ * last answer for the same box and zoom. While the map follows the boat every fix moves it a
+ * little, so the same box is sent again until the view has changed enough to change which
+ * depths it holds: a tenth of a zoom level, a quarter of the map's width or height, 10° of turn
+ * or a new size (as the desktop's ChartView.tideViewMoved). Plain fields, not Compose state.
+ */
+internal class TideAsks {
+    private var center: LatLng? = null
+    private var zoom = 0.0
+    private var bearing = 0.0
+    private var width = 0f
+    private var height = 0f
+    private var box: DoubleArray? = null
+
+    /** The zoom and box to ask with now: the last ones, unless the view has moved enough. */
+    fun view(m: MapLibreMap): Pair<Double, DoubleArray> {
+        val last = box
+        if (last != null && !moved(m)) return zoom to last
+        val c = m.cameraPosition
+        val now = viewBox(m)
+        center = c.target; zoom = c.zoom; bearing = c.bearing; width = m.width; height = m.height; box = now
+        return zoom to now
+    }
+
+    private fun moved(m: MapLibreMap): Boolean {
+        val c = m.cameraPosition
+        val at = center ?: return true
+        if (abs(c.zoom - zoom) >= 0.1 || m.width != width || m.height != height) return true
+        val turned = abs(((c.bearing - bearing) % 360 + 540) % 360 - 180)
+        if (turned >= 10) return true
+        val p = m.projection.toScreenLocation(at)
+        return abs(p.x - width / 2) > width / 4 || abs(p.y - height / 2) > height / 4
+    }
+}
+
+/**
  * Asks the core for the chart's layers as `view`, for the map as it is now: the currents' arrows,
- * the tide where the map is centered (at `station` if one is chosen) and the wind. Each one off
+ * the tide where the map is centered (at `station` if one is chosen; its box from [tideAsks]) and the wind. Each one off
  * is cleared. `windAsk` false: the wind stays as it is (the Chart page while a dashboard shows).
  */
 internal fun requestLayers(
@@ -115,6 +154,7 @@ internal fun requestLayers(
     wind: Boolean,
     windAsk: Boolean,
     windAsks: WindAsks,
+    tideAsks: TideAsks,
 ) {
     val zoom = m.cameraPosition.zoom
     val box = viewBox(m)
@@ -126,7 +166,9 @@ internal fun requestLayers(
     val at = m.cameraPosition.target
     if (tides && zoom >= TideMinZoom && at != null) {
         // With the view, so the answer says whether purple depths are in it (depths_shown).
-        val tide = boxed("tide_chart").put("lat", at.latitude).put("lon", at.longitude).put("zoom", zoom)
+        val (tideZoom, tideBox) = tideAsks.view(m)
+        val tide = ask("tide_chart").put("lat", at.latitude).put("lon", at.longitude).put("zoom", tideZoom)
+            .put("west", tideBox[0]).put("south", tideBox[1]).put("east", tideBox[2]).put("north", tideBox[3])
         station?.let { tide.put("station", it) }
         sendToCore(core, tide)
     } else sendToCore(core, ask("tide_chart_clear"))

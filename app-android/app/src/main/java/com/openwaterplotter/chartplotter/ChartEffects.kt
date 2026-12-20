@@ -268,7 +268,7 @@ internal fun ChartLayerEffects(
     LaunchedEffect(askTick, chartStyleLoaded, tidesOn, currentsOn, windDrawn, onChart, plain, settings.settingText("map.wind_model"), tideStation(tide)) {
         val m = map ?: return@LaunchedEffect
         val zoom = m.cameraPosition.zoom
-        requestLayers(core, m, HomeView, currentsOn && !plain, tidesOn, tideStation(tide), windDrawn, onChart, windAsks)
+        requestLayers(core, m, HomeView, currentsOn && !plain, tidesOn, tideStation(tide), windDrawn, onChart, windAsks, mapState.tideAsks)
         // The tap card's tide follows the time too.
         tapped?.let { at ->
             askTide(at)
