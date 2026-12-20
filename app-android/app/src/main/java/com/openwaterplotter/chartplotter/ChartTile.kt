@@ -302,6 +302,7 @@ internal fun ChartTile(
     LaunchedEffect(Unit) { while (true) { delay(60_000); minute++ } }
     val forecast = remember(feed.weather) { feed.weather.optJSONObject("forecast")?.toString() }
     val windAsks = remember { WindAsks() }
+    val tideAsks = remember { TideAsks() }
     // A wind question that waited for the last answer: asked when that answer comes.
     var windRetry by remember { mutableIntStateOf(0) }
     val barbsSeq = feed.weatherBarbs?.optJSONObject(view)?.optLong("seq")
@@ -311,7 +312,7 @@ internal fun ChartTile(
         val m = map ?: return@LaunchedEffect
         val c = core ?: return@LaunchedEffect
         delay(300)
-        requestLayers(c, m, view, currentsOn && !plain, tidesOn, null, windDrawn, true, windAsks)
+        requestLayers(c, m, view, currentsOn && !plain, tidesOn, null, windDrawn, true, windAsks, tideAsks)
     }
     DisposableEffect(view) { onDispose { core?.let { sendToCore(it, JSONObject().put("cmd", "view_close").put("view", view)) } } }
     val arrowsSeq = feed.currentArrows?.optJSONObject(view)?.optLong("seq")
