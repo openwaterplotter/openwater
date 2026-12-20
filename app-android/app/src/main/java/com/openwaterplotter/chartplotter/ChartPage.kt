@@ -812,7 +812,9 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
     LaunchedEffect(boatSource, boat) {
         val b = boat ?: return@LaunchedEffect
         if (boatSource != null && !centred) {
-            map?.cameraPosition = CameraPosition.Builder().target(LatLng(b.lat, b.lon)).zoom(13.0).build()
+            // The first position: to the boat, unless the map was moved before it came (looking
+            // somewhere else; the boat button takes it there).
+            if (following) map?.cameraPosition = CameraPosition.Builder().target(LatLng(b.lat, b.lon)).zoom(13.0).build()
             centred = true
         }
     }
