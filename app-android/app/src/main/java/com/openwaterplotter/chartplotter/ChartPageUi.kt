@@ -152,7 +152,8 @@ internal fun ChartPageUi(
             })
         }
         updatingWords?.let { words ->
-            add(DrawerMessage("updating", "updating:$words") {
+            // One message however its words change (a time, the layers still catching up).
+            add(DrawerMessage("updating") {
                 WordsMessage(words) { CircularProgressIndicator(Modifier.size(18.dp), color = tc(0xFF8A5A12), strokeWidth = 2.5.dp) }
             })
         }
@@ -165,18 +166,21 @@ internal fun ChartPageUi(
     // watched ship coming into range, the tide in purple depths the first time) opens the drawer,
     // which stays open until closed: folded behind a route's row or a count it was missed (#62).
     // Not while something else is in use (a card, Layers, the wind, the timeline, an alarm, a
-    // finger on the map): it opens once that's done. The sailor closing it marks all it held as
-    // seen (DrawerState.closeBySailor).
+    // dialog, a finger on the map): it opens once that's done. The sailor closing it marks what
+    // it showed as seen (DrawerState.closeBySailor).
     val opens = messages.flatMap { it.opens }
     val toOpen = opens.filter { it !in drawer.closedOn }
-    val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarms != null || mapState.fingerOnMap
+    val dialogUp = drawer.askedOver || routeSettingsOpen || card.markerSpot != null || trackSave.namedId.isNotEmpty() ||
+        (suggest != null && suggestStage(suggest) in setOf("ask", "working", "failed"))
+    val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarms != null || dialogUp ||
+        mapState.fingerOnMap
     LaunchedEffect(toOpen, busy) {
         if (toOpen.isEmpty() || busy) return@LaunchedEffect
         // A moment after the last move, so it doesn't open under a finger about to touch it.
         delay(600)
         drawerOpen = true
     }
-    SideEffect { drawer.opensShown = opens }
+    SideEffect { if (inDrawer == DrawerHome) drawer.opensSeen += opens }
     // Nothing left in it: closed (shown so at once, and kept so for when something comes).
     val drawerEmpty = messages.isEmpty() && route.points.isEmpty()
     LaunchedEffect(drawerEmpty) { if (drawerEmpty) drawerOpen = false }

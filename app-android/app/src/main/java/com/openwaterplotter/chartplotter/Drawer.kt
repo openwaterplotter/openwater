@@ -167,13 +167,19 @@ internal fun Drawer(
     // leaving isn't new).
     val news = messages.map { m -> m.id to m.opens.ifEmpty { listOf(m.id) } }
     val ids = news.flatMap { it.second }
+    // Its own 5 s, not cut short by other messages changing.
+    var peekTurn by remember { mutableIntStateOf(0) }
     LaunchedEffect(ids) {
         val fresh = news.filter { (_, of) -> of.any { it !in seen } }
         seen.addAll(ids)
         if (fresh.isNotEmpty()) {
             peek = fresh.last().first
-            delay(5000)
+            peekTurn++
         }
+    }
+    LaunchedEffect(peekTurn) {
+        if (peekTurn == 0) return@LaunchedEffect
+        delay(5000)
         peek = null
     }
     // The route and messages make way for an alarm and the timeline, unless opened.

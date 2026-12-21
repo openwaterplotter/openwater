@@ -1019,8 +1019,11 @@ pub struct OfferState {
     dismissed: Vec<Pos>,
     current: Option<Offer>,
     seq: u64,
-    /// Where the last area offered began, and its number (`Offer::area`).
+    /// Where the last area offered began, and its number (`Offer::area`), until the map and the
+    /// boat have both left it.
     area: Option<(Pos, u64)>,
+    /// The map's middle when it was last zoomed in to OFFER_MIN_ZOOM or closer.
+    looked: Option<Pos>,
 }
 
 /// An offer to download charts, for the shell to show until it's answered or no longer
@@ -1065,7 +1068,7 @@ fn nm_apart(a: Pos, b: Pos) -> f64 {
     dlat.hypot(dlon)
 }
 
-/// Whether "Not now" said at `spot` still holds: the map's middle (`view`) or the boat is within
+/// Whether "Not now" said at `spot` (or an area begun there) still holds: the map's middle (`view`) or the boat is within
 /// OFFER_QUIET_NM of it. Once both have left, coming back asks again. With neither known yet,
 /// it holds.
 fn still_quiet(spot: Pos, view: Option<Pos>, boat: Option<Pos>) -> bool {
@@ -1077,23 +1080,28 @@ fn still_quiet(spot: Pos, view: Option<Pos>, boat: Option<Pos>) -> bool {
 pub fn check_offer(s: &mut crate::Shared) {
     let snap = s.vessel.snapshot(std::time::Instant::now());
     let boat = snap.fresh_position().map(|[lat, lon]| Pos { lon, lat });
-    // For "Not now": the map's middle only zoomed in (zoomed out, its middle says little about
-    // where the sailor is looking), and the boat's last position even if old (a fix that drops
-    // out hasn't left the area).
-    let view = s
-        .charts
-        .offer
-        .view
-        .filter(|(_, zoom)| *zoom >= OFFER_MIN_ZOOM)
-        .map(|(p, _)| p);
+    // Where the sailor was last looking and the boat last was, for "Not now" and the area: the
+    // map's middle as it was last zoomed in (zoomed out, it says little, and zooming out for a
+    // moment hasn't left the area), the boat's last position even if old (a fix that drops out
+    // hasn't left it either).
+    if let Some((p, zoom)) = s.charts.offer.view
+        && zoom >= OFFER_MIN_ZOOM
+    {
+        s.charts.offer.looked = Some(p);
+    }
+    let view = s.charts.offer.looked;
     let last_boat = snap.position.as_ref().map(|p| Pos {
         lon: p.value.lon,
         lat: p.value.lat,
     });
-    s.charts
-        .offer
-        .dismissed
-        .retain(|d| still_quiet(*d, view, last_boat));
+    let o = &mut s.charts.offer;
+    o.dismissed.retain(|d| still_quiet(*d, view, last_boat));
+    // An area left (as "Not now" is): coming back to it is a new one, asked about again.
+    if o.area
+        .is_some_and(|(start, _)| !still_quiet(start, view, last_boat))
+    {
+        o.area = None;
+    }
     let c = &s.charts;
     let quiet =
         c.dir.is_none() || c.catalogue.is_empty() || c.installed_count == 0 || c.job.is_some();
@@ -1263,8 +1271,15 @@ mod tests {
         assert!(look(&mut shared, 47.30, -122.45, 12.0).is_none());
         // Kansas: nothing to get, nothing to ask.
         assert!(look(&mut shared, 38.5, -98.0, 12.0).is_none());
-        // Back at Tacoma after looking elsewhere: asked again.
-        assert!(look(&mut shared, 47.27, -122.44, 12.0).is_some());
+        // Back at Tacoma after looking elsewhere: asked again, as a new area.
+        let back = look(&mut shared, 47.27, -122.44, 12.0).unwrap();
+        assert_ne!(back.area, o.area);
+        // Zoomed out a moment and in again: the same area.
+        look(&mut shared, 47.27, -122.44, 6.0);
+        assert_eq!(
+            look(&mut shared, 47.27, -122.44, 12.0).unwrap().area,
+            back.area
+        );
     }
 
     #[test]
