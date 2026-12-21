@@ -141,6 +141,17 @@ internal fun notJustUnder(zoom: Double): Double {
 }
 
 /**
+ * The zoom for following the boat: [FirstBoatZoom] the first time the map goes to it (`centred`
+ * false), else the map's own. The first time is when following first moves the map, which can be
+ * later than the first position: a map moved before it came stays where it is until following
+ * starts again (FR-CHT-004).
+ */
+internal fun followZoom(zoom: Double, centred: Boolean): Double = if (centred) notJustUnder(zoom) else FirstBoatZoom
+
+/** The zoom the map goes to the boat at the first time, about 4 nm across on a phone. */
+internal const val FirstBoatZoom = 13.0
+
+/**
  * Whether the device is plugged in (to a charger, USB or wireless), followed as it changes: the
  * screen is kept on only then. Android sends the battery's state to a
  * receiver as soon as it's registered (a "sticky" broadcast), and at each change.
@@ -230,7 +241,6 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
     var tapSource by mapState::tapSource
     var chartStyleLoaded by mapState::styleLoaded
     var chartLayers by mapState::chartLayers
-    var centred by mapState::centred
     var cameraTick by mapState::cameraTick
     var idleTick by mapState::idleTick
     var following by mapState::following
@@ -808,15 +818,6 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
     LaunchedEffect(tapSource) {
         val at = tapped?.takeIf { tileTapKey.isEmpty() } ?: return@LaunchedEffect
         tapSource?.setGeoJson(Point.fromLngLat(at.longitude, at.latitude))
-    }
-    LaunchedEffect(boatSource, boat) {
-        val b = boat ?: return@LaunchedEffect
-        if (boatSource != null && !centred) {
-            // The first position: to the boat, unless the map was moved before it came (looking
-            // somewhere else; the boat button takes it there).
-            if (following) map?.cameraPosition = CameraPosition.Builder().target(LatLng(b.lat, b.lon)).zoom(13.0).build()
-            centred = true
-        }
     }
     LaunchedEffect(settings) {
         if (settings.length() == 0) return@LaunchedEffect
