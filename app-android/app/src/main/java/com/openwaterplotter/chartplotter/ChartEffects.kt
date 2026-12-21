@@ -36,6 +36,7 @@ internal fun FollowBoat(feed: CoreFeed, mapState: ChartMapState, card: TapCardSt
     val map by mapState::map
     var following by mapState::following
     var shownCourse by mapState::shownCourse
+    var centred by mapState::centred
     val coveredNow by mapState::coveredNow
     var covered by mapState::covered
     val idleTick by mapState::idleTick
@@ -84,7 +85,9 @@ internal fun FollowBoat(feed: CoreFeed, mapState: ChartMapState, card: TapCardSt
             ((was + turn / 3) % 360 + 360) % 360
         }
         shownCourse = if (courseUp && read != null) course else null
-        val zoom = notJustUnder(m.cameraPosition.zoom)
+        val first = !centred
+        val zoom = followZoom(m.cameraPosition.zoom, centred)
+        centred = true
         val under = minOf(covered.bottom, mapView.height * 6 / 10)
         val below = if (courseUp) (mapView.height - under) * 0.25 * ((zoom - 12) / 3).coerceIn(0.0, 1.0) else 0.0
         // Where that puts the boat; under the drawer's card (a wide screen), to the right of it.
@@ -94,15 +97,15 @@ internal fun FollowBoat(feed: CoreFeed, mapState: ChartMapState, card: TapCardSt
         val beside = covered.card?.takeIf {
             boatX > it.left - clear && boatX < it.right + clear && boatY > it.top - clear && boatY < it.bottom + clear && it.right < mapView.width * 0.7f
         }?.right ?: 0f
-        m.easeCamera(
-            // The padding goes in the position: one built from the map's carries its own, which
-            // would win over setPadding's.
-            CameraUpdateFactory.newCameraPosition(
-                CameraPosition.Builder(m.cameraPosition).target(LatLng(b.lat, b.lon)).bearing(course).zoom(zoom)
-                    .padding(beside.toDouble(), 2 * below, 0.0, under.toDouble()).build()
-            ),
-            900, false,
+        // The padding goes in the position: one built from the map's carries its own, which
+        // would win over setPadding's.
+        val to = CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder(m.cameraPosition).target(LatLng(b.lat, b.lon)).bearing(course).zoom(zoom)
+                .padding(beside.toDouble(), 2 * below, 0.0, under.toDouble()).build()
         )
+        // The first time at once: the map can be anywhere, and a glide across a coast or an
+        // ocean loads every chart on the way.
+        if (first) m.moveCamera(to) else m.easeCamera(to, 900, false)
     }
 }
 

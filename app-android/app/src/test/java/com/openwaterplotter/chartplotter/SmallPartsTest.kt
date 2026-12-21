@@ -23,6 +23,13 @@ class SmallPartsTest {
         assertEquals(12.5, notJustUnder(12.5), 1e-9)
     }
 
+    @Test fun following_goes_to_the_boat_at_zoom_13_the_first_time_then_keeps_the_maps_zoom() {
+        assertEquals(FirstBoatZoom, followZoom(6.0, centred = false), 1e-9)
+        assertEquals(FirstBoatZoom, followZoom(12.0, centred = false), 1e-9)
+        assertEquals(6.0, followZoom(6.0, centred = true), 1e-9)
+        assertEquals(13.0001, followZoom(12.9975, centred = true), 1e-9)
+    }
+
     @Test fun nmea_checksums() {
         val rmc = "\$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"
         assertTrue(nmeaChecksumOk(rmc))

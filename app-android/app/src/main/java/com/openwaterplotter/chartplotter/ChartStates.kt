@@ -28,8 +28,8 @@ internal class ChartMapState {
     /** The chart's own layers (its style's, before ours), hidden while the wind's colors show. */
     var chartLayers by mutableStateOf(emptyList<String>())
     /**
-     * The map was put on the boat, the first time there was a position. Once only: each new style
-     * (other colors, updated charts) has a new boatSource, and the map stays where it is then.
+     * Following has moved the map to the boat once (at [FirstBoatZoom]; later moves keep the map's
+     * zoom). Not set by a position alone: a map moved before the first one came stays where it is.
      */
     var centred by mutableStateOf(false)
     /** Goes up with each frame of a move, and as the map comes to rest. */
