@@ -549,7 +549,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 layersOpen -> layersOpen = false
                 windBoxOpen -> windBoxOpen = false
                 tapped != null -> closeCard()
-                else -> drawerOpen = false
+                else -> drawer.closeBySailor()
             }
         }
 

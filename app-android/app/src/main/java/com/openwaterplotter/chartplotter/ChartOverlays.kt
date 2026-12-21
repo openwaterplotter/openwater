@@ -69,12 +69,9 @@ import androidx.compose.ui.unit.toSize
 // is still there beside it (Drawer.kt).
 
 /**
- * A message for the drawer: its key (one not seen before shows by itself for a moment) and its row.
- */
-/**
  * One message in the drawer. `key` names its kind; `id` tells one message from the next of the
- * same kind (a new one shows by itself a few seconds); `opens` names what in it asks the sailor
- * for something, each of which opens the drawer once (#62).
+ * same kind; `opens` names what in it asks the sailor for something, each of which opens the
+ * drawer once (#62). A new one of those (or, with none, a new `id`) shows by itself a few seconds.
  */
 internal class DrawerMessage(
     val key: String,

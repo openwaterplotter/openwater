@@ -1019,6 +1019,8 @@ pub struct OfferState {
     dismissed: Vec<Pos>,
     current: Option<Offer>,
     seq: u64,
+    /// Where the last area offered began, and its number (`Offer::area`).
+    area: Option<(Pos, u64)>,
 }
 
 /// An offer to download charts, for the shell to show until it's answered or no longer
@@ -1027,6 +1029,9 @@ pub struct OfferState {
 pub struct Offer {
     /// A new seq means a new offer.
     pub seq: u64,
+    /// The same while the offers stay within OFFER_QUIET_NM of where the first was made: a new
+    /// one means another area, to ask about again.
+    pub area: u64,
     pub lat: f64,
     pub lon: f64,
     /// "map": where the map is; "boat": where the boat is.
@@ -1070,16 +1075,25 @@ fn still_quiet(spot: Pos, view: Option<Pos>, boat: Option<Pos>) -> bool {
 
 /// Work out the offer again (from the map view and the boat's position).
 pub fn check_offer(s: &mut crate::Shared) {
-    let boat = s
-        .vessel
-        .snapshot(std::time::Instant::now())
-        .fresh_position()
-        .map(|[lat, lon]| Pos { lon, lat });
-    let view = s.charts.offer.view.map(|(p, _)| p);
+    let snap = s.vessel.snapshot(std::time::Instant::now());
+    let boat = snap.fresh_position().map(|[lat, lon]| Pos { lon, lat });
+    // For "Not now": the map's middle only zoomed in (zoomed out, its middle says little about
+    // where the sailor is looking), and the boat's last position even if old (a fix that drops
+    // out hasn't left the area).
+    let view = s
+        .charts
+        .offer
+        .view
+        .filter(|(_, zoom)| *zoom >= OFFER_MIN_ZOOM)
+        .map(|(p, _)| p);
+    let last_boat = snap.position.as_ref().map(|p| Pos {
+        lon: p.value.lon,
+        lat: p.value.lat,
+    });
     s.charts
         .offer
         .dismissed
-        .retain(|d| still_quiet(*d, view, boat));
+        .retain(|d| still_quiet(*d, view, last_boat));
     let c = &s.charts;
     let quiet =
         c.dir.is_none() || c.catalogue.is_empty() || c.installed_count == 0 || c.job.is_some();
@@ -1131,10 +1145,17 @@ pub fn check_offer(s: &mut crate::Shared) {
         }
         (Some((p, at)), _) => {
             o.seq += 1;
+            // The same area while within OFFER_QUIET_NM of where it began: a boat sailing on
+            // through it gets a new offer each mile, but not a new question (#62).
+            match o.area {
+                Some((start, _)) if near(start, p) < OFFER_QUIET_NM => {}
+                _ => o.area = Some((p, o.seq)),
+            }
             let some_installed =
                 charts::charts_here(&s.charts.catalogue, &installed, p).installed_band > 0;
             Some(Offer {
                 seq: o.seq,
+                area: o.area.map_or(o.seq, |(_, a)| a),
                 lat: p.lat,
                 lon: p.lon,
                 at,
@@ -1229,6 +1250,9 @@ mod tests {
         assert_eq!((o.at, o.seq), ("map", 1));
         // Panning a little keeps the same offer.
         assert_eq!(look(&mut shared, 47.271, -122.441, 12.0).unwrap().seq, 1);
+        // A few miles on: a new offer, the same area.
+        let o = look(&mut shared, 47.33, -122.44, 12.0).unwrap();
+        assert_eq!((o.seq, o.area), (2, 1));
         // Zoomed far out: no question.
         assert!(look(&mut shared, 47.27, -122.44, 6.0).is_none());
         // "Not now": quiet within 25 nm of there.

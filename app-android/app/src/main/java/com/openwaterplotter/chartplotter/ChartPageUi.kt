@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,7 +16,6 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import kotlin.math.floor
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
 import java.util.Locale
 
 // The Chart page over the map: its buttons, the helm strip, the wind's chip, the alarms,
@@ -102,8 +100,8 @@ internal fun ChartPageUi(
             add(DrawerMessage("status", id, listOf(id)) { ChartStatusRow(status, bannerAction) { bannerDismissed = bannerKey(status) } })
         }
         if (offer != null) {
-            // A new seq is an offer for another place.
-            val id = "offer:" + offer.optLong("seq")
+            // A new area is an offer for another place (not each mile on through the same one).
+            val id = "offer:" + offer.optLong("area")
             add(DrawerMessage("offer", id, listOf(id)) { ChartOfferRow(offer, answerOffer) })
         }
         charts.optJSONObject("job")?.let { job ->
@@ -143,7 +141,13 @@ internal fun ChartPageUi(
             })
         }
         windMessage(settings, weather, units, timeOffset)?.let { words ->
-            add(DrawerMessage("wind", "wind:$words") {
+            // By what's wrong, not the words: those count parts and hours as they change.
+            val state = when {
+                weather.optJSONArray("downloading") != null -> "downloading"
+                weather.optBoolean("newer_likely") -> "newer"
+                else -> "none"
+            }
+            add(DrawerMessage("wind", "wind:$state") {
                 WordsMessage(words, onClick = { layersOpen = false; closeCard(); windBoxOpen = true }) { RowIcon(AppIcons.Wind, LookSoft) }
             })
         }
@@ -161,7 +165,8 @@ internal fun ChartPageUi(
     // watched ship coming into range, the tide in purple depths the first time) opens the drawer,
     // which stays open until closed: folded behind a route's row or a count it was missed (#62).
     // Not while something else is in use (a card, Layers, the wind, the timeline, an alarm, a
-    // finger on the map): it opens once that's done. Closing it marks all it held as seen.
+    // finger on the map): it opens once that's done. The sailor closing it marks all it held as
+    // seen (DrawerState.closeBySailor).
     val opens = messages.flatMap { it.opens }
     val toOpen = opens.filter { it !in drawer.closedOn }
     val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarms != null || mapState.fingerOnMap
@@ -171,10 +176,7 @@ internal fun ChartPageUi(
         delay(600)
         drawerOpen = true
     }
-    val opensNow by rememberUpdatedState(opens)
-    LaunchedEffect(Unit) {
-        snapshotFlow { drawerOpen }.drop(1).collect { open -> if (!open) drawer.closedOn += opensNow }
-    }
+    SideEffect { drawer.opensShown = opens }
     // Nothing left in it: closed (shown so at once, and kept so for when something comes).
     val drawerEmpty = messages.isEmpty() && route.points.isEmpty()
     LaunchedEffect(drawerEmpty) { if (drawerEmpty) drawerOpen = false }
@@ -240,7 +242,7 @@ internal fun ChartPageUi(
         route = if (route.points.isNotEmpty()) ({
             RouteRow(
                 route, units, plan, timelineOpen, planShift,
-                messages = messages.size, onMessages = { drawerOpen = !drawerOpen },
+                messages = messages.size, onMessages = { if (drawerOpen) drawer.closeBySailor() else drawerOpen = true },
                 onFollow = { on ->
                     send(JSONObject().put("cmd", "route_follow").put("on", on))
                     // Starting: to the boat, as the desktop's Follow does.
@@ -254,7 +256,7 @@ internal fun ChartPageUi(
         full = drawerFull != null && drawerFull == inDrawer,
         onStop = { stop ->
             val what = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else DrawerHome
-            if (what == DrawerHome) drawerOpen = stop != DrawerStop.Folded
+            if (what == DrawerHome) { if (stop == DrawerStop.Folded) drawer.closeBySailor() else drawerOpen = true }
             drawerFull = if (stop == DrawerStop.Full) what else null
         },
         // The sailor has moved the drawer: the map stays where it is.

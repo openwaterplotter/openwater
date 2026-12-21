@@ -163,12 +163,15 @@ internal fun Drawer(
     // A message not seen before shows by itself a few seconds, then folds away into the count.
     val seen = remember { mutableSetOf<String>() }
     var peek by remember { mutableStateOf<String?>(null) }
-    val ids = messages.map { it.id }
+    // What's new in each: what it opens the drawer for, else the message itself (a watched ship
+    // leaving isn't new).
+    val news = messages.map { m -> m.id to m.opens.ifEmpty { listOf(m.id) } }
+    val ids = news.flatMap { it.second }
     LaunchedEffect(ids) {
-        val fresh = ids.filter { it !in seen }
+        val fresh = news.filter { (_, of) -> of.any { it !in seen } }
         seen.addAll(ids)
         if (fresh.isNotEmpty()) {
-            peek = fresh.last()
+            peek = fresh.last().first
             delay(5000)
         }
         peek = null

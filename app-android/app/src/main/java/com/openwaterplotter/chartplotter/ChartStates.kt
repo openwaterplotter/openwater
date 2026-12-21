@@ -254,6 +254,17 @@ internal class DrawerState {
      * opens it once. Plain, not Compose state: read only when deciding to open it.
      */
     val closedOn = mutableSetOf<String>()
+    /** What in the drawer opens it now (DrawerMessage.opens), as last drawn. */
+    var opensShown = emptyList<String>()
+
+    /**
+     * The sailor closed the drawer (the bell, a swipe, Back): what opened it has been seen. Not
+     * when it's closed for them (the timeline opening, the last message going).
+     */
+    fun closeBySailor() {
+        open = false
+        closedOn += opensShown
+    }
 
     fun setWatching(mmsi: Long, on: Boolean) {
         watchedShips = if (on) (if (mmsi in watchedShips) watchedShips else watchedShips + mmsi) else watchedShips - mmsi
