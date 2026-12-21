@@ -163,14 +163,23 @@ internal fun Drawer(
     // A message not seen before shows by itself a few seconds, then folds away into the count.
     val seen = remember { mutableSetOf<String>() }
     var peek by remember { mutableStateOf<String?>(null) }
-    val keys = messages.map { it.key }
-    LaunchedEffect(keys) {
-        val fresh = keys.filter { it !in seen }
-        seen.addAll(keys)
+    // What's new in each: what it opens the drawer for, else the message itself (a watched ship
+    // leaving isn't new).
+    val news = messages.map { m -> m.id to m.opens.ifEmpty { listOf(m.id) } }
+    val ids = news.flatMap { it.second }
+    // Its own 5 s, not cut short by other messages changing.
+    var peekTurn by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ids) {
+        val fresh = news.filter { (_, of) -> of.any { it !in seen } }
+        seen.addAll(ids)
         if (fresh.isNotEmpty()) {
-            peek = fresh.last()
-            delay(5000)
+            peek = fresh.last().first
+            peekTurn++
         }
+    }
+    LaunchedEffect(peekTurn) {
+        if (peekTurn == 0) return@LaunchedEffect
+        delay(5000)
         peek = null
     }
     // The route and messages make way for an alarm and the timeline, unless opened.
@@ -308,7 +317,7 @@ internal fun Drawer(
                         }
                         // All of it when open, or being opened by a finger.
                         val all = open || held != null
-                        val shown = if (all || (route == null && messages.size == 1)) messages else messages.filter { it.key == peek }
+                        val shown = if (all || (route == null && messages.size == 1)) messages else messages.filter { it.id == peek }
                         if (all || shown.isNotEmpty()) Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             if (all) routeMore?.invoke()
                             shown.forEachIndexed { i, m ->

@@ -307,6 +307,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
     // A download asked for while the connection is metered and the setting is off: asked about
     // first. Every page's downloads go through here.
     var meteredAsk by remember { mutableStateOf<JSONObject?>(null) }
+    SideEffect { drawer.askedOver = meteredAsk != null }
     fun meteredOff() = connInfo.optJSONObject("network")?.let { it.optBoolean("metered") && !it.optBoolean("may_download") } == true
     fun send(o: JSONObject) {
         if (o.optString("cmd") in Downloads && !o.optBoolean("once") && meteredOff()) meteredAsk = o
@@ -549,7 +550,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 layersOpen -> layersOpen = false
                 windBoxOpen -> windBoxOpen = false
                 tapped != null -> closeCard()
-                else -> drawerOpen = false
+                else -> drawer.closeBySailor()
             }
         }
 
@@ -760,6 +761,8 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
         // The map: the chart set's style, the boat, and the ring at a tapped spot.
         LaunchedEffect(Unit) {
             mapView.getMapAsync { m ->
+                // A move cut off with the last map (turned, or the app left mid-fling) never came to rest.
+                mapState.fingerOnMap = false
                 m.cameraPosition = mapState.camera ?: CameraPosition.Builder().target(DEFAULT_VIEW).zoom(12.0).build()
                 setUpChartMap(m)
                 m.addOnMapClickListener { at -> onMapTap(at, -1, -1); true }
@@ -771,10 +774,12 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         touched++
                         following = false
                         moved?.followed = false
+                        mapState.fingerOnMap = true
                     }
                 }
                 m.addOnCameraIdleListener {
                     idleTick++
+                    mapState.fingerOnMap = false
                     mapState.camera = m.cameraPosition
                     mapState.bearing = m.cameraPosition.bearing
                     mapState.zoom = m.cameraPosition.zoom

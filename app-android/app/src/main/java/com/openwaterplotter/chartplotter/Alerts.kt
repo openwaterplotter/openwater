@@ -142,8 +142,16 @@ private fun AlarmBlock(words: String, buttons: @Composable RowScope.() -> Unit) 
 // updates, not checked lately, withdrawn charts), a message in the drawer with one action, and
 // Close for later. ----
 
-/** The banner's key: Later hides it until this changes. */
-internal fun bannerKey(charts: JSONObject) = charts.optString("action") + "|" + charts.optString("indicator_text")
+/**
+ * Which chart status this is: Later hides it, and it opens the drawer once, until this changes.
+ * Its light and words, without the day count of "Not checked for 31 days" (the same status as
+ * the day before's 30, until the light turns red); a new count of charts is a new status.
+ */
+internal fun bannerKey(charts: JSONObject) =
+    charts.optString("action") + "|" + charts.optString("indicator") + "|" +
+        charts.optString("indicator_text").replace(DaysUnchecked, "Not checked for days")
+
+private val DaysUnchecked = Regex("Not checked for \\d+ days")
 
 @Composable
 internal fun ChartStatusRow(charts: JSONObject, onAction: () -> Unit, onLater: () -> Unit) {

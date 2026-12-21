@@ -32,6 +32,8 @@ internal class ChartMapState {
      * zoom). Not set by a position alone: a map moved before the first one came stays where it is.
      */
     var centred by mutableStateOf(false)
+    /** A finger is moving the map (from the move's start to its rest). */
+    var fingerOnMap by mutableStateOf(false)
     /** Goes up with each frame of a move, and as the map comes to rest. */
     var cameraTick by mutableIntStateOf(0)
     var idleTick by mutableIntStateOf(0)
@@ -247,6 +249,26 @@ internal class DrawerState {
     var bannerDismissed by mutableStateOf("")
     var watchedShips by mutableStateOf(emptyList<Long>())
     var openWatch by mutableStateOf(0L)
+    /**
+     * What has opened the drawer and been closed since (DrawerMessage.opens), for this run: each
+     * opens it once. Plain, not Compose state: read only when deciding to open it.
+     */
+    val closedOn = mutableSetOf<String>()
+    /** What opens it (DrawerMessage.opens) that has been on show in it, open, since it last closed. */
+    val opensSeen = mutableSetOf<String>()
+    /** A question over the Chart page from outside the drawer's own (the metered download's). */
+    var askedOver by mutableStateOf(false)
+
+    /**
+     * The sailor closed the drawer (the bell, a swipe, Back): what it showed has been seen. Not
+     * when it's closed for them (the timeline opening, the last message going), nor what came
+     * while it was folded.
+     */
+    fun closeBySailor() {
+        open = false
+        closedOn += opensSeen
+        opensSeen.clear()
+    }
 
     fun setWatching(mmsi: Long, on: Boolean) {
         watchedShips = if (on) (if (mmsi in watchedShips) watchedShips else watchedShips + mmsi) else watchedShips - mmsi
