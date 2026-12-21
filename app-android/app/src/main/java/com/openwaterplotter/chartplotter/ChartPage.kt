@@ -771,10 +771,12 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         touched++
                         following = false
                         moved?.followed = false
+                        mapState.fingerOnMap = true
                     }
                 }
                 m.addOnCameraIdleListener {
                     idleTick++
+                    mapState.fingerOnMap = false
                     mapState.camera = m.cameraPosition
                     mapState.bearing = m.cameraPosition.bearing
                     mapState.zoom = m.cameraPosition.zoom

@@ -71,7 +71,17 @@ import androidx.compose.ui.unit.toSize
 /**
  * A message for the drawer: its key (one not seen before shows by itself for a moment) and its row.
  */
-internal class DrawerMessage(val key: String, val content: @Composable () -> Unit)
+/**
+ * One message in the drawer. `key` names its kind; `id` tells one message from the next of the
+ * same kind (a new one shows by itself a few seconds); `opens` names what in it asks the sailor
+ * for something, each of which opens the drawer once (#62).
+ */
+internal class DrawerMessage(
+    val key: String,
+    val id: String = key,
+    val opens: List<String> = emptyList(),
+    val content: @Composable () -> Unit,
+)
 
 /**
  * What's over the map that the boat should be kept clear of, in the map's pixels: how much of its

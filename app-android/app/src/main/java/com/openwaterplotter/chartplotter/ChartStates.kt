@@ -32,6 +32,8 @@ internal class ChartMapState {
      * zoom). Not set by a position alone: a map moved before the first one came stays where it is.
      */
     var centred by mutableStateOf(false)
+    /** A finger is moving the map (from the move's start to its rest). */
+    var fingerOnMap by mutableStateOf(false)
     /** Goes up with each frame of a move, and as the map comes to rest. */
     var cameraTick by mutableIntStateOf(0)
     var idleTick by mutableIntStateOf(0)
@@ -247,6 +249,11 @@ internal class DrawerState {
     var bannerDismissed by mutableStateOf("")
     var watchedShips by mutableStateOf(emptyList<Long>())
     var openWatch by mutableStateOf(0L)
+    /**
+     * What has opened the drawer and been closed since (DrawerMessage.opens), for this run: each
+     * opens it once. Plain, not Compose state: read only when deciding to open it.
+     */
+    val closedOn = mutableSetOf<String>()
 
     fun setWatching(mmsi: Long, on: Boolean) {
         watchedShips = if (on) (if (mmsi in watchedShips) watchedShips else watchedShips + mmsi) else watchedShips - mmsi

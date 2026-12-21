@@ -163,10 +163,10 @@ internal fun Drawer(
     // A message not seen before shows by itself a few seconds, then folds away into the count.
     val seen = remember { mutableSetOf<String>() }
     var peek by remember { mutableStateOf<String?>(null) }
-    val keys = messages.map { it.key }
-    LaunchedEffect(keys) {
-        val fresh = keys.filter { it !in seen }
-        seen.addAll(keys)
+    val ids = messages.map { it.id }
+    LaunchedEffect(ids) {
+        val fresh = ids.filter { it !in seen }
+        seen.addAll(ids)
         if (fresh.isNotEmpty()) {
             peek = fresh.last()
             delay(5000)
@@ -308,7 +308,7 @@ internal fun Drawer(
                         }
                         // All of it when open, or being opened by a finger.
                         val all = open || held != null
-                        val shown = if (all || (route == null && messages.size == 1)) messages else messages.filter { it.key == peek }
+                        val shown = if (all || (route == null && messages.size == 1)) messages else messages.filter { it.id == peek }
                         if (all || shown.isNotEmpty()) Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                             if (all) routeMore?.invoke()
                             shown.forEachIndexed { i, m ->

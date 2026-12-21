@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,6 +16,8 @@ import org.json.JSONObject
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import kotlin.math.floor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import java.util.Locale
 
 // The Chart page over the map: its buttons, the helm strip, the wind's chip, the alarms,
@@ -86,22 +90,29 @@ internal fun ChartPageUi(
     val inDrawer = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else if (drawerOpen) DrawerHome else null
     // Closed, or something else in it: the next thing opens at its usual size.
     LaunchedEffect(inDrawer) { if (drawerFull != null && drawerFull != inDrawer) drawerFull = null }
-    // The drawer's messages, what matters most first. The chart's status, else
-    // the offer (the desktop's: not both).
+    // The drawer's messages, what matters most first: the chart's status and the offer of charts
+    // (both; the desktop's banners show one at a time).
     val messages = buildList {
         val status = charts.takeIf {
             !it.isNull("action") && it.optString("action").isNotEmpty() && it.isNull("job") && bannerKey(it) != bannerDismissed
         }
         val offer = charts.optJSONObject("offer")
-        if (status != null) add(DrawerMessage("status") { ChartStatusRow(status, bannerAction) { bannerDismissed = bannerKey(status) } })
-        else if (offer != null) add(DrawerMessage("offer") { ChartOfferRow(offer, answerOffer) })
+        if (status != null) {
+            val id = "status:" + bannerKey(status)
+            add(DrawerMessage("status", id, listOf(id)) { ChartStatusRow(status, bannerAction) { bannerDismissed = bannerKey(status) } })
+        }
+        if (offer != null) {
+            // A new seq is an offer for another place.
+            val id = "offer:" + offer.optLong("seq")
+            add(DrawerMessage("offer", id, listOf(id)) { ChartOfferRow(offer, answerOffer) })
+        }
         charts.optJSONObject("job")?.let { job ->
-            add(DrawerMessage("charts") {
+            add(DrawerMessage("charts", "charts:" + job.optString("kind")) {
                 WordsMessage(jobText(job), onClick = { closeCard(); openCharts() }) { RowIcon(AppIcons.Chart, tc(0xFFEA580C)) }
             })
         }
         trackRecording?.takeIf { it.opt("start_unix") is Number }?.let { rec ->
-            add(DrawerMessage("recording") {
+            add(DrawerMessage("recording", "recording:" + rec.opt("start_unix")) {
                 RecordingRow(rec, units, trackStopAsked) {
                     if (!trackStopAsked) trackStopAsked = true
                     else {
@@ -112,7 +123,8 @@ internal fun ChartPageUi(
             })
         }
         ships.objects().filter { settings.settingOn("map.ais") && it.optLong("mmsi") in watchedShips }.takeIf { it.isNotEmpty() }?.let { views ->
-            add(DrawerMessage("watch") {
+            val mmsis = views.map { it.optLong("mmsi") }
+            add(DrawerMessage("watch", "watch:" + mmsis.sorted().joinToString(","), mmsis.map { "ship:$it" }) {
                 WatchRows(
                     views, openWatch, units, settings.settingNumber("alarms.ships_distance"),
                     onTap = { mmsi ->
@@ -131,18 +143,37 @@ internal fun ChartPageUi(
             })
         }
         windMessage(settings, weather, units, timeOffset)?.let { words ->
-            add(DrawerMessage("wind") {
+            add(DrawerMessage("wind", "wind:$words") {
                 WordsMessage(words, onClick = { layersOpen = false; closeCard(); windBoxOpen = true }) { RowIcon(AppIcons.Wind, LookSoft) }
             })
         }
         updatingWords?.let { words ->
-            add(DrawerMessage("updating") {
+            add(DrawerMessage("updating", "updating:$words") {
                 WordsMessage(words) { CircularProgressIndicator(Modifier.size(18.dp), color = tc(0xFF8A5A12), strokeWidth = 2.5.dp) }
             })
         }
         chartTide?.takeIf { !tideDismissed && tideInSoundings(settings, map) && purpleDepthsShown(it) && !windShow.plain }?.let { tide ->
-            add(DrawerMessage("tide") { TideMessage(tide, units) { tideDismissed = true } })
+            // Opens the drawer the first time this run, so it's seen behind a route too.
+            add(DrawerMessage("tide", opens = listOf("tide")) { TideMessage(tide, units) { tideDismissed = true } })
         }
+    }
+    // What asks the sailor for something (a chart status with a button, an offer of charts, a
+    // watched ship coming into range, the tide in purple depths the first time) opens the drawer,
+    // which stays open until closed: folded behind a route's row or a count it was missed (#62).
+    // Not while something else is in use (a card, Layers, the wind, the timeline, an alarm, a
+    // finger on the map): it opens once that's done. Closing it marks all it held as seen.
+    val opens = messages.flatMap { it.opens }
+    val toOpen = opens.filter { it !in drawer.closedOn }
+    val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarms != null || mapState.fingerOnMap
+    LaunchedEffect(toOpen, busy) {
+        if (toOpen.isEmpty() || busy) return@LaunchedEffect
+        // A moment after the last move, so it doesn't open under a finger about to touch it.
+        delay(600)
+        drawerOpen = true
+    }
+    val opensNow by rememberUpdatedState(opens)
+    LaunchedEffect(Unit) {
+        snapshotFlow { drawerOpen }.drop(1).collect { open -> if (!open) drawer.closedOn += opensNow }
     }
     // Nothing left in it: closed (shown so at once, and kept so for when something comes).
     val drawerEmpty = messages.isEmpty() && route.points.isEmpty()
