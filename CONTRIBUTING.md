@@ -60,10 +60,10 @@ Start with [`docs/README.md`](docs/README.md) and the setup guides in [`docs/set
 Every pull request, and every change to `main`, runs the checks in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml); the same commands work locally:
 
-- the core (in `core/`) and chartsim (in `sim/`): `cargo fmt --check`,
-  `cargo clippy --all-targets -- -D warnings`, `cargo test`;
-- licences: `cargo deny check licenses bans sources` (in `core/`; for chartsim, in `sim/` with
-  `--config ../core/deny.toml`), `reuse lint`, and
+- the core (in `core/`), chartsim (in `sim/`) and chartscope (in `tools/chartscope/`):
+  `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`;
+- licences: `cargo deny check licenses bans sources` (in `core/`; for the other two, in their
+  folders with `--config` and the path of `core/deny.toml`), `reuse lint`, and
   `python tools/make-notices.py --check` (after a dependency change, run it without `--check` and
   commit the notices);
 - the Android app's unit tests: `./gradlew testDebugUnitTest` (in `app-android/`);

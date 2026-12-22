@@ -1,0 +1,30 @@
+# chartscope: a developer tool that shows what's inside chart files: MBTiles today, ENC cells
+# later (issue #68). Not shipped, and not part of the app. Its own workspace, like sim/; it uses
+# the core's chart code by path.
+[package]
+name = "chartscope"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"  # as core/Cargo.toml
+license = "MPL-2.0"
+publish = false
+
+# Licences (NFR-MNT-006): axum MIT, tokio MIT, serde/serde_json/serde_urlencoded MIT/Apache-2.0,
+# rusqlite MIT (SQLite public domain), flate2 MIT/Apache-2.0, thiserror MIT/Apache-2.0.
+[dependencies]
+enc = { path = "../../core/enc" }
+axum = { version = "0.8", features = ["query"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+rusqlite = { version = "0.41", features = ["bundled"] }
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "time"] }
+
+[lints.rust]
+unsafe_code = "forbid"

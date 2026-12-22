@@ -1,0 +1,506 @@
+// What the page explains: the texts shown on hover (anything with a data-tip), and the tour, which
+// runs the first time and from the Tour button. The tour works on the real page, with two files
+// of its own (src/sample.rs). Loaded after app.js, whose functions it uses.
+"use strict";
+
+// ---- explanations ----
+
+/** Our compiler's layers (enc::portrayal::Layer). */
+const LAYERS = {
+  under: "Depth areas and land drawn further out than this chart's own zooms, under everything else, so the map isn't blank where no coarser chart exists.",
+  depare: "Depth areas: water between two charted depths (S-57 calls them DEPARE). Land areas are in this layer too, with land = 1.",
+  lndare: "Land areas (S-57 LNDARE), in chart sets made by older versions of the app. Newer ones keep land in depare.",
+  depcnt: "Depth contours: lines of equal depth (S-57 DEPCNT).",
+  coalne: "The coastline (S-57 COALNE).",
+  soundg: "Soundings: single measured depths (S-57 SOUNDG).",
+  dangers: "Rocks, wrecks and obstructions.",
+  marks: "Buoys, beacons and daymarks.",
+  lights: "Lights, with their description, such as Fl G 4s.",
+  names: "Place names.",
+  overhead: "What a mast can hit: bridges, cables, pipes, conveyors.",
+  "overhead-label": "Where the clearance of a bridge or cable is written.",
+  structures: "Harbor structures: piers, breakwaters, pontoons, piles.",
+  areas: "Restricted areas, anchorages, cable areas, traffic lanes and the like.",
+  "areas-label": "Where the symbols of those areas go.",
+};
+
+/** Our compiler's properties. */
+const PROPERTIES = {
+  minz: "The map zoom where this feature starts to show. For most it comes from the chart's own display limit, SCAMIN.",
+  kind: "What it is.",
+  name: "Its name on the chart.",
+  depth: "Charted depth in meters. Below zero: it dries, by that much.",
+  drval1: "The shallow end of the area's depths, in meters. Below zero: it dries.",
+  drval2: "The deep end of the area's depths, in meters.",
+  valdco: "The contour's depth, in meters.",
+  tidal: "1 when depths here are measured from mean lower low water, so the tide adds to them.",
+  land: "1 for land.",
+  cat: "Category: what sort of thing it is, from the chart.",
+  catlam: "Which side of the channel it marks (S-57 CATLAM): 1 port, 2 starboard, 3 and 4 where a channel divides. 0: none.",
+  catcam: "Which side of a danger it marks (S-57 CATCAM): 1 north, 2 east, 3 south, 4 west. 0: none.",
+  colour: "Its color, as S-57's number: 1 white, 2 black, 3 red, 4 green, 5 blue, 6 yellow. 0: not given.",
+  colour2: "Its second color, for striped marks. The same numbers as colour.",
+  shape: "Its shape, as S-57's number. The numbers differ for buoys, beacons and daymarks.",
+  icon: "The symbol the app draws for it.",
+  symbol: "The symbol the app draws for the area.",
+  orient: "The symbol's direction, in degrees.",
+  watlev: "How the water covers it (S-57 WATLEV): 2 always dry, 3 always under water, 4 covers and uncovers, 5 awash.",
+  area: "The depth of the water around it, in meters.",
+  clr: "Clearance, in meters: a mast has to be lower.",
+  clr_open: "Clearance with the bridge open, in meters.",
+  opening: "The bridge opens.",
+  power: "A power line. Electricity can jump to a mast that comes close.",
+  radar: "Shows up well on radar.",
+  conspicuous: "Easy to spot from the water.",
+  desc: "The light's rhythm and color as charts write it. Fl G 4s flashes green every 4 seconds.",
+};
+
+/** MBTiles metadata (the specification's names, version 1.3). */
+const METADATA = {
+  name: "The map's name.",
+  format: "What the tiles are: pbf for vector tiles, or png, jpg or webp pictures.",
+  type: "baselayer for a map that stands alone, overlay for one drawn over another.",
+  minzoom: "The first zoom level in the file.",
+  maxzoom: "The deepest zoom level in the file. Zoomed in further, map apps draw this level's tiles larger.",
+  bounds: "The area covered: west, south, east and north, in degrees.",
+  center: "Where to start: longitude, latitude and zoom.",
+  attribution: "Who to credit when the map is shown.",
+  description: "What the map is, in a sentence.",
+  version: "The map's version.",
+  json: "For vector tiles: the layers, and the properties each one's features have. chartplotter is the app's own part.",
+};
+
+/** The clicked tile's facts, and its features'. */
+const FACTS = {
+  Size: "As stored in the file. Vector tiles are compressed; unpacked is what the app works through to draw them.",
+  Features: "A feature is one thing on the map (a buoy, a contour, an area) with its shape and its properties.",
+  Picture: "A raster tile is a finished picture, usually 256 or 512 pixels wide.",
+  "Row in the file": "MBTiles counts rows from the south. Tile addresses on the web, and in this tool, count from the north.",
+  "West, south, east, north": "The tile's edges, in degrees.",
+  extent: "The tile's own grid. Shapes are stored in whole steps on it: 4096 steps from edge to edge.",
+  version: "The version of the Mapbox Vector Tile specification the layer follows.",
+  "(shape)": "Points, a line, or a polygon, and how many corners it has here. The same thing has fewer in a tile further out, where small detail is dropped.",
+  "(id)": "The feature's number in its layer, if it has one.",
+};
+
+const ours = (file) => Boolean(metadataJson(file.info).chartplotter);
+
+/** An explanation of a layer, or undefined. Other makers' files may describe theirs, or at least
+ *  say which properties it has (TileJSON's vector_layers). */
+function aboutLayer(file, name) {
+  if (ours(file) && LAYERS[name]) return LAYERS[name];
+  const layers = metadataJson(file.info).vector_layers;
+  const layer = Array.isArray(layers) ? layers.find((l) => l.id === name) : null;
+  if (layer?.description) return String(layer.description);
+  const fields = Object.keys(layer?.fields ?? {});
+  return fields.length ? `Its features' properties: ${fields.join(", ")}.` : undefined;
+}
+
+function aboutProperty(file, name) {
+  return FACTS[name] ?? (ours(file) ? PROPERTIES[name] : undefined);
+}
+
+/** Text with an explanation on hover, marked by a dotted line; just the text without one. */
+function term(text, tip) {
+  if (!tip) return text;
+  const e = el("span", { className: "term" }, text);
+  e.dataset.tip = tip;
+  return e;
+}
+
+/** How long the pointer rests on something before its explanation shows. */
+const REST_MS = 350;
+let resting = null;
+let tipped = null;
+
+function showTip(on) {
+  tipped = on;
+  const tip = $("tip");
+  tip.textContent = on.dataset.tip;
+  tip.hidden = false;
+  const at = on.getBoundingClientRect();
+  const below = at.bottom + 6 + tip.offsetHeight <= innerHeight;
+  tip.style.left = `${Math.max(6, Math.min(at.left, innerWidth - tip.offsetWidth - 6))}px`;
+  tip.style.top = `${below ? at.bottom + 6 : Math.max(6, at.top - tip.offsetHeight - 6)}px`;
+}
+
+function hideTip() {
+  clearTimeout(resting);
+  tipped = null;
+  $("tip").hidden = true;
+}
+
+document.addEventListener("pointerover", (e) => {
+  const on = e.target.closest("[data-tip]");
+  if (on && on === tipped) return;
+  hideTip();
+  // The list it's on may have been drawn again meanwhile.
+  if (on) resting = setTimeout(() => on.isConnected && showTip(on), REST_MS);
+});
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches("[data-tip]:focus-visible")) showTip(e.target);
+});
+document.addEventListener("focusout", hideTip);
+document.addEventListener("pointerdown", hideTip);
+document.addEventListener("scroll", hideTip, true);
+
+// ---- the tour ----
+
+const p = (text) => el("p", {}, text);
+/** Shilshole Bay Buoy 10, on the sample chart. */
+const BUOY = { x: xOf(-122.406013), y: yOf(47.668175) };
+
+/** Buttons for a few zoom levels, the one shown marked. */
+function levelChoices(zooms) {
+  const box = el("div", { className: "choices" });
+  const mark = () => {
+    for (const b of box.children) b.classList.toggle("on", Number(b.dataset.z) === level);
+  };
+  box.append(...zooms.map((z) => {
+    const b = el("button", { onclick: () => { setLevel(z); mark(); } }, `Zoom ${z}`);
+    b.dataset.z = z;
+    return b;
+  }));
+  mark();
+  return box;
+}
+
+/** The same bit of coast as a small picture blown up, and as a shape. */
+function rasterAndVector() {
+  const paintCoast = (c, size) => {
+    const s = size / 100;
+    c.fillStyle = "#a9cbe6";
+    c.fillRect(0, 0, size, size);
+    c.fillStyle = "#f0d58a";
+    c.strokeStyle = "#3d3d3d";
+    c.lineWidth = 2.5 * s;
+    c.beginPath();
+    c.moveTo(-5 * s, 45 * s);
+    c.bezierCurveTo(20 * s, 20 * s, 40 * s, 80 * s, 60 * s, 55 * s);
+    c.bezierCurveTo(75 * s, 35 * s, 85 * s, 60 * s, 105 * s, 50 * s);
+    c.lineTo(105 * s, 105 * s);
+    c.lineTo(-5 * s, 105 * s);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#c92a2a";
+    c.beginPath();
+    c.arc(62 * s, 25 * s, 7 * s, 0, 2 * Math.PI);
+    c.fill();
+  };
+  const canvas = el("canvas", { width: 680, height: 350 });
+  const c = canvas.getContext("2d");
+  const small = el("canvas", { width: 20, height: 20 });
+  paintCoast(small.getContext("2d"), 20);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(small, 0, 0, 320, 320);
+  c.save();
+  c.translate(360, 0);
+  c.beginPath();
+  c.rect(0, 0, 320, 320);
+  c.clip();
+  paintCoast(c, 320);
+  c.restore();
+  c.fillStyle = getComputedStyle(document.body).color;
+  c.font = "24px system-ui, sans-serif";
+  c.textAlign = "center";
+  c.fillText("Raster, zoomed in", 160, 346);
+  c.fillText("Vector, zoomed in", 520, 346);
+  return canvas;
+}
+
+/** Four real rows of a file's tiles table. */
+async function rowsOf(file, z) {
+  const tiles = await ask("/sizes", { file: file.path, z, x0: 0, x1: 1, y0: 0, y1: 1 });
+  const row = (cells, tag = "td") => el("tr", {}, ...cells.map((c) => el(tag, {}, c)));
+  return el("table", {}, row(["zoom", "column", "row", "data"], "th"),
+    ...tiles.map((t) => row([z, t.x, 2 ** z - 1 - t.y, bytes(t.bytes)])));
+}
+
+/** Each step: the file it shows, what it does to the page, what it's about (framed), its text. */
+const STEPS = [
+  {
+    title: "The world as a square",
+    file: "world",
+    enter: () => setLevel(0),
+    text: () => [
+      p("Welcome. The first half of this tour explains how digital maps work, the second how to look inside one. You can try things on the page at any point."),
+      p("Online maps flatten the Earth into a square, with a projection called Web Mercator. Charts use a Mercator projection too, because a straight line on it is a steady compass course."),
+      p("The price is size. Greenland looks as large as Africa here, and Africa is really 14 times larger. The stretching grows toward the poles, so the map stops at 85° north and south."),
+    ],
+  },
+  {
+    title: "Cut into tiles",
+    file: "world",
+    enter: () => setLevel(1),
+    text: () => [
+      p("A detailed map of the world is far too large to load at once. It's cut into square tiles, and an app loads only the ones on screen."),
+      p("At zoom 0 the whole world is one tile. Each level cuts every tile into four, with room for more detail: 1, 4, 16, 64 tiles and so on. Try it:"),
+      levelChoices([0, 1, 2, 3]),
+      p("Harbor charts go down to about zoom 16, where a tile is some 400 meters wide in Seattle."),
+    ],
+  },
+  {
+    title: "Every tile has an address",
+    file: "world",
+    enter: () => {
+      clicked = { x: 0.375, y: 0.375 };
+      setLevel(2);
+    },
+    text: () => [
+      p("An address is zoom / column / row. Columns count from the west and rows from the north, starting at 0."),
+      p("The tile with the blue outline is 2/1/1: zoom 2, second column, second row. Click others to see their addresses."),
+      p("To draw any place, an app works out from the zoom which addresses are on screen, and asks for those tiles."),
+    ],
+  },
+  {
+    title: "Pictures or shapes",
+    file: "world",
+    enter: () => {
+      clicked = null;
+      setLevel(2);
+    },
+    text: () => [
+      rasterAndVector(),
+      p("A raster tile is a finished picture. Satellite photos and scanned paper charts are raster, and they turn blocky when enlarged."),
+      p("A vector tile holds the shapes themselves: points, lines and areas, each with facts such as a name or a depth. The app draws them, so it can keep lines sharp, switch to night colors, or show depths in feet, all from the same tiles."),
+    ],
+  },
+  {
+    title: "MBTiles: a map in one file",
+    file: "world",
+    frame: "#metadata",
+    enter: () => setLevel(1),
+    text: async () => [
+      p("An MBTiles file holds all of a map's tiles, so it works with no internet, as on a boat. Inside is a small database (SQLite) with two tables."),
+      p("One is called tiles, with a row for each tile. These are the four at zoom 1 in this file:"),
+      await rowsOf(active, 1),
+      p("Rows are counted from the south in the file, the opposite of tile addresses. This tool shows both."),
+      p("The other table, metadata, describes the map. It's framed on the left."),
+    ],
+  },
+  {
+    title: "A real chart",
+    file: "chart",
+    frame: "#files",
+    text: () => [
+      p("This is NOAA's chart of Shilshole Bay in Seattle, made into tiles by the app's own chart compiler."),
+      p("chartscope draws what the tiles hold, in one color for each kind of thing. The app draws the same tiles with proper chart symbols."),
+      p("Scroll to zoom and drag to move. The squares are tiles, each with its address and size."),
+    ],
+  },
+  {
+    title: "Zoom levels",
+    file: "chart",
+    frame: "#zooms",
+    text: () => {
+      const { zooms } = active.info;
+      const deepest = zooms.at(-1);
+      return [
+        p(`This chart has ${zooms.length} levels. The deepest, zoom ${deepest.z}, takes ${deepest.tiles.toLocaleString()} tiles of ${bytes(Math.round(deepest.bytes / deepest.tiles))} on average; far out, a single tile holds all of it.`),
+        p("The chart compiler chooses which levels to make from the chart's scale. A harbor chart is for looking closely, and a coastal chart fills in when you zoom out."),
+        p("Click a row to stay on that level's tiles while you zoom. Click it again to follow the map."),
+      ];
+    },
+  },
+  {
+    title: "Layers",
+    file: "chart",
+    frame: "#layers-part",
+    text: () => [
+      p("The things in a tile are called features, and they're sorted into layers: soundings in one, buoys in another. A map style says how to draw each layer."),
+      p("Uncheck layers to hide them. None, then one layer, shows it on its own."),
+      p("Anything with a dotted line under it has an explanation. Rest the pointer on a layer's name to see what's in it."),
+    ],
+  },
+  {
+    title: "Look inside a tile",
+    file: "chart",
+    frame: "#right",
+    onMap: true,
+    enter: () => {
+      clicked = { ...BUOY };
+      glide({ ...BUOY, zoom: 14.6 });
+    },
+    text: () => [
+      p("The map went to a buoy in Shilshole Bay and clicked it. At the top right are the facts about that tile, then every feature under the click."),
+      p("Open a feature to see its properties, the facts the app draws it from. Below that is everything else in the tile, layer by layer."),
+      p("Click somewhere else on the map to compare."),
+    ],
+  },
+  {
+    title: "When things appear",
+    file: "chart",
+    frame: "#map",
+    enter: () => {
+      $("fade").checked = true;
+      // Few layers, to see the buoys and soundings among them.
+      const few = ["under", "depare", "coalne", "soundg", "marks"];
+      active.hidden = new Set(active.layers.filter((l) => !few.includes(l)));
+      listLayers();
+      clicked = null;
+      inspect();
+      glide({ ...BUOY, zoom: 11.3 });
+    },
+    text: () => [
+      p("Charts say how far out each thing is still worth showing. The compiler turns that limit into a zoom, the property minz."),
+      p("The map is at zoom 11.3 and the buoys here start at 11.6, so they're faded. Scroll in slowly over the bay and watch them turn solid, and the soundings after them."),
+      p("When something is missing in the app, its minz is a good first thing to check."),
+    ],
+  },
+  {
+    title: "Detail depends on the level",
+    file: "chart",
+    frame: "#map",
+    enter: () => {
+      clicked = null;
+      setLevel(11);
+      glide({ x: xOf(-122.4085), y: yOf(47.6805), zoom: 14.8 });
+    },
+    text: () => [
+      p("Detail too small to see at a level is dropped from its tiles, which keeps them small. This is the marina in Shilshole Bay, with the tiles of each level enlarged to the same size:"),
+      levelChoices([11, 13, 16]),
+      p("Switch levels and watch the piers and the shoreline sharpen."),
+    ],
+  },
+  {
+    title: "Your own files",
+    file: "chart",
+    frame: "#open",
+    text: () => [
+      p("Open… starts in the folder where the app keeps its charts. It opens any MBTiles file, from the app or from elsewhere."),
+      p("With several files open, check two of them to draw one over the other."),
+      p("The Tour button next to it brings this tour back."),
+    ],
+  },
+];
+
+/** While it runs: { step, saved }. */
+let tour = null;
+
+async function startTour() {
+  if (tour) return;
+  localStorage.setItem("toured", "yes");
+  tour = {
+    step: 0,
+    // To put the page back as it was.
+    saved: {
+      files: [...files], shown: files.filter((f) => f.shown), active, level, clicked,
+      view: { ...view }, fade: $("fade").checked,
+    },
+  };
+  await showStep(0);
+}
+
+async function endTour() {
+  const { saved } = tour;
+  for (const f of files) if (!saved.files.includes(f)) f.hidden.clear();
+  tour = null;
+  gliding = null;
+  $("card").hidden = $("spot").hidden = true;
+  $("fade").checked = saved.fade;
+  // With no files of the user's, the sample chart stays, to go on looking around in.
+  if (saved.files.length) {
+    for (const f of files.filter((f) => !saved.files.includes(f))) closeFile(f);
+    if (files.includes(saved.active)) choose(saved.active);
+    for (const f of files) f.shown = saved.shown.includes(f);
+    Object.assign(view, saved.view);
+    clicked = saved.clicked;
+    listFiles();
+    setLevel(saved.level);
+  } else {
+    const world = files.find((f) => f.name === "World.mbtiles");
+    if (world) closeFile(world);
+    aboutFile();
+    setLevel(null);
+  }
+}
+
+async function showStep(i) {
+  tour.step = i;
+  const step = STEPS[i];
+  const still = () => tour?.step === i;
+  gliding = null;
+  let body;
+  try {
+    const path = await ask("/sample", { name: step.file });
+    if (!still()) return;
+    if (active?.path !== path) {
+      if (!files.some((f) => f.path === path)) await openFile(path);
+      if (!still()) return;
+      choose(files.find((f) => f.path === path));
+    }
+    if (active.error) throw new Error(active.error);
+    for (const f of files) f.shown = f === active;
+    listFiles();
+    level = null;
+    active.hidden.clear();
+    listLayers();
+    goTo(boxOf(active.info));
+    clicked = null;
+    if (step.enter) step.enter();
+    draw();
+    inspect();
+    body = await step.text();
+  } catch (e) {
+    body = [el("p", { className: "error" }, `The sample can't be shown: ${e.message}`)];
+  }
+  if (!still()) return;
+  $("card-count").textContent = `${i + 1} of ${STEPS.length}`;
+  $("card-title").textContent = step.title;
+  $("card-body").replaceChildren(...body);
+  $("card-back").disabled = i === 0;
+  $("card-next").textContent = i === STEPS.length - 1 ? "Done" : "Next";
+  $("card").className = step.onMap ? "on-map" : "";
+  $("card").hidden = false;
+  $("card").scrollTop = 0;
+  if (step.frame) document.querySelector(step.frame).scrollIntoView({ block: "nearest" });
+  frame();
+  $("card-next").focus({ preventScroll: true });
+}
+
+/** The frame around what a step is about, kept to the part of it on screen. */
+function frame() {
+  const step = tour && STEPS[tour.step];
+  $("spot").hidden = !step?.frame;
+  if (!step?.frame) return;
+  const about = document.querySelector(step.frame);
+  const [a, b] = [about.getBoundingClientRect(), about.closest("aside, main").getBoundingClientRect()];
+  const [left, top] = [Math.max(a.left - 4, b.left + 3), Math.max(a.top - 4, b.top + 3)];
+  const [right, bottom] = [Math.min(a.right + 4, b.right - 3), Math.min(a.bottom + 4, b.bottom - 3)];
+  $("spot").style.cssText = `left:${left}px;top:${top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - top)}px`;
+}
+
+/** Moves the map there smoothly, so it's clear where it went. */
+let gliding = null;
+function glide(to) {
+  const from = { ...view };
+  const run = (gliding = {});
+  const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
+  const begin = performance.now();
+  const move = (now) => {
+    if (gliding !== run) return;
+    const t = ms ? Math.min(1, Math.max(0, now - begin) / ms) : 1;
+    const eased = t * t * (3 - 2 * t);
+    for (const k of ["x", "y", "zoom"]) view[k] = from[k] + (to[k] - from[k]) * eased;
+    draw();
+    if (t < 1) return requestAnimationFrame(move);
+    gliding = null;
+    inspect();
+  };
+  requestAnimationFrame(move);
+}
+
+$("tour").onclick = startTour;
+$("card-skip").onclick = endTour;
+$("card-back").onclick = () => showStep(tour.step - 1);
+$("card-next").onclick = () => (tour.step === STEPS.length - 1 ? endTour() : showStep(tour.step + 1));
+// The user's own move of the map wins over the tour's.
+for (const type of ["pointerdown", "wheel"]) $("canvas").addEventListener(type, () => { gliding = null; });
+window.addEventListener("resize", frame);
+$("left").addEventListener("scroll", frame);
+document.addEventListener("keydown", (e) => {
+  if (!tour || $("card").hidden || $("dialog").open || e.target.matches("input, select")) return;
+  if (e.key === "Escape") endTour();
+  else if (e.key === "ArrowRight") $("card-next").click();
+  else if (e.key === "ArrowLeft") $("card-back").click();
+});
