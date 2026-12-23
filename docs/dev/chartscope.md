@@ -18,11 +18,28 @@ The window is Microsoft Edge in app mode with a profile of its own (`src/window.
 chartscope serves on http://localhost:8190; chartscope ends when its last window closes. Release builds have no
 console, so use a debug build to see messages. Outside Windows it only serves the page.
 
-The first time, a tour explains tiles, MBTiles files, ENC cells and the tool itself; the **Tour** button brings it back.
+The first time, a tour in three parts explains map tiles, MBTiles files and ENC cells, and how to look inside them; the
+**Tour** button brings it back, at the part about the kind of file on the map.
 It shows files of its own, made in the temporary folder when first needed: the world's outline and NOAA's chart US5SEAGK,
 as a cell and as tiles (`src/sample.rs`). Anything with a dotted line under it has an explanation on hover. The texts of
 both are in `web/learn.js`: a new layer, or a new property in the tiles, gets its explanation there. S-57's names and
 the meanings of its numbers are in `web/s57.js`.
+
+**Open** lists MBTiles files (`.mbtiles`) and ENC cells (`.000`) in a folder. Buttons go to the places that exist on
+this computer (`places()` in `src/files.rs`); any other folder or file can be pasted in the box:
+
+| Place | What's there |
+|---|---|
+| The app's charts | `%LOCALAPPDATA%\ChartPlotter\charts` (Linux: `~/.local/share/ChartPlotter/charts`). `chartset-N.mbtiles` is every chart of the app compiled into one file |
+| The app's ENC cells | `cells\NAME\NAME.000` in that folder: NOAA's charts as downloaded, with their updates |
+| The Store app's | The same two, in the folder Windows should keep for a computer with only the Store version (not tried on one yet) |
+| Test data | `testdata/` of this repository |
+| Files to download | Small public maps, vector and raster, and any NOAA chart by its name |
+
+The app says which folder it uses under Settings, About, For bug reports: Charts folder. Another device's files have to be
+copied over first: from the Pi `~/.local/share/ChartPlotter/charts`, from Android (with adb)
+`/sdcard/Android/data/com.openwaterplotter.app/files/charts`. Downloads go to `chartscope/downloads` in the temporary
+folder, and **Delete downloads** removes them (`src/downloads.rs`, which uses the app's own code to fetch and unpack).
 
 With an MBTiles file in the window:
 - **Zoom levels:** tiles and sizes by zoom. A row shows that level's tiles whatever the map's zoom; its largest

@@ -18,6 +18,7 @@
 )]
 
 mod cell;
+mod downloads;
 mod files;
 mod mbtiles;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
@@ -109,10 +110,12 @@ async fn run(options: Options) -> std::io::Result<()> {
     };
     let port = listener.local_addr()?.port();
     let mut window = window::open(&page(port, &options.paths))?;
-    tokio::select! {
+    let ended = tokio::select! {
         served = axum::serve(listener, web::router()) => served,
         closed = tokio::task::spawn_blocking(move || window.wait()) => closed?.map(|_| ()),
-    }
+    };
+    downloads::stop();
+    ended
 }
 
 /// The page's address, with the files for it to open. A path that can't be read goes along: the

@@ -191,6 +191,26 @@ function levelChoices(zooms) {
   return box;
 }
 
+/** Buttons for the sample cell or its tiles, in place of each other on the map. */
+function cellOrTiles() {
+  const cell = active;
+  const tiles = files.find((f) => f.shown && f !== cell);
+  const box = el("div", { className: "choices" });
+  const show = (button, z) => {
+    cell.shown = z === null;
+    tiles.shown = z !== null;
+    for (const b of box.children) b.classList.toggle("on", b === button);
+    listFiles();
+    setLevel(z);
+  };
+  box.append(...[["The cell", null], ["Tiles, zoom 11", 11], ["Tiles, zoom 16", 16]].map(([words, z]) => {
+    const b = el("button", { onclick: () => show(b, z) }, words);
+    return b;
+  }));
+  show(box.firstChild, null);
+  return box;
+}
+
 /** The same bit of coast as a small picture blown up, and as a shape. */
 function rasterAndVector() {
   const paintCoast = (c, size) => {
@@ -242,14 +262,16 @@ async function rowsOf(file, z) {
     ...tiles.map((t) => row([z, t.x, 2 ** z - 1 - t.y, bytes(t.bytes)])));
 }
 
-/** Each step: the file it shows, what it does to the page, what it's about (framed), its text. */
+/** Each step: the file it shows (and another under it), what it does to the page, what it's about
+ *  (framed), its text. `part` starts a part of the tour, which has a button on the card. */
 const STEPS = [
   {
+    part: "Map tiles",
     title: "The world as a square",
     file: "world",
     enter: () => setLevel(0),
     text: () => [
-      p("Welcome. The first half of this tour explains how digital maps work, the second how to look inside one. You can try things on the page at any point."),
+      p("Welcome. This tour has three parts, with a button for each above: how digital maps are cut into tiles, how to look inside a file of them, and the ENC cells that charts are published as. You can try things on the page at any point."),
       p("Online maps flatten the Earth into a square, with a projection called Web Mercator. Charts use a Mercator projection too, because a straight line on it is a steady compass course."),
       p("The price is size. Greenland looks as large as Africa here, and Africa is really 14 times larger. The stretching grows toward the poles, so the map stops at 85° north and south."),
     ],
@@ -292,6 +314,7 @@ const STEPS = [
     ],
   },
   {
+    part: "MBTiles files",
     title: "MBTiles: a map in one file",
     file: "world",
     frame: "#metadata",
@@ -389,17 +412,52 @@ const STEPS = [
     ],
   },
   {
-    title: "The chart behind the tiles",
+    part: "ENC cells",
+    title: "A chart as it's published",
     file: "cell",
-    frame: "#cell-part",
     text: () => [
-      p("This is the same chart as NOAA publishes it: an ENC cell, in a format called S-57. The app reads cells like this one and makes its tiles from them."),
-      p("A cell has no zoom levels. Everything in it is there once, at full detail, and the compiler decides what goes into which tiles."),
-      p(`On the left is what the chart says about itself. Its scale is 1:${active.info.scale.toLocaleString()}, so the app makes tiles of it for zoom ${active.info.zooms.join(" to ")}. Corrections come as small update files, listed below that.`),
+      p("An ENC is an electronic navigational chart, and a cell is one chart. This is NOAA's harbor chart of Shilshole Bay in Seattle. The app downloads cells like this one and makes its map tiles from them."),
+      p("The file format is called S-57. There's no picture in it and there are no zoom levels. It's a list of what's on the chart, each buoy, depth and piece of coastline once, with its position."),
+      p("chartscope draws them plainly, in one color for each kind of thing. The chart symbols you know are added by the app."),
     ],
   },
   {
-    title: "Objects and attributes",
+    title: "What the chart says about itself",
+    file: "cell",
+    frame: "#cell-facts",
+    text: () => [
+      p("The name says something already. In US5SEAGK, US is the country and 5 means a harbor chart. The digit goes from 1, for crossing an ocean, to 6, for a berth."),
+      p(`The scale is 1:${active.info.scale.toLocaleString()}, and from that the app makes tiles of this chart for zoom ${active.info.zooms.join(" to ")}.`),
+      p("Depths and heights are each measured from a water level, and the chart says which. Rest the pointer on a dotted name for more."),
+    ],
+  },
+  {
+    title: "Corrections come as updates",
+    file: "cell",
+    frame: "#updates-part",
+    onMap: true,
+    enter: () => {
+      clicked = { x: xOf(-122.40833), y: yOf(47.67245) };
+      glide({ ...clicked, zoom: 15.5 });
+    },
+    text: () => [
+      p("The chart itself is the .000 file. Corrections come out as small files next to it, .001, .002 and so on, each with only what changed. A new edition starts over with none."),
+      p("The map went to one side of the dredged channel into the bay. At the top right is what the chart says about it: DRVAL1, the shallowest depth, is 2.9 meters."),
+      p("Now uncheck Apply on the left, and it goes back to 4.6 meters. The update brought in a newer survey that found less water there."),
+    ],
+  },
+  {
+    title: "Everything has a class",
+    file: "cell",
+    frame: "#layers-part",
+    text: () => [
+      p("The things on a chart are called objects, and each belongs to a class with a short name. BOYLAT is a buoy that marks the side of a channel, SOUNDG a measured depth, DEPARE an area between two depths. The number is how many there are."),
+      p("None, then one class, shows it on its own. Try LIGHTS."),
+      p("The panel on the right has the same list, under In the cell. Open a class there, and click an object to go to it on the map."),
+    ],
+  },
+  {
+    title: "Look at one object",
     file: "cell",
     frame: "#right",
     onMap: true,
@@ -408,19 +466,46 @@ const STEPS = [
       glide({ ...BUOY, zoom: 15 });
     },
     text: () => [
-      p("The same buoy again. A chart is a list of objects, each with a class, such as BOYLAT for a buoy that marks the side of a channel, and attributes, such as its color."),
-      p("The numbers are S-57's codes, with their meaning next to them. SCAMIN is the chart's display limit, here zoom 13.6. The tiles have 11.6 as this buoy's minz: the compiler shows a harbor chart two levels sooner where no coarser chart covers the same water."),
-      p("Below the buoy are the areas it's in. Some are never drawn, such as how well the water was surveyed (M_QUAL)."),
+      p("The map went to a buoy and clicked it. On the right is what the chart says about it, as attributes: its shape, its color, which side of the channel it marks."),
+      p("The chart stores most of them as numbers, S-57's codes. Their meaning is written next to them."),
+      p("Below the buoy are the areas it's in. Some are never drawn, such as how well the water was surveyed (M_QUAL). Click anywhere else on the map to see what's there."),
+    ],
+  },
+  {
+    title: "What shows from how far out",
+    file: "cell",
+    frame: "#map",
+    enter: () => {
+      $("fade").checked = true;
+      glide({ x: xOf(-122.424), y: yOf(47.67), zoom: 13 });
+    },
+    text: () => [
+      p("Too much on screen makes a chart hard to read, so many objects have a limit, SCAMIN: the smallest scale to show them at. chartscope fades what's past its limit at the map's zoom."),
+      p("The map is at zoom 13. Scroll in slowly: the buoys and lights turn solid at 13.6, and the soundings at 14.4. The coast, the land and most rocks have no limit, so they always show."),
+      p("The app's tiles carry this limit as minz. The compiler lowers it by two for a harbor chart where no coarser chart covers the same water, so things there show sooner."),
+    ],
+  },
+  {
+    title: "From the cell to the tiles",
+    file: "cell",
+    also: "chart",
+    frame: "#map",
+    enter: () => glide({ x: xOf(-122.4085), y: yOf(47.6805), zoom: 14.8 }),
+    text: () => [
+      p("Two files are open now: the cell, and the tiles the app made from it. This is the marina in Shilshole Bay. Switch between them:"),
+      cellOrTiles(),
+      p("The tiles for zoom 11 leave out most of the small shapes. Those for zoom 16 follow the cell closely."),
+      p("When something looks wrong in the app, this shows whether it's in the chart or came from making the tiles. With your own files, use the checkboxes at the top left. Check both to draw one over the other."),
     ],
   },
   {
     title: "Your own files",
-    file: "chart",
+    file: "cell",
     frame: "#open",
     text: () => [
-      p("Open… starts in the folder where the app keeps its charts. It opens any MBTiles file, from the app or from elsewhere, and ENC cells: files ending in .000, in the cells folder there."),
-      p("With several files open, check two of them to draw one over the other, such as a cell and the tiles made from it."),
-      p("The Tour button next to it brings this tour back."),
+      p("Open… has a button for each place with chart files on this computer. The app's ENC cells has every chart you downloaded in the app: type part of a name to find one, and open its .000 file."),
+      p("The app's charts has the tiles made from them, all in one MBTiles file. Under Files to download are a few public maps, and any NOAA chart by name."),
+      p("The Tour button brings this tour back. With a cell open, it starts at the part about cells."),
     ],
   },
 ];
@@ -428,18 +513,23 @@ const STEPS = [
 /** While it runs: { step, saved }. */
 let tour = null;
 
-async function startTour() {
+/** The first step of each part. */
+const PARTS = STEPS.flatMap((s, i) => (s.part ? [i] : []));
+const partOf = (i) => PARTS.findLastIndex((first) => first <= i);
+
+/** From its beginning, or the part about the kind of file being looked at. */
+async function startTour(step = 0) {
   if (tour) return;
   localStorage.setItem("toured", "yes");
   tour = {
-    step: 0,
+    step,
     // To put the page back as it was.
     saved: {
       files: [...files], shown: files.filter((f) => f.shown), active, level, clicked,
       view: { ...view }, fade: $("fade").checked,
     },
   };
-  await showStep(0);
+  await showStep(step);
 }
 
 async function endTour() {
@@ -481,13 +571,24 @@ async function showStep(i) {
       choose(files.find((f) => f.path === path));
     }
     if (active.error) throw new Error(active.error);
-    for (const f of files) f.shown = f === active;
+    if (active.baseOnly) {
+      active.baseOnly = false;
+      await readCell(active);
+      aboutFile();
+    }
+    let under = null;
+    if (step.also) {
+      under = await ask("/sample", { name: step.also });
+      if (!files.some((f) => f.path === under)) await openFile(under);
+    }
+    if (!still()) return;
+    for (const f of files) f.shown = f === active || f.path === under;
     listFiles();
     level = null;
-    active.hidden.clear();
+    for (const f of files) if (f.shown) f.hidden.clear();
     listLayers();
     goTo(boxOf(active));
-    clicked = null;
+    clicked = lit = null;
     if (step.enter) step.enter();
     draw();
     inspect();
@@ -496,11 +597,15 @@ async function showStep(i) {
     body = [el("p", { className: "error" }, `The sample can't be shown: ${e.message}`)];
   }
   if (!still()) return;
-  $("card-count").textContent = `${i + 1} of ${STEPS.length}`;
+  const part = partOf(i);
+  const next = PARTS[part + 1] ?? STEPS.length;
+  $("card-parts").replaceChildren(...PARTS.map((first, k) =>
+    el("button", { className: k === part ? "small on" : "small", onclick: () => showStep(first) }, STEPS[first].part)));
+  $("card-count").textContent = `${i + 1 - PARTS[part]} of ${next - PARTS[part]}`;
   $("card-title").textContent = step.title;
   $("card-body").replaceChildren(...body);
   $("card-back").disabled = i === 0;
-  $("card-next").textContent = i === STEPS.length - 1 ? "Done" : "Next";
+  $("card-next").textContent = i === STEPS.length - 1 ? "Done" : i + 1 === next ? `Next: ${STEPS[next].part}` : "Next";
   $("card").className = step.onMap ? "on-map" : "";
   $("card").hidden = false;
   $("card").scrollTop = 0;
@@ -541,7 +646,7 @@ function glide(to) {
   requestAnimationFrame(move);
 }
 
-$("tour").onclick = startTour;
+$("tour").onclick = () => startTour(PARTS[!active?.info ? 0 : active.cell ? 2 : 1]);
 $("card-skip").onclick = endTour;
 $("card-back").onclick = () => showStep(tour.step - 1);
 $("card-next").onclick = () => (tour.step === STEPS.length - 1 ? endTour() : showStep(tour.step + 1));

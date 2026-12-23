@@ -1,6 +1,7 @@
 // chartscope's page: draws tiles on a canvas the way the file has them (their raw shapes, without
 // the app's symbols), and lists what's in the clicked one. ENC cells are in cell.js, on the same
-// map. The requests it makes are in src/web.rs; the explanations and the tour in learn.js.
+// map; the Open dialog is in open.js. The requests it makes are in src/web.rs; the explanations and
+// the tour in learn.js.
 //
 // Positions are "world" coordinates: Web Mercator, 0 to 1 from the west and from the north. A zoom
 // is MapLibre's, whose tiles are 512 pixels wide, so the map's zoom here is the app's.
@@ -50,9 +51,9 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
-async function ask(path, params = {}) {
+async function ask(path, params = {}, method = "GET") {
   const query = new URLSearchParams(params);
-  const r = await fetch(`${path}?${query}`);
+  const r = await fetch(`${path}?${query}`, { method });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(await r.text());
   return r.json();
@@ -88,9 +89,10 @@ function colorOf(layer) {
 
 // ---- files ----
 
-async function openFile(path) {
+/** `show`: in place of the file on the map; else only added to the list when there's one already. */
+async function openFile(path, show = false) {
   const known = files.find((f) => f.path === path);
-  if (known) return choose(known);
+  if (known) return choose(known, show);
   const file = {
     path, name: path.split(/[\\/]/).pop(), info: null, error: null, shown: false, opacity: 1,
     tiles: new Map(), hidden: new Set(), layers: [], sizes: null,
@@ -108,8 +110,7 @@ async function openFile(path) {
   } catch (e) {
     file.error = e.message;
   }
-  // A later one leaves the map as it is: a click in the list shows it instead, its checkbox as well.
-  if (file.info && !active?.info) choose(file, true);
+  if (file.info && files.includes(file) && (show || !active?.info)) choose(file, true);
   else listFiles();
   draw();
 }
@@ -819,44 +820,6 @@ $("fade").onchange = draw;
 $("all").onclick = () => { active.hidden.clear(); listLayers(); draw(); inspect(); };
 $("none").onclick = () => { active.hidden = new Set(active.layers); listLayers(); draw(); inspect(); };
 new ResizeObserver(draw).observe(canvas);
-
-// ---- the Open dialog ----
-
-async function browse(path) {
-  $("dialog-error").textContent = "";
-  try {
-    const f = await ask("/folder", path ? { path } : {});
-    $("path").value = f.path;
-    const line = (mark, entry, onclick) => el("button", { type: "button", onclick },
-      el("span", { className: "grow" }, `${mark} ${entry.name}`),
-      el("span", { className: "muted" }, entry.size ? bytes(entry.size) : ""));
-    $("listing").replaceChildren(
-      ...(f.parent ? [line("↑", { name: "Up" }, () => browse(f.parent))] : []),
-      ...f.folders.map((d) => line("📁", d, () => browse(d.path))),
-      ...f.files.map((d) => line("🗺", d, () => { $("dialog").close(); openFile(d.path); })),
-    );
-    localStorage.setItem("folder", f.path);
-  } catch (e) {
-    $("dialog-error").textContent = e.message;
-  }
-}
-
-$("open").onclick = () => {
-  $("dialog").showModal();
-  browse(localStorage.getItem("folder"));
-};
-$("close").onclick = () => $("dialog").close();
-$("path-form").onsubmit = (e) => {
-  e.preventDefault();
-  // Explorer's "Copy as path" puts quotes around it.
-  const path = $("path").value.trim().replace(/^"|"$/g, "");
-  if (/\.mbtiles$/i.test(path) || isCell(path)) {
-    $("dialog").close();
-    openFile(path);
-  } else {
-    browse(path);
-  }
-};
 
 // Once the other scripts are loaded too.
 document.addEventListener("DOMContentLoaded", async () => {

@@ -1,6 +1,10 @@
 //! The page and what it asks for. Nothing is remembered between requests: each names its file.
 //!
 //! - `/?open=`: the page, opening the files named (main.rs)
+//! - `/places`: the folders the Open dialog has buttons for ([`files::Place`])
+//! - `/downloads`: the maps to download and which are here ([`downloads::Listed`]); DELETE: deletes
+//!   what was downloaded
+//! - `POST /download?map=` or `?cell=`: downloads one, and answers with its path when done
 //! - `/folder?path=`: a folder's subfolders and chart files (no path:
 //!   where the Open dialog starts)
 //! - `/info?file=`: a whole file ([`mbtiles::Info`])
@@ -16,64 +20,35 @@ use axum::extract::{Query, Request};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::{cell, files, mbtiles, sample};
+use crate::{cell, downloads, files, mbtiles, sample};
 
 pub fn router() -> Router {
+    let text = |kind: &'static str, text: &'static str| {
+        get(move || async move { ([(header::CONTENT_TYPE, kind)], text) })
+    };
+    let script = |code| text("text/javascript", code);
     Router::new()
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
         )
-        .route(
-            "/app.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../web/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/cell.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../web/cell.js"),
-                )
-            }),
-        )
-        .route(
-            "/s57.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../web/s57.js"),
-                )
-            }),
-        )
+        .route("/app.js", script(include_str!("../web/app.js")))
+        .route("/s57.js", script(include_str!("../web/s57.js")))
+        .route("/cell.js", script(include_str!("../web/cell.js")))
+        .route("/open.js", script(include_str!("../web/open.js")))
+        .route("/learn.js", script(include_str!("../web/learn.js")))
         .route(
             "/icon.svg",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "image/svg+xml")],
-                    include_str!("../web/icon.svg"),
-                )
-            }),
+            text("image/svg+xml", include_str!("../web/icon.svg")),
         )
-        .route(
-            "/learn.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../web/learn.js"),
-                )
-            }),
-        )
+        .route("/places", get(places))
         .route("/folder", get(folder))
+        .route("/downloads", get(downloaded).delete(delete_downloads))
+        .route("/download", post(download))
         .route("/sample", get(sample_file))
         .route("/info", get(info))
         .route("/cell", get(enc_cell))
@@ -109,6 +84,46 @@ struct TileQuery {
     z: u8,
     x: u32,
     y: u32,
+}
+
+async fn places() -> Response {
+    answer(|| Ok::<_, std::io::Error>(Some(files::places()))).await
+}
+
+#[derive(Serialize)]
+struct Downloads {
+    folder: PathBuf,
+    maps: Vec<downloads::Listed>,
+}
+
+async fn downloaded() -> Response {
+    answer(|| {
+        Ok::<_, std::io::Error>(Some(Downloads {
+            folder: downloads::folder(),
+            maps: downloads::list(),
+        }))
+    })
+    .await
+}
+
+async fn delete_downloads() -> Response {
+    answer(|| downloads::delete().map(Some)).await
+}
+
+#[derive(Deserialize)]
+struct DownloadQuery {
+    map: Option<String>,
+    cell: Option<String>,
+}
+
+// A POST, which another site's page can't send here without its Origin, and so is refused.
+async fn download(Query(q): Query<DownloadQuery>) -> Response {
+    answer(move || match (q.map, q.cell) {
+        (Some(map), _) => downloads::map(&map),
+        (_, Some(cell)) => downloads::cell(&cell).map(Some),
+        _ => Ok(None),
+    })
+    .await
 }
 
 async fn folder(Query(q): Query<FolderQuery>) -> Response {
@@ -271,6 +286,9 @@ mod tests {
             ("/learn.js".to_string(), "text/javascript"),
             ("/cell.js".to_string(), "text/javascript"),
             ("/s57.js".to_string(), "text/javascript"),
+            ("/open.js".to_string(), "text/javascript"),
+            ("/places".to_string(), "Test data"),
+            ("/downloads".to_string(), "countries.mbtiles"),
             ("/icon.svg".to_string(), "image/svg+xml"),
             (format!("/cell?file={enc}&updates=true"), r#""update":1"#),
             (format!("/cell?file={enc}&updates=false"), r#""update":0"#),
@@ -297,6 +315,8 @@ mod tests {
         for (path, status) in [
             (format!("/tile?file={file}&z=1&x=0&y=0"), "404"),
             (format!("/picture?file={file}&z=0&x=0&y=0"), "404"),
+            // Only by POST.
+            ("/download?map=countries.mbtiles".to_string(), "405"),
             (format!("/info?file={file}.missing"), "400"),
             (format!("/cell?file={file}&updates=true"), "400"),
         ] {

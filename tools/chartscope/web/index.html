@@ -96,24 +96,36 @@
   #card h1 { margin: 8px 0; font-size: 18px; }
   #card p { margin: 0 0 10px; }
   #card .choices { display: flex; gap: 6px; margin: 0 0 12px; }
+  #card #card-parts { margin: 10px 0 0; }
   #card .choices .on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
   #card canvas { width: 100%; margin-bottom: 8px; }
   #card table { font: 12px ui-monospace, Consolas, monospace; margin-bottom: 12px; }
   #card-next { background: var(--accent); border-color: var(--accent); color: var(--bg);
     font-weight: 600; padding: 6px 18px; }
 
-  dialog { width: min(640px, 90vw); border: 1px solid var(--border); border-radius: 8px;
+  dialog { width: min(900px, 94vw); border: 1px solid var(--border); border-radius: 8px;
     background: var(--bg); color: var(--text); }
   dialog::backdrop { background: rgba(0,0,0,.4); }
-  #listing { height: 50vh; overflow: auto; margin: 10px 0; border: 1px solid var(--border);
+  dialog p { margin: 6px 0; }
+  #open-columns { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; height: 56vh;
+    margin: 12px 0; }
+  #places button { display: block; width: 100%; margin-bottom: 6px; text-align: left; }
+  #places button.on { background: var(--chosen); border-color: var(--accent); }
+  #browse, #samples { display: flex; flex-direction: column; min-height: 0; }
+  #listing { flex: 1; overflow: auto; margin-top: 8px; border: 1px solid var(--border);
     border-radius: 5px; }
-  #listing button { display: flex; width: 100%; border: 0; border-radius: 0; text-align: left; }
+  #listing button { display: flex; gap: 8px; width: 100%; border: 0; border-radius: 0; text-align: left; }
   #listing button:hover { background: var(--chosen); }
+  #listing p { padding: 0 10px; }
+  #samples { overflow: auto; }
+  .sample { display: flex; gap: 12px; align-items: center; padding: 9px 2px;
+    border-bottom: 1px solid var(--border); }
+  .sample button { min-width: 92px; }
 </style>
 </head>
 <body>
 <aside id="left">
-  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A short tour: how maps are cut into tiles, what an MBTiles file and an ENC cell are, and how to use this tool.">Tour</button><button id="open">Open…</button></div>
+  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A tour in three parts: how maps are cut into tiles, MBTiles files, and ENC cells. It starts at the part about the file you're looking at.">Tour</button><button id="open">Open…</button></div>
   <div id="files"></div>
   <div id="about" hidden>
     <div id="cell-part" hidden>
@@ -163,11 +175,33 @@
 <aside id="right"><p class="muted">Click the map to see what's there.</p></aside>
 
 <dialog id="dialog">
-  <form id="path-form" class="row">
-    <input type="text" id="path" class="grow" spellcheck="false" aria-label="Folder or file">
-    <button>Go</button>
-  </form>
-  <div id="listing"></div>
+  <h1>Open a chart file</h1>
+  <p><b>MBTiles files</b> (<code>.mbtiles</code>): a finished map, cut into tiles. The app makes one from its charts; others come from the web.</p>
+  <p><b>ENC cells</b> (<code>.000</code>): a single chart, as NOAA publishes it. Its updates (<code>.001</code>, <code>.002</code>…) are read along with it. Unpack a <code>.zip</code> from NOAA first, or use Files to download.</p>
+  <div id="open-columns">
+    <nav id="places"></nav>
+    <div id="browse">
+      <form id="path-form" class="row">
+        <input type="text" id="path" class="grow" spellcheck="false" aria-label="Folder or file">
+        <button>Go</button>
+      </form>
+      <p id="place-about" class="muted"></p>
+      <input type="text" id="filter" placeholder="Filter by name, such as US5SEA" aria-label="Filter by name" spellcheck="false">
+      <div id="listing"></div>
+    </div>
+    <div id="samples" hidden>
+      <p class="muted">Public files to try. They go to a temporary folder on this computer, and open once they're here.</p>
+      <div id="maps"></div>
+      <form id="cell-form" class="sample">
+        <div class="grow"><b>A NOAA chart</b>
+          <div class="muted">An ENC cell with its updates, up to a few MB. Give its name, such as US3WA1EF (San Juan Islands). The file names under The app's ENC cells are such names.</div>
+          <input type="text" id="cell-name" maxlength="8" size="12" placeholder="US3WA1EF" spellcheck="false" aria-label="Chart name"></div>
+        <button id="cell-get">Download</button>
+      </form>
+      <p class="row"><span id="downloads-folder" class="muted grow"></span>
+        <button id="downloads-delete">Delete downloads</button></p>
+    </div>
+  </div>
   <div class="row"><span id="dialog-error" class="error grow"></span>
     <button id="close">Close</button></div>
 </dialog>
@@ -175,6 +209,7 @@
 <section id="card" role="dialog" aria-labelledby="card-title" hidden>
   <div class="row"><span id="card-count" class="muted grow"></span>
     <button class="small" id="card-skip">Close the tour</button></div>
+  <nav id="card-parts" class="choices" aria-label="Parts of the tour"></nav>
   <h1 id="card-title"></h1>
   <div id="card-body"></div>
   <div class="row"><button id="card-back">Back</button><span class="grow"></span>
@@ -184,6 +219,7 @@
 <script src="/app.js"></script>
 <script src="/s57.js"></script>
 <script src="/cell.js"></script>
+<script src="/open.js"></script>
 <script src="/learn.js"></script>
 </body>
 </html>

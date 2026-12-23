@@ -13,6 +13,8 @@ publish = false
 # rusqlite MIT (SQLite public domain), flate2 MIT/Apache-2.0, thiserror MIT/Apache-2.0.
 [dependencies]
 enc = { path = "../../core/enc" }
+# Downloads, as the app does them. Brings ureq and zip (MIT), rustls (MIT/Apache-2.0/ISC).
+charts = { path = "../../core/charts" }
 axum = { version = "0.8", features = ["query"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 serde = { version = "1", features = ["derive"] }
