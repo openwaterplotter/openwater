@@ -1,6 +1,6 @@
 // chartscope's page: draws tiles on a canvas the way the file has them (their raw shapes, without
-// the app's symbols), and lists what's in the clicked one. The requests it makes are in
-// src/web.rs; the explanations and the tour in learn.js.
+// the app's symbols), and lists what's in the clicked one. ENC cells are in cell.js, on the same
+// map. The requests it makes are in src/web.rs; the explanations and the tour in learn.js.
 //
 // Positions are "world" coordinates: Web Mercator, 0 to 1 from the west and from the north. A zoom
 // is MapLibre's, whose tiles are 512 pixels wide, so the map's zoom here is the app's.
@@ -99,8 +99,12 @@ async function openFile(path) {
   remember();
   listFiles();
   try {
-    file.info = await ask("/info", { file: path });
-    file.layers = declaredLayers(file.info);
+    if (isCell(path)) {
+      await readCell(file);
+    } else {
+      file.info = await ask("/info", { file: path });
+      file.layers = declaredLayers(file.info);
+    }
   } catch (e) {
     file.error = e.message;
   }
@@ -132,7 +136,7 @@ function choose(file, go = false) {
   lit = null;
   listFiles();
   aboutFile();
-  if (file && go) goTo(boxOf(file.info));
+  if (file && go) goTo(boxOf(file));
   draw();
   inspect();
 }
@@ -152,8 +156,10 @@ function declaredLayers(info) {
   return Array.isArray(layers) ? layers.map((l) => String(l.id)) : [];
 }
 
-/** [west, south, east, north]: the metadata's if it makes sense, else the tiles'. */
-function boxOf(info) {
+/** [west, south, east, north]: the metadata's if it makes sense, else the tiles'. For a cell, where
+ *  it has data. */
+function boxOf({ info, cell }) {
+  if (cell) return info.coverage ?? info.bounds;
   const b = (metadata(info, "bounds") ?? "").split(",").map(Number);
   if (b.length === 4 && b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3]) return b;
   return info.tiles_box;
@@ -170,6 +176,14 @@ function goTo(box) {
 
 const clampZoom = (z) => Math.max(0, Math.min(24, z));
 
+/** What a file is, for its line in the list. */
+function inShort({ info, cell }) {
+  if (cell) return ["ENC cell", `1:${info.scale.toLocaleString()}`];
+  const { zooms } = info;
+  const kind = { vector: "Vector", png: "Raster (PNG)", jpeg: "Raster (JPEG)", webp: "Raster (WebP)" };
+  return [kind[info.format], zooms.length ? `zoom ${zooms[0].z}–${zooms.at(-1).z}` : "no tiles"];
+}
+
 function listFiles() {
   $("files").replaceChildren(
     ...files.map((f) => {
@@ -185,11 +199,8 @@ function listFiles() {
       if (f.error) box.append(el("div", { className: "error" }, f.error));
       else if (!f.info) box.append(el("div", { className: "muted" }, "Reading…"));
       else {
-        const zooms = f.info.zooms;
-        const range = zooms.length ? `zoom ${zooms[0].z}–${zooms.at(-1).z}` : "no tiles";
-        const kind = { vector: "Vector", png: "Raster (PNG)", jpeg: "Raster (JPEG)", webp: "Raster (WebP)" };
-        box.append(el("div", { className: "muted" },
-          [kind[f.info.format], range, bytes(f.info.size)].filter(Boolean).join(" · ")));
+        box.append(el("div", { className: "muted" }, [...inShort(f), bytes(f.info.size)].filter(Boolean).join(" · ")));
+        if (f.info.refused) box.append(el("div", { className: "error" }, `The app can't use this chart: ${f.info.refused}`));
         const opacity = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: f.opacity });
         opacity.dataset.tip = "How solid it's drawn, to see the file under it.";
         opacity.oninput = () => { f.opacity = Number(opacity.value); draw(); };
@@ -198,7 +209,7 @@ function listFiles() {
           if (e.target.closest("input, button") || f === active) return;
           choose(f);
         };
-        box.ondblclick = () => { goTo(boxOf(f.info)); draw(); };
+        box.ondblclick = () => { goTo(boxOf(f)); draw(); };
       }
       return box;
     }),
@@ -211,6 +222,18 @@ function aboutFile() {
   $("about").hidden = !active?.info;
   $("level").replaceChildren(el("option", { value: "" }, "the map"));
   if (!active?.info) return;
+  const cell = Boolean(active.cell);
+  for (const id of ["tiles-part", "metadata-part", "level-label", "past-label"]) $(id).hidden = cell;
+  $("cell-part").hidden = !cell;
+  $("layers-words").textContent = cell ? "Object classes" : "Layers";
+  $("layers-words").dataset.tip = cell ? CELL_FACTS.classes : FACTS.layers;
+  $("fade-words").textContent = cell ? "Fade below SCAMIN" : "Fade below minz";
+  $("fade-label").dataset.tip = cell ? CELL_FACTS.fade : FACTS.fade;
+  // Among tiles, only our compiler's have minz.
+  $("fade-label").hidden = !cell && !metadataJson(active.info).chartplotter;
+  $("layers-part").hidden = !cell && active.info.format !== "vector";
+  listLayers();
+  if (cell) return aboutCell();
   const { zooms, metadata: pairs } = active.info;
   $("level").append(...zooms.map(({ z }) => el("option", { value: z }, z)));
 
@@ -237,10 +260,6 @@ function aboutFile() {
 
   document.querySelector("#metadata tbody").replaceChildren(
     ...pairs.map(([k, v]) => el("tr", {}, el("td", {}, term(k, METADATA[k])), el("td", {}, el("div", { className: "long" }, v)))));
-  $("layers-part").hidden = active.info.format !== "vector";
-  // Only our compiler writes minz.
-  $("fade-label").hidden = !metadataJson(active.info).chartplotter;
-  listLayers();
 }
 
 function listLayers() {
@@ -254,8 +273,10 @@ function listLayers() {
         inspect();
       };
       const swatch = el("span", { className: "swatch" });
-      swatch.style.background = colorOf(name);
-      return el("label", {}, box, swatch, term(name, aboutLayer(active, name)));
+      const objects = active.cell?.classes.get(name);
+      swatch.style.background = objects ? objects[0].color : colorOf(name);
+      const count = objects ? [el("span", { className: "muted" }, objects.length.toLocaleString())] : [];
+      return el("label", {}, box, swatch, el("span", { className: "grow" }, term(name, aboutLayer(active, name))), ...count);
     }),
   );
 }
@@ -276,8 +297,10 @@ function goToTile(z, x, y) {
 
 // ---- tiles ----
 
-/** The level a file is drawn at: the one chosen, or the map's zoom, kept to those it has. */
+/** The level a file is drawn at: the one chosen, or the map's zoom, kept to those it has. None for a
+ *  cell. */
 function levelOf(file) {
+  if (file.cell) return null;
   const zooms = file.info.zooms;
   if (!zooms.length) return null;
   const wanted = level ?? Math.floor(view.zoom);
@@ -400,9 +423,15 @@ function paint() {
   g.clearRect(0, 0, w, h);
   let note = "";
   // Pictures underneath, as they'd hide the rest, and the active file on top.
-  const rank = (f) => (f === active ? 2 : f.info.format === "vector" ? 1 : 0);
+  const rank = (f) => (f === active ? 2 : f.cell || f.info.format === "vector" ? 1 : 0);
   const drawn = files.filter((f) => f.shown && f.info).sort((a, b) => rank(a) - rank(b));
   for (const file of drawn) {
+    if (file.cell) {
+      g.globalAlpha = file.opacity;
+      paintCell(file, dpr);
+      g.globalAlpha = 1;
+      continue;
+    }
     const z = levelOf(file);
     if (z === null) continue;
     const s = onScreen(z);
@@ -419,6 +448,8 @@ function paint() {
   if (active?.info && levelOf(active) !== null) {
     paintGrid(levelOf(active));
     paintLit(dpr);
+  } else if (active?.cell && lit) {
+    paintLitObject(dpr);
   }
   $("note").textContent = note;
   const z = active?.info ? levelOf(active) : null;
@@ -555,26 +586,29 @@ function paintLit(dpr) {
   if (!lit || lit.tile.z !== levelOf(active)) return;
   g.save();
   const px = intoTile(lit.tile, lit.layer.extent, dpr);
-  const outline = (path) => {
-    for (const [color, width] of [["#fff", 6], ["#e03131", 3]]) {
-      g.strokeStyle = color;
-      g.lineWidth = width * px;
-      g.stroke(path);
-    }
-  };
-  if (lit.feature.kind === "point") {
-    const rings = new Path2D();
-    for (const p of lit.feature.parts) {
-      for (let i = 0; i < p.length; i += 2) {
-        rings.moveTo(p[i] + 8 * px, p[i + 1]);
-        rings.arc(p[i], p[i + 1], 8 * px, 0, 2 * Math.PI);
-      }
-    }
-    outline(rings);
-  } else {
-    outline(pathOf(lit.feature));
-  }
+  outline(lit.feature.kind === "point" ? rings(lit.feature.parts, px) : pathOf(lit.feature), px);
   g.restore();
+}
+
+/** Draws a path in red with a white edge; `px` is a pixel's length in its coordinates. */
+function outline(path, px) {
+  for (const [color, width] of [["#fff", 6], ["#e03131", 3]]) {
+    g.strokeStyle = color;
+    g.lineWidth = width * px;
+    g.stroke(path);
+  }
+}
+
+/** A ring around each point. */
+function rings(parts, px) {
+  const path = new Path2D();
+  for (const p of parts) {
+    for (let i = 0; i < p.length; i += 2) {
+      path.moveTo(p[i] + 8 * px, p[i + 1]);
+      path.arc(p[i], p[i + 1], 8 * px, 0, 2 * Math.PI);
+    }
+  }
+  return path;
 }
 
 // ---- the clicked tile and what's under the click ----
@@ -619,6 +653,11 @@ function touches(feature, x, y, reach) {
 
 function light(tile, layer, feature, box) {
   lit = { tile, layer, feature };
+  markLit(box);
+}
+
+/** Marks the panel's box of the thing outlined on the map. */
+function markLit(box) {
   for (const d of document.querySelectorAll("details.lit")) d.classList.remove("lit");
   box?.classList.add("lit");
   draw();
@@ -645,24 +684,30 @@ function featureBox(tile, layer, feature, open = false) {
   return box;
 }
 
-/** A layer in the panel, its features listed when it's opened, a page at a time. */
+/** A layer in the panel, with its features. */
 function layerBox(tile, layer) {
-  const swatch = el("span", { className: "swatch" });
-  swatch.style.cssText = `display:inline-block;margin-right:6px;background:${colorOf(layer.name)}`;
+  const swatch = el("span", { className: "swatch in-line" });
+  swatch.style.background = colorOf(layer.name);
+  const facts = el("div", { className: "muted" }, term(`extent ${layer.extent}`, FACTS.extent), ", ", term(`MVT version ${layer.version}`, FACTS.version));
+  return pagedBox([swatch, layer.name], layer.features, (f) => featureBox(tile, layer, f), facts);
+}
+
+/** A list in the panel, filled when it's opened, a page at a time. */
+function pagedBox(title, items, boxOfItem, ...before) {
   const box = el("details", {},
-    el("summary", {}, swatch, layer.name, el("span", { className: "count" }, layer.features.length.toLocaleString())));
+    el("summary", {}, ...title, el("span", { className: "count" }, items.length.toLocaleString())));
   let listed = 0;
   const more = el("button", { className: "small" });
   const list = () => {
-    more.before(...layer.features.slice(listed, listed + PAGE).map((f) => featureBox(tile, layer, f)));
-    listed = Math.min(listed + PAGE, layer.features.length);
-    more.textContent = `Show more (${(layer.features.length - listed).toLocaleString()} left)`;
-    more.hidden = listed === layer.features.length;
+    more.before(...items.slice(listed, listed + PAGE).map(boxOfItem));
+    listed = Math.min(listed + PAGE, items.length);
+    more.textContent = `Show more (${(items.length - listed).toLocaleString()} left)`;
+    more.hidden = listed === items.length;
   };
   more.onclick = list;
   box.ontoggle = () => {
     if (listed) return;
-    box.append(el("div", { className: "muted" }, term(`extent ${layer.extent}`, FACTS.extent), ", ", term(`MVT version ${layer.version}`, FACTS.version)), more);
+    box.append(...before, more);
     list();
   };
   return box;
@@ -672,6 +717,7 @@ let asked = 0;
 async function inspect() {
   const turn = ++asked;
   const panel = $("right");
+  if (active?.cell) return inspectCell();
   if (!clicked || !active?.info || levelOf(active) === null) {
     panel.replaceChildren(el("p", { className: "muted" }, "Click the map to see the tile and the features there."));
     return;
@@ -706,8 +752,8 @@ async function inspect() {
     parts.push(el("h2", {}, `Under the click (${here.length})`));
     here.slice(0, PAGE).forEach(({ layer, feature }, i) => {
       const f = featureBox(tile, layer, feature, i === 0);
-      const swatch = el("span", { className: "swatch" });
-      swatch.style.cssText = `display:inline-block;margin-right:6px;background:${colorOf(layer.name)}`;
+      const swatch = el("span", { className: "swatch in-line" });
+      swatch.style.background = colorOf(layer.name);
       f.firstChild.prepend(swatch);
       f.firstChild.append(el("span", { className: "count" }, layer.name));
       parts.push(f);
@@ -804,7 +850,7 @@ $("path-form").onsubmit = (e) => {
   e.preventDefault();
   // Explorer's "Copy as path" puts quotes around it.
   const path = $("path").value.trim().replace(/^"|"$/g, "");
-  if (/\.mbtiles$/i.test(path)) {
+  if (/\.mbtiles$/i.test(path) || isCell(path)) {
     $("dialog").close();
     openFile(path);
   } else {
@@ -812,7 +858,7 @@ $("path-form").onsubmit = (e) => {
   }
 };
 
-// Once learn.js is loaded too.
+// Once the other scripts are loaded too.
 document.addEventListener("DOMContentLoaded", async () => {
   // Named on the command line. Out of the address once read, so a reload doesn't bring back one
   // that was closed.

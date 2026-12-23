@@ -1,5 +1,5 @@
-# chartscope: a developer tool that shows what's inside chart files: MBTiles today, ENC cells
-# later (issue #68). Not shipped, and not part of the app. Its own workspace, like sim/; it uses
+# chartscope: a developer tool that shows what's inside chart files: MBTiles files and ENC
+# cells (issue #68). Not shipped, and not part of the app. Its own workspace, like sim/; it uses
 # the core's chart code by path.
 [package]
 name = "chartscope"

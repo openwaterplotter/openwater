@@ -23,8 +23,9 @@ pub struct Entry {
 }
 
 fn is_chart(path: &Path) -> bool {
+    // An ENC cell's base file; its updates (.001...) are found from it.
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("mbtiles"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("mbtiles") || e == "000")
 }
 
 /// Where the Open dialog starts the first time: the app's charts, or else the home folder.
@@ -93,16 +94,16 @@ mod tests {
     fn folders_and_chart_files_only() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("charts")).unwrap();
-        for name in ["b.mbtiles", "A.MBTILES", "notes.txt"] {
+        for name in ["b.mbtiles", "A.MBTILES", "notes.txt", "C.000", "C.001"] {
             std::fs::write(dir.path().join(name), "1234").unwrap();
         }
         let found = folder(dir.path()).unwrap();
         let names =
             |entries: &[Entry]| -> Vec<String> { entries.iter().map(|e| e.name.clone()).collect() };
         assert_eq!(names(&found.folders), ["charts"]);
-        assert_eq!(names(&found.files), ["A.MBTILES", "b.mbtiles"]);
+        assert_eq!(names(&found.files), ["A.MBTILES", "b.mbtiles", "C.000"]);
         assert_eq!(found.files[0].size, 4);
-        assert_eq!(expand(dir.path()).unwrap().len(), 2);
+        assert_eq!(expand(dir.path()).unwrap().len(), 3);
         assert_eq!(expand(&dir.path().join("notes.txt")).unwrap().len(), 1);
         assert!(expand(&dir.path().join("missing")).is_err());
     }

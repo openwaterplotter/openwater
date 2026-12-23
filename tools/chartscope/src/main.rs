@@ -1,6 +1,6 @@
 //! chartscope: a developer tool that shows what's inside chart files, in a window of its own
-//! (issue #68, docs/dev/chartscope.md). Today MBTiles files, vector or raster: the tiles on a
-//! grid, and each one's layers, features and properties.
+//! (issue #68, docs/dev/chartscope.md): MBTiles files, vector or raster, with the tiles on a grid
+//! and each one's layers, features and properties; and ENC cells, with their objects.
 //!
 //! Its options: `chartscope --help` (USAGE below).
 
@@ -17,6 +17,7 @@
     )
 )]
 
+mod cell;
 mod files;
 mod mbtiles;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
@@ -31,8 +32,8 @@ use std::process::ExitCode;
 
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: chartscope [--serve] [--port 8190] [file.mbtiles or folder]...\n\n\
-     Shows the files in a window; a folder opens every .mbtiles file in it.\n\
+const USAGE: &str = "usage: chartscope [--serve] [--port 8190] [file or folder]...\n\n\
+     Shows the files (.mbtiles, or .000 for an ENC cell) in a window; a folder opens all in it.\n\
      --serve: no window, only the page, for any browser (always so outside Windows)";
 
 struct Options {

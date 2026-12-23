@@ -1,6 +1,6 @@
 // What the page explains: the texts shown on hover (anything with a data-tip), and the tour, which
-// runs the first time and from the Tour button. The tour works on the real page, with two files
-// of its own (src/sample.rs). Loaded after app.js, whose functions it uses.
+// runs the first time and from the Tour button. The tour works on the real page, with files of its
+// own (src/sample.rs). S-57's own names are in s57.js. Loaded last: it uses the other scripts.
 "use strict";
 
 // ---- explanations ----
@@ -81,6 +81,28 @@ const FACTS = {
   version: "The version of the Mapbox Vector Tile specification the layer follows.",
   "(shape)": "Points, a line, or a polygon, and how many corners it has here. The same thing has fewer in a tile further out, where small detail is dropped.",
   "(id)": "The feature's number in its layer, if it has one.",
+  layers: "A vector tile sorts its features into named layers, so a map style can draw each kind its own way. Uncheck one to hide it here.",
+  fade: "Fades features the map isn't zoomed in enough for: their minz is above its zoom. The app hides most of them there.",
+};
+
+/** The same for an ENC cell. Its classes and attributes are in s57.js. */
+const CELL_FACTS = {
+  Cell: "ENC charts come in cells, one rectangle each. In NOAA's names, US is the country and the digit after it the intended use.",
+  Scale: "The scale the chart was made for. It decides which zoom levels the app makes tiles for.",
+  "Intended use": "What the chart is for, from 1 (overview, crossing an ocean) to 6 (berthing).",
+  Edition: "A new edition replaces the whole cell.",
+  Update: "The last update applied to this edition.",
+  Issued: "When the edition or its last update came out.",
+  "Depths from": "The water level charted depths are measured from.",
+  "Heights from": "The level that heights and clearances are measured from.",
+  "Has data in": "West, south, east and north, in degrees, around the parts of the cell with data (M_COVR).",
+  Objects: "Everything the chart holds: marks, depths, areas, and facts about the data itself.",
+  "In the app's tiles": "The zoom levels the app's chart compiler makes tiles of this cell for, from its scale and intended use.",
+  classes: "The chart's kinds of objects, by their S-57 short names. Uncheck one to hide it here.",
+  fade: "Fades objects with a display limit (SCAMIN) for a closer view than the map's. The zoom for it is worked out as the app's chart compiler does; some layers have rules of their own on top.",
+  "(class)": "The kind of object it is.",
+  "(this depth)": "The sounding nearest to the click, in meters. Below zero: it dries, by that much.",
+  "(shape)": "Its place on the chart. Corners are as charted; in the tiles many are dropped.",
 };
 
 const ours = (file) => Boolean(metadataJson(file.info).chartplotter);
@@ -88,6 +110,10 @@ const ours = (file) => Boolean(metadataJson(file.info).chartplotter);
 /** An explanation of a layer, or undefined. Other makers' files may describe theirs, or at least
  *  say which properties it has (TileJSON's vector_layers). */
 function aboutLayer(file, name) {
+  if (file.cell) {
+    const { code } = file.cell.classes.get(name)[0];
+    return [`${className(code)}.`, ABOUT[name]].filter(Boolean).join(" ");
+  }
   if (ours(file) && LAYERS[name]) return LAYERS[name];
   const layers = metadataJson(file.info).vector_layers;
   const layer = Array.isArray(layers) ? layers.find((l) => l.id === name) : null;
@@ -363,12 +389,37 @@ const STEPS = [
     ],
   },
   {
+    title: "The chart behind the tiles",
+    file: "cell",
+    frame: "#cell-part",
+    text: () => [
+      p("This is the same chart as NOAA publishes it: an ENC cell, in a format called S-57. The app reads cells like this one and makes its tiles from them."),
+      p("A cell has no zoom levels. Everything in it is there once, at full detail, and the compiler decides what goes into which tiles."),
+      p(`On the left is what the chart says about itself. Its scale is 1:${active.info.scale.toLocaleString()}, so the app makes tiles of it for zoom ${active.info.zooms.join(" to ")}. Corrections come as small update files, listed below that.`),
+    ],
+  },
+  {
+    title: "Objects and attributes",
+    file: "cell",
+    frame: "#right",
+    onMap: true,
+    enter: () => {
+      clicked = { ...BUOY };
+      glide({ ...BUOY, zoom: 15 });
+    },
+    text: () => [
+      p("The same buoy again. A chart is a list of objects, each with a class, such as BOYLAT for a buoy that marks the side of a channel, and attributes, such as its color."),
+      p("The numbers are S-57's codes, with their meaning next to them. SCAMIN is the chart's display limit, here zoom 13.6. The tiles have 11.6 as this buoy's minz: the compiler shows a harbor chart two levels sooner where no coarser chart covers the same water."),
+      p("Below the buoy are the areas it's in. Some are never drawn, such as how well the water was surveyed (M_QUAL)."),
+    ],
+  },
+  {
     title: "Your own files",
     file: "chart",
     frame: "#open",
     text: () => [
-      p("Open… starts in the folder where the app keeps its charts. It opens any MBTiles file, from the app or from elsewhere."),
-      p("With several files open, check two of them to draw one over the other."),
+      p("Open… starts in the folder where the app keeps its charts. It opens any MBTiles file, from the app or from elsewhere, and ENC cells: files ending in .000, in the cells folder there."),
+      p("With several files open, check two of them to draw one over the other, such as a cell and the tiles made from it."),
       p("The Tour button next to it brings this tour back."),
     ],
   },
@@ -435,7 +486,7 @@ async function showStep(i) {
     level = null;
     active.hidden.clear();
     listLayers();
-    goTo(boxOf(active.info));
+    goTo(boxOf(active));
     clicked = null;
     if (step.enter) step.enter();
     draw();

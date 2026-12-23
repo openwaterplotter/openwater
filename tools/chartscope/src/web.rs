@@ -4,9 +4,10 @@
 //! - `/folder?path=`: a folder's subfolders and chart files (no path:
 //!   where the Open dialog starts)
 //! - `/info?file=`: a whole file ([`mbtiles::Info`])
+//! - `/cell?file=&updates=`: an ENC cell, all of it ([`cell::Cell`]); `updates=false`: its base only
 //! - `/sizes?file=&z=&x0=&x1=&y0=&y1=`: which tiles are in a block, and their sizes
 //! - `/tile?file=&z=&x=&y=`: one tile's contents ([`mbtiles::Tile`]); 404 when there's none
-//! - `/sample?name=world|chart`: the path of one of the tour's files (sample.rs)
+//! - `/sample?name=world|chart|cell`: the path of one of the tour's files (sample.rs)
 //! - `/picture?file=&z=&x=&y=`: a raster tile's image
 
 use std::path::PathBuf;
@@ -19,7 +20,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::{files, mbtiles, sample};
+use crate::{cell, files, mbtiles, sample};
 
 pub fn router() -> Router {
     Router::new()
@@ -33,6 +34,24 @@ pub fn router() -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript")],
                     include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/cell.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/cell.js"),
+                )
+            }),
+        )
+        .route(
+            "/s57.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/s57.js"),
                 )
             }),
         )
@@ -57,6 +76,7 @@ pub fn router() -> Router {
         .route("/folder", get(folder))
         .route("/sample", get(sample_file))
         .route("/info", get(info))
+        .route("/cell", get(enc_cell))
         .route("/sizes", get(sizes))
         .route("/tile", get(tile))
         .route("/picture", get(picture))
@@ -107,6 +127,16 @@ async fn sample_file(Query(q): Query<SampleQuery>) -> Response {
 
 async fn info(Query(q): Query<FileQuery>) -> Response {
     answer(move || mbtiles::info(&q.file).map(Some)).await
+}
+
+#[derive(Deserialize)]
+struct CellQuery {
+    file: PathBuf,
+    updates: bool,
+}
+
+async fn enc_cell(Query(q): Query<CellQuery>) -> Response {
+    answer(move || cell::read(&q.file, q.updates).map(Some)).await
 }
 
 async fn sizes(Query(q): Query<BlockQuery>) -> Response {
@@ -224,6 +254,11 @@ mod tests {
         let tiles = [(enc::tile::TileId { z: 0, x: 0, y: 0 }, Vec::new())];
         enc::mbtiles::write(&path, &[("name", "One".into())], &tiles.into()).unwrap();
         let file = path.to_string_lossy().replace('\\', "/");
+        let enc = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/enc/US5SEAGK/US5SEAGK.000"
+        )
+        .replace('\\', "/");
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -234,7 +269,11 @@ mod tests {
             ("/".to_string(), "text/html"),
             ("/app.js".to_string(), "text/javascript"),
             ("/learn.js".to_string(), "text/javascript"),
+            ("/cell.js".to_string(), "text/javascript"),
+            ("/s57.js".to_string(), "text/javascript"),
             ("/icon.svg".to_string(), "image/svg+xml"),
+            (format!("/cell?file={enc}&updates=true"), r#""update":1"#),
+            (format!("/cell?file={enc}&updates=false"), r#""update":0"#),
             (
                 format!("/folder?path={}", dir.path().display()).replace('\\', "/"),
                 "one.mbtiles",
@@ -259,6 +298,7 @@ mod tests {
             (format!("/tile?file={file}&z=1&x=0&y=0"), "404"),
             (format!("/picture?file={file}&z=0&x=0&y=0"), "404"),
             (format!("/info?file={file}.missing"), "400"),
+            (format!("/cell?file={file}&updates=true"), "400"),
         ] {
             let r = get(addr, &path).await;
             assert!(r.starts_with(&format!("HTTP/1.1 {status}")), "{path}: {r}");

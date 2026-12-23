@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- chartscope's page: files, zoom levels and layers on the left, the tiles in the middle, the
-     tile and the features under the last click on the right. What it does is in app.js. -->
+     tile (or the cell's objects) under the last click on the right. What it does is in app.js and
+     cell.js. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -69,6 +70,7 @@
   .pairs td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
   .long { max-height: 9em; overflow: auto; }
   .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .swatch.in-line { display: inline-block; margin-right: 6px; }
   details { border-top: 1px solid var(--border); }
   details > summary { padding: 3px 0; cursor: pointer; }
   details > summary .count { float: right; color: var(--muted); }
@@ -111,25 +113,38 @@
 </head>
 <body>
 <aside id="left">
-  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A short tour: how maps are cut into tiles, what an MBTiles file is, and how to use this tool.">Tour</button><button id="open">Open…</button></div>
+  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A short tour: how maps are cut into tiles, what an MBTiles file and an ENC cell are, and how to use this tool.">Tour</button><button id="open">Open…</button></div>
   <div id="files"></div>
   <div id="about" hidden>
-    <h2><span class="term" data-tip="How deep the map is cut up. Zoom 0 is the whole world in one tile; each level after it halves a tile's width and height.">Zoom levels</span></h2>
-    <table id="zooms">
-      <thead><tr><th>Zoom</th>
-        <th><span class="term" data-tip="How many tiles the file has at this level. Up to four times as many as the level above; fewer where there is nothing to show.">Tiles</span></th>
-        <th><span class="term" data-tip="All of this level's tiles together, as stored (vector tiles are compressed).">Size</span></th>
-        <th><span class="term" data-tip="Size divided by tiles. Small tiles load and draw quickly.">Average</span></th>
-        <th><span class="term" data-tip="The level's biggest tile: the slowest to draw, and a good place to look for too much detail. Click a size to go there.">Largest</span></th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <div id="cell-part" hidden>
+      <h2>Chart cell</h2>
+      <table id="cell-facts" class="pairs"><tbody></tbody></table>
+      <div id="updates-part">
+        <h2 class="row"><span class="grow"><span class="term" data-tip="Files with the changes since the edition came out, next to the base file and applied in order. The next edition starts over with none.">Updates</span></span>
+          <label data-tip="Uncheck to see the chart as the base file has it."><input type="checkbox" id="updates-on"> Apply</label></h2>
+        <table id="updates" class="pairs"><tbody></tbody></table>
+      </div>
+    </div>
+    <div id="tiles-part">
+      <h2><span class="term" data-tip="How deep the map is cut up. Zoom 0 is the whole world in one tile; each level after it halves a tile's width and height.">Zoom levels</span></h2>
+      <table id="zooms">
+        <thead><tr><th>Zoom</th>
+          <th><span class="term" data-tip="How many tiles the file has at this level. Up to four times as many as the level above; fewer where there is nothing to show.">Tiles</span></th>
+          <th><span class="term" data-tip="All of this level's tiles together, as stored (vector tiles are compressed).">Size</span></th>
+          <th><span class="term" data-tip="Size divided by tiles. Small tiles load and draw quickly.">Average</span></th>
+          <th><span class="term" data-tip="The level's biggest tile: the slowest to draw, and a good place to look for too much detail. Click a size to go there.">Largest</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
     <div id="layers-part">
-      <h2 class="row"><span class="grow"><span class="term" data-tip="A vector tile sorts its features into named layers, so a map style can draw each kind its own way. Uncheck one to hide it here.">Layers</span></span>
+      <h2 class="row"><span class="grow"><span id="layers-words" class="term"></span></span>
         <button class="small" id="all">All</button><button class="small" id="none">None</button></h2>
       <div id="layers"></div>
     </div>
-    <h2><span class="term" data-tip="What the file says about itself: a list of names and values, stored beside the tiles.">Metadata</span></h2>
-    <table id="metadata" class="pairs"><tbody></tbody></table>
+    <div id="metadata-part">
+      <h2><span class="term" data-tip="What the file says about itself: a list of names and values, stored beside the tiles.">Metadata</span></h2>
+      <table id="metadata" class="pairs"><tbody></tbody></table>
+    </div>
   </div>
 </aside>
 
@@ -137,16 +152,15 @@
   <canvas id="canvas"></canvas>
   <div id="bar">
     <span id="where" class="term" data-tip="The map's zoom, the level of the tiles drawn, and how much ground one pixel covers at the middle of the map. Each whole zoom halves that. When the map's zoom is between two levels, the lower level's tiles are drawn larger."></span>
-    <label data-tip="Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.">Tiles of zoom <select id="level"></select></label>
-    <label data-tip="Shapes run a little past their tile's edge, so neighboring tiles join with no gap. This draws that extra part for the clicked tile.">
+    <label id="level-label" data-tip="Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.">Tiles of zoom <select id="level"></select></label>
+    <label id="past-label" data-tip="Shapes run a little past their tile's edge, so neighboring tiles join with no gap. This draws that extra part for the clicked tile.">
       <input type="checkbox" id="past"> Past the edge</label>
-    <label id="fade-label" data-tip="Fades features the map isn't zoomed in enough for: their minz is above its zoom. The app hides most of them there.">
-      <input type="checkbox" id="fade" checked> Fade below minz</label>
+    <label id="fade-label"><input type="checkbox" id="fade" checked> <span id="fade-words"></span></label>
   </div>
   <div id="note"></div>
 </main>
 
-<aside id="right"><p class="muted">Click the map to see the tile and the features there.</p></aside>
+<aside id="right"><p class="muted">Click the map to see what's there.</p></aside>
 
 <dialog id="dialog">
   <form id="path-form" class="row">
@@ -168,6 +182,8 @@
 </section>
 <div id="tip" role="tooltip" hidden></div>
 <script src="/app.js"></script>
+<script src="/s57.js"></script>
+<script src="/cell.js"></script>
 <script src="/learn.js"></script>
 </body>
 </html>

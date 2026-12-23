@@ -1,5 +1,5 @@
-//! The tour's two files, so it always has the same thing to show, with no charts installed: the
-//! world's outline, and a NOAA harbor chart. Made from what the repository has, by the app's own
+//! The tour's files, so it always has the same thing to show, with no charts installed: the world's
+//! outline, and a NOAA harbor chart, both as the cell NOAA publishes and as tiles. Made from what the repository has, by the app's own
 //! tiler and chart compiler, the first time they're asked for, and kept in the temporary folder.
 
 use std::collections::BTreeMap;
@@ -30,6 +30,7 @@ pub enum Error {
 pub enum Sample {
     World,
     Chart,
+    Cell,
 }
 
 /// The sample's file, made if it isn't there yet.
@@ -46,6 +47,7 @@ fn file_in(folder: &Path, sample: Sample) -> Result<PathBuf, Error> {
     let name = match sample {
         Sample::World => "World.mbtiles",
         Sample::Chart => "US5SEAGK.mbtiles",
+        Sample::Cell => "US5SEAGK.000",
     };
     let file = folder.join(name);
     if file.exists() {
@@ -57,20 +59,21 @@ fn file_in(folder: &Path, sample: Sample) -> Result<PathBuf, Error> {
     let made = match sample {
         Sample::World => world(&work.join(name)),
         Sample::Chart => chart(&work.join(name)),
+        // Its update first, so the base file is never there without it.
+        Sample::Cell => std::fs::write(folder.join("US5SEAGK.001"), UPDATE)
+            .and_then(|()| std::fs::write(work.join(name), BASE))
+            .map_err(Error::from),
     }
     .and_then(|()| Ok(std::fs::rename(work.join(name), &file)?));
     let _ = std::fs::remove_dir_all(&work);
     made.map(|()| file)
 }
 
+const BASE: &[u8] = include_bytes!("../../../testdata/enc/US5SEAGK/US5SEAGK.000");
+const UPDATE: &[u8] = include_bytes!("../../../testdata/enc/US5SEAGK/US5SEAGK.001");
+
 fn chart(out: &Path) -> Result<(), Error> {
-    let cell = enc::read_with_updates(
-        include_bytes!("../../../testdata/enc/US5SEAGK/US5SEAGK.000"),
-        &[include_bytes!(
-            "../../../testdata/enc/US5SEAGK/US5SEAGK.001"
-        )],
-    )
-    .map_err(enc::compile::CompileError::from)?;
+    let cell = enc::read_with_updates(BASE, &[UPDATE]).map_err(enc::compile::CompileError::from)?;
     enc::compile::compile(&cell, "US5SEAGK", out)?;
     Ok(())
 }
@@ -179,12 +182,12 @@ fn shapes(feature: &Json) -> Vec<Shape> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mbtiles;
+    use crate::{cell, mbtiles};
 
     /// What the tour says about them: one tile at zoom 0, four at zoom 1, and land, lakes and
-    /// cities in the first; the chart with its buoys.
+    /// cities in the first; the chart, and its cell with the update applied.
     #[test]
-    fn both_samples() {
+    fn all_samples() {
         let dir = tempfile::tempdir().unwrap();
         let world = file_in(dir.path(), Sample::World).unwrap();
         let zooms = mbtiles::info(&world).unwrap().zooms;
@@ -195,8 +198,10 @@ mod tests {
 
         let chart = file_in(dir.path(), Sample::Chart).unwrap();
         assert!(mbtiles::info(&chart).unwrap().zooms.len() > 5);
-        // Only the two files are left, and asking again gives the same one.
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        let base = file_in(dir.path(), Sample::Cell).unwrap();
+        assert_eq!(cell::read(&base, true).unwrap().update, 1);
+        // Nothing else is left (the cell is two files), and asking again gives the same one.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
         assert_eq!(file_in(dir.path(), Sample::Chart).unwrap(), chart);
     }
 }

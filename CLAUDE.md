@@ -41,7 +41,7 @@ The project's hard rules (code cites them as "hard rule N"), issues, sign-off an
 | The Pi or the F10R: builds, deploys, the kiosk, measuring, first use again | `docs/dev/pi.md` |
 | A package or a release, on any platform | `docs/dev/releases.md` |
 | chartsim, the real Signal K server, recordings | `docs/dev/chartsim.md` |
-| chartscope: looking inside chart sets and other MBTiles files | `docs/dev/chartscope.md` |
+| chartscope: looking inside ENC cells, chart sets and other MBTiles files | `docs/dev/chartscope.md` |
 | Fuzzing a parser | `docs/dev/fuzzing.md` |
 
 **Rust core** (run in `core/`; in Git Bash, `~/.cargo/bin` may need adding to `PATH`):
