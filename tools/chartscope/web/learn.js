@@ -81,6 +81,7 @@ const FACTS = {
   version: "The version of the Mapbox Vector Tile specification the layer follows.",
   "(shape)": "Points, a line, or a polygon, and how many corners it has here. The same thing has fewer in a tile further out, where small detail is dropped.",
   "(id)": "The feature's number in its layer, if it has one.",
+  level: "Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.",
   layers: "A vector tile sorts its features into named layers, so a map style can draw each kind its own way. Uncheck one to hide it here.",
   fade: "Fades features the map isn't zoomed in enough for: their minz is above its zoom. The app hides most of them there.",
 };
@@ -103,6 +104,20 @@ const CELL_FACTS = {
   "(class)": "The kind of object it is.",
   "(this depth)": "The sounding nearest to the click, in meters. Below zero: it dries, by that much.",
   "(shape)": "Its place on the chart. Corners are as charted; in the tiles many are dropped.",
+};
+
+/** The same for all charts together. */
+const SET_FACTS = {
+  layers: "What each chart is made for. The coarse ones come first as you zoom in, and the detailed ones take over from them.",
+  level: "Follows the map, or stays on one zoom's charts. Choose a zoom and look around to see which charts the app would use there.",
+  here: "Every chart that covers the place you clicked, most detailed first. The columns are zoom levels: the filled square in a column is the chart the app uses at that zoom.",
+  next: "Charts of the same use that touch this one. NOAA cuts each use into its own grid of charts, edge to edge.",
+  coarser: "Charts of the same area at a smaller scale. The app uses them when you're zoomed out too far for this one.",
+  finer: "Charts at a larger scale within this one's area. Where they are, they take over from this one as you zoom in.",
+  uses: {
+    1: "For crossing an ocean.", 2: "For sailing offshore.", 3: "For sailing along a coast.",
+    4: "For coming in from the sea.", 5: "For entering a harbor or anchorage.", 6: "For coming alongside.",
+  },
 };
 
 const ours = (file) => Boolean(metadataJson(file.info).chartplotter);
@@ -271,7 +286,7 @@ const STEPS = [
     file: "world",
     enter: () => setLevel(0),
     text: () => [
-      p("Welcome. This tour has three parts, with a button for each above: how digital maps are cut into tiles, how to look inside a file of them, and the ENC cells that charts are published as. You can try things on the page at any point."),
+      p("Welcome. This tour has four parts, with a button for each above: how digital maps are cut into tiles, how to look inside a file of them, the ENC cells that charts are published as, and how all the charts fit together. You can try things on the page at any point."),
       p("Online maps flatten the Earth into a square, with a projection called Web Mercator. Charts use a Mercator projection too, because a straight line on it is a steady compass course."),
       p("The price is size. Greenland looks as large as Africa here, and Africa is really 14 times larger. The stretching grows toward the poles, so the map stops at 85° north and south."),
     ],
@@ -508,7 +523,110 @@ const STEPS = [
       p("The Tour button brings this tour back. With a cell open, it starts at the part about cells."),
     ],
   },
+  {
+    part: "All charts",
+    title: "Charts over charts",
+    file: "set",
+    enter: () => {
+      clicked = null;
+      active.set.selected = null;
+      const { x, y } = placeToShow(active.set);
+      setLevel(null);
+      glide({ x, y, zoom: 7.2 });
+    },
+    text: () => [
+      p("These are the charts on this computer, all together. Each outline is one chart, and its color says what it's made for, from crossing an ocean to entering a harbor. The colors are listed on the left."),
+      p("Charts of different scales cover the same water. At each zoom the app uses the most detailed chart that has begun by then. Dashed outlines are charts that come in closer."),
+      p("Scroll in slowly and watch them take over."),
+    ],
+  },
+  {
+    title: "The charts under one place",
+    file: "set",
+    frame: "#right",
+    onMap: true,
+    enter: () => {
+      clicked = { ...placeToShow(active.set) };
+      // As after a click there at the zoom the map is on its way to.
+      Object.assign(active.set, { selected: usedOf(chartsAt(active.set, clicked), 10), clicked });
+      setLevel(null);
+      glide({ ...clicked, zoom: 10.6 });
+    },
+    text: () => {
+      const stack = chartsAt(active.set, clicked);
+      return [
+        p(`The map went to a place that ${stack.length} charts cover. They're at the top right, the most detailed first: ${chartScale(stack[0])} to ${chartScale(stack.at(-1))}.`),
+        p("Each column is a zoom level. The filled square is the chart the app uses at that zoom, and an outlined one has tiles there too, but a more detailed chart hides them."),
+        p("Click a zoom number to see that zoom's charts on the map."),
+      ];
+    },
+  },
+  {
+    title: "The charts next door",
+    file: "set",
+    frame: "#right",
+    onMap: true,
+    enter: () => {
+      clicked = { ...placeToShow(active.set) };
+      const chart = chartsAt(active.set, clicked)[0];
+      // As after a click there, but with the most detailed chart whatever the zoom.
+      Object.assign(active.set, { selected: chart, clicked });
+      goToChart(chart);
+      setLevel(chart.zooms[0]);
+    },
+    text: () => {
+      const { next, coarser } = relativesOf(active.set, active.set.selected);
+      return [
+        p(`${active.set.selected.name} has the thick blue outline, and the ${next.length} charts next to it are shaded blue. Under Next to it on the right is which way each one lies.`),
+        p(`Below that are the ${coarser.length} charts with less detail over the same water. Point at a chart in a list to see it on the map, and click it to choose it.`),
+        p("Look inside shows the chosen chart by itself, with everything in it. All charts at the top left brings you back."),
+      ];
+    },
+  },
+  {
+    title: "Across the edge",
+    file: "set",
+    frame: "#map",
+    enter: () => {
+      clicked = null;
+      active.set.selected = null;
+      $("contents").checked = true;
+      $("contents").onchange();
+      const [x0, y0, , y1] = chartsAt(active.set, placeToShow(active.set))[0].box;
+      setLevel(null);
+      glide({ x: x0, y: (y0 + y1) / 2, zoom: 12.6 });
+    },
+    text: () => [
+      p("With What's in them checked, each chart is drawn where the app uses it. The map is at the edge between two charts."),
+      p("Follow a depth contour or the coastline across the edge. Charts are surveyed and updated one by one, so they don't always meet exactly."),
+      p("Zoom out and in again to compare a coarse chart with the detailed ones over it. A coarse chart is made with fewer depths and a simpler coastline, so it can be read from far out."),
+    ],
+  },
 ];
+
+/** A place that several charts cover: the tour's buoy, or where the user's own charts are. */
+function placeToShow(set) {
+  if (set.place) return set.place;
+  const many = (at) => chartsAt(set, at).length;
+  set.place = BUOY;
+  if (many(BUOY) >= 3) return set.place;
+  // The detailed ones are at the end. A few hundred are enough to find a good place.
+  for (const chart of set.charts.slice(-300)) {
+    const points = samplesOf(chart);
+    if (!points.length) continue;
+    const [x, y] = points[points.length >> 1];
+    if (many({ x, y }) > many(set.place)) set.place = { x, y };
+  }
+  return set.place;
+}
+
+/** The path of a step's file. */
+async function tourFile(name) {
+  if (name !== "set") return ask("/sample", { name });
+  const folder = await folderOfCharts();
+  if (!folder) throw new Error("this part uses the app's charts, and there are none on this computer. Download some in the app first.");
+  return folder;
+}
 
 /** While it runs: { step, saved }. */
 let tour = null;
@@ -526,7 +644,7 @@ async function startTour(step = 0) {
     // To put the page back as it was.
     saved: {
       files: [...files], shown: files.filter((f) => f.shown), active, level, clicked,
-      view: { ...view }, fade: $("fade").checked,
+      view: { ...view }, fade: $("fade").checked, contents: $("contents").checked,
     },
   };
   await showStep(step);
@@ -539,6 +657,7 @@ async function endTour() {
   gliding = null;
   $("card").hidden = $("spot").hidden = true;
   $("fade").checked = saved.fade;
+  $("contents").checked = saved.contents;
   // With no files of the user's, the sample chart stays, to go on looking around in.
   if (saved.files.length) {
     for (const f of files.filter((f) => !saved.files.includes(f))) closeFile(f);
@@ -563,7 +682,7 @@ async function showStep(i) {
   gliding = null;
   let body;
   try {
-    const path = await ask("/sample", { name: step.file });
+    const path = await tourFile(step.file);
     if (!still()) return;
     if (active?.path !== path) {
       if (!files.some((f) => f.path === path)) await openFile(path);
@@ -646,7 +765,7 @@ function glide(to) {
   requestAnimationFrame(move);
 }
 
-$("tour").onclick = () => startTour(PARTS[!active?.info ? 0 : active.cell ? 2 : 1]);
+$("tour").onclick = () => startTour(PARTS[!active?.info ? 0 : active.set ? 3 : active.cell ? 2 : 1]);
 $("card-skip").onclick = endTour;
 $("card-back").onclick = () => showStep(tour.step - 1);
 $("card-next").onclick = () => (tour.step === STEPS.length - 1 ? endTour() : showStep(tour.step + 1));

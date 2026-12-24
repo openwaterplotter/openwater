@@ -24,6 +24,7 @@ mod mbtiles;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 mod mvt;
 mod sample;
+mod set;
 mod web;
 mod window;
 

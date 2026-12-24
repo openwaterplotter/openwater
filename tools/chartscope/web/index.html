@@ -78,6 +78,28 @@
   details.lit > summary { background: var(--chosen); }
   details img { max-width: 100%; }
 
+  /* All charts together (set.js). */
+  #find { width: 100%; }
+  button.chart { display: flex; gap: 8px; width: 100%; align-items: baseline; text-align: left;
+    border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; padding: 4px 2px; }
+  button.chart:hover { background: var(--chosen); }
+  .chart .way { width: 1.9em; font-weight: 600; }
+  .chart .title { display: block; }
+  .zoom-grid { width: auto; }
+  .zoom-grid th, .zoom-grid td { padding: 1px; text-align: center; border: 0; }
+  .zoom-grid td:first-child, .zoom-grid th:first-child { text-align: left; padding-right: 6px; }
+  .zoom-grid button { border: 0; background: none; padding: 1px 2px; }
+  .zoom-grid td button { font-weight: 600; }
+  .zoom-grid th button { min-width: 16px; font-size: 11px; color: var(--muted); }
+  .zoom-grid .now { background: var(--chosen); }
+  .zoom-grid i, .legend i { display: inline-block; width: 15px; height: 15px; vertical-align: middle;
+    border-radius: 3px; border: 1.5px solid transparent; }
+  .legend { font-size: 12px; }
+  .legend i { color: var(--muted); }
+  i.used { background: currentColor; }
+  i.used.larger { background: repeating-linear-gradient(45deg, currentColor 0 2px, transparent 2px 4px); }
+  i.tiles, i.used.larger { border-color: currentColor; }
+
   /* Has an explanation (learn.js). */
   .term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
   #tip { position: fixed; z-index: 30; max-width: 300px; padding: 7px 10px; border-radius: 6px;
@@ -100,6 +122,7 @@
   #card .choices .on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
   #card canvas { width: 100%; margin-bottom: 8px; }
   #card table { font: 12px ui-monospace, Consolas, monospace; margin-bottom: 12px; }
+  #card .choices { flex-wrap: wrap; }
   #card-next { background: var(--accent); border-color: var(--accent); color: var(--bg);
     font-weight: 600; padding: 6px 18px; }
 
@@ -125,7 +148,7 @@
 </head>
 <body>
 <aside id="left">
-  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A tour in three parts: how maps are cut into tiles, MBTiles files, and ENC cells. It starts at the part about the file you're looking at.">Tour</button><button id="open">Open…</button></div>
+  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A tour in four parts: how maps are cut into tiles, MBTiles files, ENC cells, and all charts together. It starts at the part about the file you're looking at.">Tour</button><button id="all-charts" data-tip="Every ENC cell together: which charts are next to each other, which lie over each other, and which one the app uses where. From a cell, it starts at that chart.">All charts</button><button id="open">Open…</button></div>
   <div id="files"></div>
   <div id="about" hidden>
     <div id="cell-part" hidden>
@@ -136,6 +159,12 @@
           <label data-tip="Uncheck to see the chart as the base file has it."><input type="checkbox" id="updates-on"> Apply</label></h2>
         <table id="updates" class="pairs"><tbody></tbody></table>
       </div>
+    </div>
+    <div id="set-part" hidden>
+      <h2>Find a chart</h2>
+      <input type="text" id="find" placeholder="Name or title, such as US5SEA" aria-label="Find a chart" spellcheck="false">
+      <div id="found"></div>
+      <div id="unread"></div>
     </div>
     <div id="tiles-part">
       <h2><span class="term" data-tip="How deep the map is cut up. Zoom 0 is the whole world in one tile; each level after it halves a tile's width and height.">Zoom levels</span></h2>
@@ -164,9 +193,10 @@
   <canvas id="canvas"></canvas>
   <div id="bar">
     <span id="where" class="term" data-tip="The map's zoom, the level of the tiles drawn, and how much ground one pixel covers at the middle of the map. Each whole zoom halves that. When the map's zoom is between two levels, the lower level's tiles are drawn larger."></span>
-    <label id="level-label" data-tip="Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.">Tiles of zoom <select id="level"></select></label>
+    <label id="level-label"><span id="level-words"></span> <select id="level"></select></label>
     <label id="past-label" data-tip="Shapes run a little past their tile's edge, so neighboring tiles join with no gap. This draws that extra part for the clicked tile.">
       <input type="checkbox" id="past"> Past the edge</label>
+    <label id="contents-label" hidden data-tip="Draws the depths, land, marks and the rest of each chart where the app uses it, so you can follow a depth contour or a coastline from one chart into the next."><input type="checkbox" id="contents"> What's in them</label>
     <label id="fade-label"><input type="checkbox" id="fade" checked> <span id="fade-words"></span></label>
   </div>
   <div id="note"></div>
@@ -219,6 +249,7 @@
 <script src="/app.js"></script>
 <script src="/s57.js"></script>
 <script src="/cell.js"></script>
+<script src="/set.js"></script>
 <script src="/open.js"></script>
 <script src="/learn.js"></script>
 </body>

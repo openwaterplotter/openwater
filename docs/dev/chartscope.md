@@ -18,7 +18,7 @@ The window is Microsoft Edge in app mode with a profile of its own (`src/window.
 chartscope serves on http://localhost:8190; chartscope ends when its last window closes. Release builds have no
 console, so use a debug build to see messages. Outside Windows it only serves the page.
 
-The first time, a tour in three parts explains map tiles, MBTiles files and ENC cells, and how to look inside them; the
+The first time, a tour in four parts explains map tiles, MBTiles files, ENC cells and how charts fit together; the
 **Tour** button brings it back, at the part about the kind of file on the map.
 It shows files of its own, made in the temporary folder when first needed: the world's outline and NOAA's chart US5SEAGK,
 as a cell and as tiles (`src/sample.rs`). Anything with a dotted line under it has an explanation on hover. The texts of
@@ -60,6 +60,20 @@ With an ENC cell (open its `.000` file; the app keeps its cells in `charts/cells
 - **A click** lists the objects there, with their attributes. It says so when the app doesn't read an object's class, or
   reads it as another. **In the cell** lists them all by class; a click on one goes to it.
 - **Fade below SCAMIN** fades what the chart itself says to hide at the map's zoom, before any of the compiler's rules.
+
+**All charts** shows every cell of a folder at once (`web/set.js`, `src/set.rs`): the app's, those around the cell being
+looked at, or a folder opened with **All ENC cells together**.
+- **The map** has each chart's outline (M_COVR), in a color for its intended use, layered as the app does it: at each
+  place the most detailed chart whose first zoom has come. Dashed ones come in closer. **Charts for zoom** stays on one
+  zoom's charts while the map moves. **What's in them** draws the charts themselves, each where it's used.
+- **A click** lists the charts that cover the place and which one the app uses at each zoom, and chooses that chart.
+- **The chosen chart:** its neighbors of the same use and which way they lie, the coarser charts over the same water, and
+  the more detailed ones inside it. **Zoom to chart** fits it on the map; **Look inside** shows it by itself, and
+  **All charts** comes back.
+
+The rule is the compiler's (`compile_with`), but by chart only. In the app a layer that the detailed chart shows only
+later, such as its depths, stays the coarser chart's until then. Checked on 2026-12-23 against 8,000 objects in a chart
+set of 1,225 cells: none gave way sooner than the page says.
 
 **Comparing files:** a click on a file shows it in place of the last one; its checkbox draws it as well, such as a cell
 over the tiles made from it. Raster files go underneath, the chosen file on top. The clicked place stays the same.

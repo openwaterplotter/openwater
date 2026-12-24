@@ -9,6 +9,7 @@
 //!   where the Open dialog starts)
 //! - `/info?file=`: a whole file ([`mbtiles::Info`])
 //! - `/cell?file=&updates=`: an ENC cell, all of it ([`cell::Cell`]); `updates=false`: its base only
+//! - `/set?folder=`: the outlines of all ENC cells in a folder ([`set::Set`])
 //! - `/sizes?file=&z=&x0=&x1=&y0=&y1=`: which tiles are in a block, and their sizes
 //! - `/tile?file=&z=&x=&y=`: one tile's contents ([`mbtiles::Tile`]); 404 when there's none
 //! - `/sample?name=world|chart|cell`: the path of one of the tour's files (sample.rs)
@@ -24,7 +25,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::{cell, downloads, files, mbtiles, sample};
+use crate::{cell, downloads, files, mbtiles, sample, set};
 
 pub fn router() -> Router {
     let text = |kind: &'static str, text: &'static str| {
@@ -39,6 +40,7 @@ pub fn router() -> Router {
         .route("/app.js", script(include_str!("../web/app.js")))
         .route("/s57.js", script(include_str!("../web/s57.js")))
         .route("/cell.js", script(include_str!("../web/cell.js")))
+        .route("/set.js", script(include_str!("../web/set.js")))
         .route("/open.js", script(include_str!("../web/open.js")))
         .route("/learn.js", script(include_str!("../web/learn.js")))
         .route(
@@ -52,6 +54,7 @@ pub fn router() -> Router {
         .route("/sample", get(sample_file))
         .route("/info", get(info))
         .route("/cell", get(enc_cell))
+        .route("/set", get(cell_set))
         .route("/sizes", get(sizes))
         .route("/tile", get(tile))
         .route("/picture", get(picture))
@@ -152,6 +155,15 @@ struct CellQuery {
 
 async fn enc_cell(Query(q): Query<CellQuery>) -> Response {
     answer(move || cell::read(&q.file, q.updates).map(Some)).await
+}
+
+#[derive(Deserialize)]
+struct SetQuery {
+    folder: PathBuf,
+}
+
+async fn cell_set(Query(q): Query<SetQuery>) -> Response {
+    answer(move || set::read(&q.folder).map(Some)).await
 }
 
 async fn sizes(Query(q): Query<BlockQuery>) -> Response {
@@ -287,6 +299,11 @@ mod tests {
             ("/cell.js".to_string(), "text/javascript"),
             ("/s57.js".to_string(), "text/javascript"),
             ("/open.js".to_string(), "text/javascript"),
+            ("/set.js".to_string(), "text/javascript"),
+            (
+                format!("/set?folder={}", enc.trim_end_matches("/US5SEAGK.000")),
+                r#""name":"US5SEAGK""#,
+            ),
             ("/places".to_string(), "Test data"),
             ("/downloads".to_string(), "countries.mbtiles"),
             ("/icon.svg".to_string(), "image/svg+xml"),

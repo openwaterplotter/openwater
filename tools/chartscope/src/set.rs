@@ -1,0 +1,184 @@
+//! Many ENC cells at once: where each one has data, its scale, and the zoom levels the app makes
+//! tiles of it for, so the page can show how charts lie next to and over each other. Read from the
+//! cells themselves by the core's reader and compiler (enc::coverage, enc::compile), so the outlines
+//! are the ones the app decides by; only the titles come from NOAA's catalogue, if it's there.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use enc::{compile, coverage};
+use serde::Serialize;
+
+use crate::files;
+
+/// Cells read at the same time.
+const MOST_THREADS: usize = 8;
+
+#[derive(Debug, Serialize)]
+pub struct Set {
+    pub folder: PathBuf,
+    /// Coarsest first, the order in which the app draws them.
+    pub charts: Vec<Chart>,
+    pub unread: Vec<Unread>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Chart {
+    /// Its file's, without the extension: what NOAA and the app call it.
+    pub name: String,
+    pub path: PathBuf,
+    /// Bytes, the base file's.
+    pub size: u64,
+    /// From NOAA's catalogue.
+    pub title: Option<String>,
+    pub scale: u32,
+    /// INTU: 1 overview to 6 berthing.
+    pub intended_use: u8,
+    pub edition: u32,
+    pub update: u32,
+    /// The first and last zoom levels the app makes tiles of it for.
+    pub zooms: [u8; 2],
+    /// Where it has data (M_COVR): polygons, each its outline and then its holes, as longitude,
+    /// latitude, longitude, latitude...
+    pub coverage: Vec<Vec<Vec<f64>>>,
+}
+
+/// A cell the app can't use, or whose outline is missing.
+#[derive(Debug, Serialize)]
+pub struct Unread {
+    pub name: String,
+    pub problem: String,
+}
+
+/// The cells in a folder: in folders of their own, as the app keeps them, or side by side.
+pub fn read(folder: &Path) -> std::io::Result<Set> {
+    let found = files::folder(folder)?;
+    let cells: Vec<files::Entry> = found
+        .files
+        .into_iter()
+        .filter(|f| f.path.extension().is_some_and(|e| e == "000"))
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(MOST_THREADS));
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new((Vec::with_capacity(cells.len()), Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                while let Some(cell) = cells.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let read = chart(cell);
+                    // Poisoned only by a panic while pushing, which leaves the lists usable.
+                    let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
+                    match read {
+                        Ok(chart) => done.0.push(chart),
+                        Err(problem) => done.1.push(Unread {
+                            name: cell.name.clone(),
+                            problem,
+                        }),
+                    }
+                }
+            });
+        }
+    });
+    let (mut charts, mut unread) = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    let titles = titles(&found.path);
+    for c in &mut charts {
+        c.title = titles.get(&c.name).cloned();
+    }
+    charts.sort_by(|a, b| b.scale.cmp(&a.scale).then_with(|| a.name.cmp(&b.name)));
+    unread.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Set {
+        folder: found.path,
+        charts,
+        unread,
+    })
+}
+
+fn chart(file: &files::Entry) -> Result<Chart, String> {
+    let cell = enc::read_file(&file.path).map_err(|e| e.to_string())?;
+    let zooms = compile::cell_zooms(&cell);
+    let coverage: Vec<Vec<Vec<f64>>> = coverage::of_cell(&cell)
+        .iter()
+        .map(|rings| {
+            rings
+                .iter()
+                .map(|ring| ring.iter().flat_map(|p| [p.lon, p.lat]).collect())
+                .collect()
+        })
+        .collect();
+    if coverage.is_empty() {
+        return Err("it doesn't say where it has data (no M_COVR)".into());
+    }
+    Ok(Chart {
+        name: file.name.trim_end_matches(".000").to_string(),
+        path: file.path.clone(),
+        size: file.size,
+        title: None,
+        scale: cell.scale,
+        intended_use: cell.id.intended_use,
+        edition: cell.id.edition,
+        update: cell.id.update,
+        zooms: [*zooms.start(), *zooms.end()],
+        coverage,
+    })
+}
+
+/// Chart titles by name, from the catalogue the app keeps next to its `cells` folder. Empty without
+/// one: the page then shows names only.
+fn titles(cells: &Path) -> HashMap<String, String> {
+    cells
+        .parent()
+        .and_then(|charts| {
+            // ENCProdCat.xml is NOAA's own name for it, as in testdata.
+            ["noaa-catalogue.xml", "ENCProdCat.xml"]
+                .iter()
+                .find_map(|name| std::fs::read_to_string(charts.join(name)).ok())
+        })
+        .and_then(|xml| charts::catalogue::parse_noaa(&xml).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| (c.name, c.title))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CELL: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/enc/US5SEAGK/US5SEAGK.000"
+    );
+
+    /// Cells in folders of their own and side by side, with what the compiler makes of them; and a
+    /// damaged one doesn't keep the others from being shown.
+    #[test]
+    fn the_cells_of_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let cells = dir.path().join("cells");
+        std::fs::create_dir_all(cells.join("A")).unwrap();
+        std::fs::copy(CELL, cells.join("A/A.000")).unwrap();
+        std::fs::copy(CELL, cells.join("B.000")).unwrap();
+        std::fs::write(cells.join("C.000"), "not a cell").unwrap();
+        std::fs::write(cells.join("map.mbtiles"), "").unwrap();
+
+        let set = read(&cells).unwrap();
+        let names: Vec<_> = set.charts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["A", "B"]);
+        assert_eq!(set.unread.len(), 1);
+        assert_eq!(set.unread[0].name, "C.000");
+
+        let app = enc::read_file(CELL).unwrap();
+        let a = &set.charts[0];
+        assert_eq!((a.scale, a.intended_use), (app.scale, app.id.intended_use));
+        assert_eq!(a.zooms, [11, 16]);
+        assert_eq!(a.title, None);
+        let outline = coverage::of_cell(&app);
+        assert_eq!(a.coverage.len(), outline.len());
+        assert_eq!(a.coverage[0][0].len(), outline[0][0].len() * 2);
+        assert_eq!(a.coverage[0][0][0], outline[0][0][0].lon);
+
+        assert!(read(&dir.path().join("missing")).is_err());
+    }
+}

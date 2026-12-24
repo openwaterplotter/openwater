@@ -52,7 +52,9 @@ function list() {
   // Few enough to look through without it.
   $("filter").hidden = listed.files.length + listed.folders.length < 20;
   const kind = (path) => (isCell(path) ? "ENC cell" : "MBTiles");
+  const cells = listed.files.filter((f) => isCell(f.path)).length;
   $("listing").replaceChildren(
+    ...(cells > 1 ? [line("🗺", `All ${cells.toLocaleString()} ENC cells together`, "how they lie next to and over each other", () => openChosen(listed.path))] : []),
     ...(listed.parent ? [line("↑", "Up", "", () => browse(listed.parent))] : []),
     ...matching(listed.folders).map((d) => line("📁", d.name, "", () => browse(d.path))),
     ...files.map((f) => line("🗺", f.name, `${kind(f.path)} · ${bytes(f.size)}`, () => openChosen(f.path))),

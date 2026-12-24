@@ -1,6 +1,6 @@
 // chartscope's page: draws tiles on a canvas the way the file has them (their raw shapes, without
-// the app's symbols), and lists what's in the clicked one. ENC cells are in cell.js, on the same
-// map; the Open dialog is in open.js. The requests it makes are in src/web.rs; the explanations and
+// the app's symbols), and lists what's in the clicked one. ENC cells are in cell.js and all of a
+// folder's together in set.js, on the same map; the Open dialog is in open.js. The requests it makes are in src/web.rs; the explanations and
 // the tour in learn.js.
 //
 // Positions are "world" coordinates: Web Mercator, 0 to 1 from the west and from the north. A zoom
@@ -103,6 +103,8 @@ async function openFile(path, show = false) {
   try {
     if (isCell(path)) {
       await readCell(file);
+    } else if (isSet(path)) {
+      await readSet(file);
     } else {
       file.info = await ask("/info", { file: path });
       file.layers = declaredLayers(file.info);
@@ -117,6 +119,7 @@ async function openFile(path, show = false) {
 
 function closeFile(file) {
   files = files.filter((f) => f !== file);
+  setsRead.delete(file.path);
   remember();
   if (active === file) choose(files.find((f) => f.info) ?? null);
   else listFiles();
@@ -159,7 +162,8 @@ function declaredLayers(info) {
 
 /** [west, south, east, north]: the metadata's if it makes sense, else the tiles'. For a cell, where
  *  it has data. */
-function boxOf({ info, cell }) {
+function boxOf({ info, cell, set }) {
+  if (set) return boxOfSet(set);
   if (cell) return info.coverage ?? info.bounds;
   const b = (metadata(info, "bounds") ?? "").split(",").map(Number);
   if (b.length === 4 && b.every(Number.isFinite) && b[0] < b[2] && b[1] < b[3]) return b;
@@ -178,7 +182,8 @@ function goTo(box) {
 const clampZoom = (z) => Math.max(0, Math.min(24, z));
 
 /** What a file is, for its line in the list. */
-function inShort({ info, cell }) {
+function inShort({ info, cell, set }) {
+  if (set) return [`${set.charts.length.toLocaleString()} ENC cells`];
   if (cell) return ["ENC cell", `1:${info.scale.toLocaleString()}`];
   const { zooms } = info;
   const kind = { vector: "Vector", png: "Raster (PNG)", jpeg: "Raster (JPEG)", webp: "Raster (WebP)" };
@@ -223,18 +228,26 @@ function aboutFile() {
   $("about").hidden = !active?.info;
   $("level").replaceChildren(el("option", { value: "" }, "the map"));
   if (!active?.info) return;
-  const cell = Boolean(active.cell);
-  for (const id of ["tiles-part", "metadata-part", "level-label", "past-label"]) $(id).hidden = cell;
+  const [cell, set] = [Boolean(active.cell), Boolean(active.set)];
+  for (const id of ["tiles-part", "metadata-part", "past-label"]) $(id).hidden = cell || set;
+  $("level-label").hidden = cell;
+  $("level-words").textContent = set ? "Charts for zoom" : "Tiles of zoom";
+  $("level-label").dataset.tip = set ? SET_FACTS.level : FACTS.level;
+  $("set-part").hidden = $("contents-label").hidden = !set;
   $("cell-part").hidden = !cell;
-  $("layers-words").textContent = cell ? "Object classes" : "Layers";
-  $("layers-words").dataset.tip = cell ? CELL_FACTS.classes : FACTS.layers;
-  $("fade-words").textContent = cell ? "Fade below SCAMIN" : "Fade below minz";
-  $("fade-label").dataset.tip = cell ? CELL_FACTS.fade : FACTS.fade;
+  $("layers-words").textContent = set ? "Charts by use" : cell ? "Object classes" : "Layers";
+  $("layers-words").dataset.tip = set ? SET_FACTS.layers : cell ? CELL_FACTS.classes : FACTS.layers;
+  $("fade-words").textContent = cell || set ? "Fade below SCAMIN" : "Fade below minz";
+  $("fade-label").dataset.tip = cell || set ? CELL_FACTS.fade : FACTS.fade;
   // Among tiles, only our compiler's have minz.
-  $("fade-label").hidden = !cell && !metadataJson(active.info).chartplotter;
-  $("layers-part").hidden = !cell && active.info.format !== "vector";
+  $("fade-label").hidden = set ? !$("contents").checked : !cell && !metadataJson(active.info).chartplotter;
+  $("layers-part").hidden = !cell && !set && active.info.format !== "vector";
   listLayers();
   if (cell) return aboutCell();
+  if (set) {
+    $("level").append(...Array.from({ length: 17 }, (_, z) => el("option", { value: z }, z)));
+    return aboutSet();
+  }
   const { zooms, metadata: pairs } = active.info;
   $("level").append(...zooms.map(({ z }) => el("option", { value: z }, z)));
 
@@ -275,9 +288,11 @@ function listLayers() {
       };
       const swatch = el("span", { className: "swatch" });
       const objects = active.cell?.classes.get(name);
-      swatch.style.background = objects ? objects[0].color : colorOf(name);
-      const count = objects ? [el("span", { className: "muted" }, objects.length.toLocaleString())] : [];
-      return el("label", {}, box, swatch, el("span", { className: "grow" }, term(name, aboutLayer(active, name))), ...count);
+      const use = active.set ? aboutUse(active, name) : null;
+      swatch.style.background = use?.color ?? objects?.[0].color ?? colorOf(name);
+      const count = use?.count ?? objects?.length.toLocaleString();
+      return el("label", {}, box, swatch, el("span", { className: "grow" }, term(name, use?.tip ?? aboutLayer(active, name))),
+        ...(count ? [el("span", { className: "muted" }, count)] : []));
     }),
   );
 }
@@ -299,9 +314,9 @@ function goToTile(z, x, y) {
 // ---- tiles ----
 
 /** The level a file is drawn at: the one chosen, or the map's zoom, kept to those it has. None for a
- *  cell. */
+ *  cell or a set of them. */
 function levelOf(file) {
-  if (file.cell) return null;
+  if (file.cell || file.set) return null;
   const zooms = file.info.zooms;
   if (!zooms.length) return null;
   const wanted = level ?? Math.floor(view.zoom);
@@ -423,14 +438,21 @@ function paint() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   let note = "";
-  // Pictures underneath, as they'd hide the rest, and the active file on top.
-  const rank = (f) => (f === active ? 2 : f.cell || f.info.format === "vector" ? 1 : 0);
+  // Pictures and a set of charts underneath, as they'd hide the rest, and the active file on top.
+  const rank = (f) => (f.set ? 0 : f === active ? 2 : f.cell || f.info.format === "vector" ? 1 : 0);
   const drawn = files.filter((f) => f.shown && f.info).sort((a, b) => rank(a) - rank(b));
   for (const file of drawn) {
     if (file.cell) {
       g.globalAlpha = file.opacity;
       paintCell(file, dpr);
       g.globalAlpha = 1;
+      continue;
+    }
+    if (file.set) {
+      g.globalAlpha = file.opacity;
+      const words = paintSet(file, dpr);
+      g.globalAlpha = 1;
+      if (file === active) note = words;
       continue;
     }
     const z = levelOf(file);
@@ -719,6 +741,7 @@ async function inspect() {
   const turn = ++asked;
   const panel = $("right");
   if (active?.cell) return inspectCell();
+  if (active?.set) return inspectSet();
   if (!clicked || !active?.info || levelOf(active) === null) {
     panel.replaceChildren(el("p", { className: "muted" }, "Click the map to see the tile and the features there."));
     return;
@@ -731,7 +754,8 @@ async function inspect() {
   if (turn !== asked) return;
 
   const box = [lonOf(x / n), latOf((y + 1) / n), lonOf((x + 1) / n), latOf(y / n)];
-  const go = el("button", { className: "small" }, "Go to");
+  const go = el("button", { className: "small" }, "Zoom to tile");
+  go.dataset.tip = "Moves the map so this whole tile fits in it.";
   go.onclick = () => { goTo(box); draw(); };
   const facts = [["Row in the file", n - 1 - y], ["West, south, east, north", box.map((v) => v.toFixed(5)).join(", ")]];
   const parts = [el("div", { className: "row" }, el("h1", { className: "grow" }, `Tile ${z}/${x}/${y}`), go)];
@@ -804,14 +828,15 @@ canvas.onpointercancel = () => { drag = null; };
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const before = worldAt(e.offsetX, e.offsetY);
-  const old = active?.info ? levelOf(active) : null;
+  const shownLevel = () => (active?.set ? setZoom() : active?.info ? levelOf(active) : null);
+  const old = shownLevel();
   // A wheel's notch is 100 pixels or 3 lines, a third of a zoom level.
   view.zoom = clampZoom(view.zoom - (e.deltaMode ? e.deltaY / 9 : e.deltaY / 300));
   const after = worldAt(e.offsetX, e.offsetY);
   view.x += before.x - after.x;
   view.y += before.y - after.y;
   draw();
-  if (active?.info && levelOf(active) !== old) { lit = null; inspect(); }
+  if (shownLevel() !== old) { lit = null; inspect(); }
 }, { passive: false });
 
 $("level").onchange = (e) => setLevel(e.target.value === "" ? null : Number(e.target.value));
