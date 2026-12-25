@@ -160,9 +160,9 @@ pub fn items(cell: &Cell, zooms: std::ops::RangeInclusive<u8>) -> Vec<Item> {
     let mut items = Vec::new();
     for (source, f) in cell.features.iter().enumerate() {
         let Some(class) = f.class else { continue };
-        // The traffic scheme's precautionary areas at every zoom their chart covers, whatever
-        // its SCAMIN: NOAA has most of them from 1:30,000 only, and the circles say where
-        // traffic lanes meet. The style shows the whole scheme from its own zoom (style.rs).
+        // Precautionary areas and roundabouts at every zoom their chart covers, whatever their
+        // SCAMIN (NOAA gives its precautionary areas none): they say where traffic lanes meet.
+        // The style shows the whole scheme from its own zoom (style.rs).
         let minz = if is_scheme_circle(f) {
             None
         } else {
@@ -517,6 +517,18 @@ fn area(out: &mut Out, wide: &CellWide, f: &Feature, geometry: &Geometry) {
             );
         }
     }
+    // A precautionary area's limit as lines too, without the cuts at the chart's edge: NOAA
+    // splits the circles where its charts meet.
+    let limit = match (&shape, class) {
+        (Shape::Area(rings), "PRCARE") => {
+            let coverage = crate::coverage::of_cell(wide.cell);
+            edges_without(rings, |a, b| crate::coverage::along_edge(&coverage, a, b))
+        }
+        _ => Vec::new(),
+    };
+    if !limit.is_empty() {
+        out.push(Layer::Areas, props.clone(), Shape::Lines(limit));
+    }
     if !matches!(shape, Shape::Points(_)) {
         out.push(Layer::Areas, props, shape);
     }
@@ -707,8 +719,7 @@ fn feature_box(geometry: &Geometry) -> [f64; 4] {
 
 /// A traffic scheme's precautionary area or roundabout (PRCARE, TSSRON), charted as an area.
 /// The caution areas NOAA notes "... Traffic Separation Scheme" are the whole scheme cut along
-/// its chart grid, not circles: they stay caution areas. Precautionary lines (Canada's
-/// calling-in points for Victoria Traffic) keep their SCAMIN.
+/// its chart grid, not circles: they stay caution areas.
 fn is_scheme_circle(f: &Feature) -> bool {
     matches!(f.class, Some("PRCARE" | "TSSRON")) && matches!(f.geometry, Geometry::Area(_))
 }
@@ -717,13 +728,19 @@ fn is_scheme_circle(f: &Feature) -> bool {
 /// cut the area at a chart's edge (its charts are bounded by meridians and parallels). A lane's
 /// real edges are never exactly north-south or east-west.
 fn lane_edges(rings: &[Vec<Pos>]) -> Vec<Vec<Pos>> {
+    edges_without(rings, |a, b| {
+        (a.lat - b.lat).abs() < 1e-7 || (a.lon - b.lon).abs() < 1e-7
+    })
+}
+
+/// The rings as lines, without the segments that are a `cut`.
+fn edges_without(rings: &[Vec<Pos>], cut: impl Fn(Pos, Pos) -> bool) -> Vec<Vec<Pos>> {
     let mut out = Vec::new();
     for ring in rings {
         let mut line: Vec<Pos> = Vec::new();
         for w in ring.windows(2) {
             let [a, b] = w else { continue };
-            let cut = (a.lat - b.lat).abs() < 1e-7 || (a.lon - b.lon).abs() < 1e-7;
-            if cut {
+            if cut(*a, *b) {
                 if line.len() >= 2 {
                     out.push(std::mem::take(&mut line));
                 } else {

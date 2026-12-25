@@ -89,6 +89,61 @@ fn a_tap_finds_marks_lights_and_the_water() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The precautionary area off West Point, where the lanes to Seattle and Tacoma meet: NOAA's own
+/// chart, so a wrong class code in the catalogue shows.
+#[test]
+fn a_tap_on_a_precautionary_area_explains_it() {
+    let cell = enc::read_base_file(CELL).unwrap();
+    let circles: Vec<_> = cell
+        .features
+        .iter()
+        .filter(|f| f.class == Some("PRCARE"))
+        .collect();
+    let [circle] = circles.as_slice() else {
+        panic!("{} precautionary areas", circles.len());
+    };
+    let Geometry::Area(rings) = &circle.geometry else {
+        panic!("{:?}", circle.geometry);
+    };
+    let at = enc::coverage::label_point(rings).unwrap();
+    assert!(
+        (at.lat - 47.65).abs() < 0.03 && (at.lon + 122.47).abs() < 0.03,
+        "{at:?}"
+    );
+
+    let dir = std::env::temp_dir().join(format!("precautionary-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("set.mbtiles");
+    enc::compile::compile(&cell, "set", &out).unwrap();
+    // From the chart's first zoom to its last.
+    for zoom in [11.0, 16.0] {
+        let entries = explain(&query(&out, at, zoom, 20.0).unwrap(), &BOAT);
+        let entry = entries
+            .iter()
+            .find(|e| e.title == "Precautionary area")
+            .unwrap_or_else(|| panic!("zoom {zoom}: {entries:#?}"));
+        assert_eq!(entry.icon.as_deref(), Some("ar-precaution"));
+    }
+
+    // The chart ends at 122.475°W, inside the circle: its limit is drawn without that cut.
+    let edge = -122.475;
+    assert!(rings.iter().flatten().any(|p| (p.lon - edge).abs() < 1e-6));
+    let items = enc::portrayal::items(&cell, 11..=16);
+    let limit: Vec<_> = items
+        .iter()
+        .filter(|i| cell.features[i.source].class == Some("PRCARE"))
+        .filter_map(|i| match &i.shape {
+            enc::tile::Shape::Lines(lines) => Some(lines),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(!limit.is_empty());
+    let along = |w: &[Pos]| w.iter().all(|p| (p.lon - edge).abs() < 1e-6);
+    assert!(!limit.iter().any(|line| line.windows(2).any(along)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The look-ahead asks every chart, not only those drawn at the last zoom: where only an
 /// approach chart (zooms 11-15) covers the water, its shallows and land must count too.
 #[test]

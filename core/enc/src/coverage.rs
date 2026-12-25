@@ -121,6 +121,36 @@ fn in_ring(ring: &[Pos], p: Pos) -> bool {
     c
 }
 
+/// Does the segment from `a` to `b` run along the polygons' edges? An area that goes on in the
+/// next chart is cut there. Its ends and its middle are looked at, to within about 0.1 m: a
+/// chord between two places on the edge isn't along it.
+pub fn along_edge(polygons: &[Polygon], a: Pos, b: Pos) -> bool {
+    let on_edge = |p: Pos| {
+        polygons
+            .iter()
+            .flatten()
+            .flat_map(|ring| ring.windows(2))
+            .any(|w| matches!(w, [c, d] if on_segment(p, *c, *d)))
+    };
+    let middle = Pos {
+        lon: (a.lon + b.lon) / 2.0,
+        lat: (a.lat + b.lat) / 2.0,
+    };
+    on_edge(a) && on_edge(b) && on_edge(middle)
+}
+
+/// Is `p` on the segment from `c` to `d`, to within a millionth of a degree?
+fn on_segment(p: Pos, c: Pos, d: Pos) -> bool {
+    let (sx, sy) = (d.lon - c.lon, d.lat - c.lat);
+    let length2 = sx * sx + sy * sy;
+    let t = if length2 > 0.0 {
+        (((p.lon - c.lon) * sx + (p.lat - c.lat) * sy) / length2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (c.lon + t * sx - p.lon).hypot(c.lat + t * sy - p.lat) < 1e-6
+}
+
 /// Split a polyline where it crosses the polygons' boundaries. Returns the pieces inside
 /// and the pieces outside; together they are the whole line, cut exactly at the crossings.
 pub fn split_line(line: &[Pos], polygons: &[Polygon]) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
@@ -207,6 +237,24 @@ fn crossing(a: Pos, b: Pos, c: Pos, d: Pos) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_along_the_chart_s_own_is_a_cut() {
+        let p = |lon: f64, lat: f64| Pos { lon, lat };
+        let chart = vec![vec![vec![
+            p(0.0, 0.0),
+            p(1.0, 0.0),
+            p(1.0, 1.0),
+            p(0.0, 1.0),
+            p(0.0, 0.0),
+        ]]];
+        assert!(along_edge(&chart, p(1.0, 0.2), p(1.0, 0.7)));
+        // Between two sides, from the edge inward, and north-south inside the chart.
+        assert!(!along_edge(&chart, p(1.0, 0.2), p(0.7, 1.0)));
+        assert!(!along_edge(&chart, p(1.0, 0.2), p(0.5, 0.2)));
+        assert!(!along_edge(&chart, p(0.5, 0.2), p(0.5, 0.7)));
+        assert!(!along_edge(&[], p(1.0, 0.2), p(1.0, 0.7)));
+    }
 
     #[test]
     fn names_go_inside_their_area() {
