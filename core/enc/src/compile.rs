@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 60;
+pub const FORMAT: u32 = 61;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -500,7 +500,7 @@ fn own_items(
             item
         };
         if is_safety(&item) {
-            // A tap lists what could hurt the boat from the finest chart that covers the spot
+            // A tap lists what a boat could hit from the finest chart that covers the spot
             // from that chart's first zoom, whatever the chart's display limit says about when
             // to draw it: a bridge's piers mustn't be listed from one zoom and the bridge, with
             // its clearance, only from a later one.

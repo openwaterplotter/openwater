@@ -209,8 +209,8 @@ const SAME_SPOT_M: f64 = 2.0;
 /// lights, then the nearest sounding. Open water and land aren't listed: a tap explains the
 /// chart's symbols and numbers, so a tap on nothing finds nothing. And it mentions the safety
 /// issues in the tapped area, not only what the map shows there: bridges, overhead lines,
-/// wrecks, rocks and obstructions come from the finest chart covering the spot (objects.rs),
-/// even before the map draws them.
+/// wrecks, rocks, obstructions, buoys, beacons and lights come from the finest chart covering
+/// the spot (objects.rs), even before the map draws them.
 pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
     let of = |layer: Layer| found.iter().filter(move |f| f.layer == layer);
     let marks: Vec<&Found> = of(Layer::Marks).collect();
@@ -263,19 +263,30 @@ pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
     // The areas the tap is in (or a route line near it), after the symbols: a tap in a
     // traffic lane says it's a lane and what that means.
     let areas_from = out.len();
-    // Precautionary areas that charts of several scales have at the tapped spot are one area:
+    // A precautionary area that charts of several scales have at the tapped spot is one area:
     // the most detailed chart's, as a coarser one's note ("SG", its buoy's letters) would list
-    // it again. One the tap isn't in is another area, and hides none.
-    let around = |f: &Found| f.class == "PRCARE" && f.shape == Shape::Area;
+    // it again. So is a traffic lane (a coarser chart gives its direction a degree apart), and a
+    // lane, a separation zone and a roundabout lie side by side: near an edge, which charts draw
+    // some metres apart, the most detailed chart says which one the tap is in. One the tap isn't
+    // in is another area, and hides none.
+    let same = |f: &Found| match f.class.as_str() {
+        _ if f.shape != Shape::Area => None,
+        "PRCARE" => Some("precautionary"),
+        "TSSLPT" | "TSEZNE" | "TSSRON" => Some("scheme"),
+        _ => None,
+    };
     // A chart that doesn't say its scale (0) counts as the coarsest.
     let scale = |f: &Found| match f.chart.scale {
         0 => u32::MAX,
         scale => scale,
     };
-    let finest = of(Layer::Areas).filter(|f| around(f)).map(scale).min();
     out.extend(
         of(Layer::Areas)
-            .filter(|f| !around(f) || Some(scale(f)) == finest)
+            .filter(|f| {
+                same(f).is_none_or(|kind| {
+                    !of(Layer::Areas).any(|o| same(o) == Some(kind) && scale(o) < scale(f))
+                })
+            })
             .map(area),
     );
     let areas_to = out.len();
@@ -1602,6 +1613,34 @@ mod tests {
         let entries = explain(&[on(0, &[]), coarse], &BOAT);
         assert_eq!(entries.len(), 1, "{entries:#?}");
         assert!(has_note(&entries[0]));
+    }
+
+    #[test]
+    fn a_traffic_lane_on_two_charts_is_listed_once() {
+        let on = |scale, class: &str, kind: &str, attrs: &[(&str, &str)]| {
+            let mut f = found(class, Layer::Areas, attrs, json!({ "kind": kind }));
+            f.chart.scale = scale;
+            f.shape = Shape::Area;
+            f
+        };
+        let titles = |found: &[Found]| -> Vec<String> {
+            explain(found, &BOAT).into_iter().map(|e| e.title).collect()
+        };
+        let coarse = on(180_000, "TSSLPT", "tss lane", &[("ORIENT", "354")]);
+        let fine = on(12_000, "TSSLPT", "tss lane", &[("ORIENT", "355")]);
+        let entries = explain(&[coarse.clone(), fine.clone()], &BOAT);
+        assert_eq!(entries.len(), 1, "{entries:#?}");
+        assert!(entries[0].lines.iter().any(|l| l.contains("355°")));
+        // The coarser chart's edge a little off: the tap is in the detailed chart's lane only.
+        let zone = on(180_000, "TSEZNE", "separation zone", &[]);
+        assert_eq!(titles(&[zone.clone(), fine.clone()]), ["Traffic lane"]);
+        // Alone, the coarser chart's is listed; and a precautionary area is something else.
+        assert_eq!(titles(std::slice::from_ref(&coarse)), ["Traffic lane"]);
+        let circle = on(180_000, "PRCARE", "precautionary", &[]);
+        assert_eq!(
+            titles(&[circle, fine]),
+            ["Precautionary area", "Traffic lane"]
+        );
     }
 
     #[test]

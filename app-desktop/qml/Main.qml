@@ -537,8 +537,8 @@ Window {
     // ---- Tap to explain (FR-CHT-009): what's charted under the finger, in plain words, from
     // the core (enc::explain). It lists everything there, also symbols that gave way to
     // others where they crowd, so it doubles as the chart's legend, and the
-    // safety issues there (bridges, overhead lines, wrecks, rocks, obstructions) from the finest
-    // chart covering the spot even where the map hasn't drawn them yet. ----
+    // safety issues there (bridges, overhead lines, wrecks, rocks, obstructions, buoys, beacons,
+    // lights) from the finest chart covering the spot even where the map hasn't drawn them yet. ----
     // [lat, lon] of the explained spot; null: nothing open.
     property var tapAt: null
     // The last question [lat, lon, zoom, radius], asked again when a setting changes (units,
