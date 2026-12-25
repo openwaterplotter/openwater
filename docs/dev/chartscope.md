@@ -10,13 +10,14 @@ powershell -ExecutionPolicy Bypass -File tools\chartscope\install.ps1
 Or from its folder:
 ```
 cargo run --release                                    # its window, with the Open dialog
-cargo run --release -- ../../testdata/downloads/charts # every chart file in a folder (not in its subfolders)
+cargo run --release -- ../../testdata/downloads/charts # a folder: its MBTiles files, and its ENC cells as All charts
 cargo run --release -- ../../testdata/enc/US5SEAGK/US5SEAGK.000   # an ENC cell, with its updates
 cargo run -- --serve <file> --port 8191                # no window: the page, for any browser
 ```
 The window is Microsoft Edge in app mode with a profile of its own (`src/window.rs`), showing the page that
-chartscope serves on http://localhost:8190; chartscope ends when its last window closes. Release builds have no
-console, so use a debug build to see messages. Outside Windows it only serves the page.
+chartscope serves on http://localhost:8190 (another port when a program has that one); chartscope ends when its last window closes.
+Started again, it opens another window of the one running, whose port is in `%LOCALAPPDATA%\chartscope\port`. Release builds have no
+console: an error that stops chartscope is shown in a message box, and a debug build shows the rest. Outside Windows it only serves the page.
 
 The first time, a tour in four parts explains map tiles, MBTiles files, ENC cells and how charts fit together; the
 **Tour** button brings it back, at the part about the kind of file on the map.

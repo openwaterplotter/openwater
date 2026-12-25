@@ -184,10 +184,13 @@ function aboutCell() {
 $("updates-on").onchange = async () => {
   const file = active;
   file.baseOnly = !$("updates-on").checked;
+  file.error = null;
   try {
     await readCell(file);
   } catch (e) {
     file.error = e.message;
+    // The map still shows the last read: the checkbox goes back to match it.
+    file.baseOnly = !file.baseOnly;
   }
   lit = null;
   listFiles();

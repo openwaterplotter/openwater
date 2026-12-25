@@ -327,7 +327,8 @@ function levelOf(file) {
   const zooms = file.info.zooms;
   if (!zooms.length) return null;
   const wanted = level ?? Math.floor(view.zoom);
-  return Math.max(zooms[0].z, Math.min(zooms.at(-1).z, wanted));
+  // A file may skip levels (0, 2, 4): between two, the coarser one is drawn, as MapLibre does.
+  return zooms.findLast((l) => l.z <= wanted)?.z ?? zooms[0].z;
 }
 
 /** The columns and rows of zoom `z` on screen. */

@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use enc::Pos;
 use enc::tile::{self, Layer, Shape, TileFeature, TileId, Value};
@@ -53,8 +54,11 @@ fn file_in(folder: &Path, sample: Sample) -> Result<PathBuf, Error> {
     if file.exists() {
         return Ok(file);
     }
-    // Made aside and moved once whole, so one cut short is never taken for a sample.
-    let work = folder.join(format!("making-{}", std::process::id()));
+    // Made aside and moved once whole, so one cut short is never taken for a sample. A folder for
+    // each making: the page asks for several at once, and each deletes its folder when done.
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let n = MADE.fetch_add(1, Ordering::Relaxed);
+    let work = folder.join(format!("making-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&work)?;
     let made = match sample {
         Sample::World => world(&work.join(name)),
@@ -64,7 +68,11 @@ fn file_in(folder: &Path, sample: Sample) -> Result<PathBuf, Error> {
             .and_then(|()| std::fs::write(work.join(name), BASE))
             .map_err(Error::from),
     }
-    .and_then(|()| Ok(std::fs::rename(work.join(name), &file)?));
+    .and_then(|()| match std::fs::rename(work.join(name), &file) {
+        // Another making of the same sample got there first, and its file may be open.
+        Err(_) if file.exists() => Ok(()),
+        moved => Ok(moved?),
+    });
     let _ = std::fs::remove_dir_all(&work);
     made.map(|()| file)
 }
@@ -203,5 +211,24 @@ mod tests {
         // Nothing else is left (the cell is two files), and asking again gives the same one.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
         assert_eq!(file_in(dir.path(), Sample::Chart).unwrap(), chart);
+    }
+
+    /// The page asks for several at once, the same one too.
+    #[test]
+    fn samples_made_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples = [Sample::World, Sample::Cell, Sample::Chart, Sample::World];
+        let folder = dir.path();
+        std::thread::scope(|s| {
+            let made: Vec<_> = samples
+                .map(|sample| s.spawn(move || file_in(folder, sample)))
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect();
+            for (sample, made) in samples.iter().zip(made) {
+                assert!(made.is_ok_and(|f| f.exists()), "{sample:?}");
+            }
+        });
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
     }
 }

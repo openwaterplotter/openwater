@@ -18,8 +18,9 @@ pub fn open(url: &str) -> std::io::Result<Child> {
         .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe"))
         .find(|p| p.exists())
         .ok_or_else(|| missing("Microsoft Edge"))?;
-    let data = std::env::var_os("LOCALAPPDATA").ok_or_else(|| missing("the app data folder"))?;
-    let profile = PathBuf::from(data).join("chartscope").join("window");
+    let profile = home()
+        .ok_or_else(|| missing("the app data folder"))?
+        .join("window");
     let mut command = Command::new(edge);
     // Wide enough for the three columns. Only the first time: Edge remembers the window's size
     // and place, and this would override them.
@@ -38,6 +39,46 @@ pub fn open(url: &str) -> std::io::Result<Child> {
             "--disable-background-mode",
         ])
         .spawn()
+}
+
+/// chartscope's folder in the user's app data, which has the window's profile.
+fn home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("chartscope"))
+}
+
+/// The file with the port of the chartscope whose windows are open. All windows share one Edge
+/// profile, so a new one goes to that chartscope's Edge, and only that chartscope's page works in
+/// it: its port may not be 8190 (taken by another program, or `--port`).
+fn port_file() -> Option<PathBuf> {
+    home().map(|h| h.join("port"))
+}
+
+/// The port of a chartscope with windows open, if one is still answering there.
+pub fn running() -> Option<u16> {
+    let port = std::fs::read_to_string(port_file()?)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    is_chartscope(port).then_some(port)
+}
+
+/// Says this chartscope is the one with the windows, until [`forget`].
+pub fn remember(port: u16) {
+    if let Some(file) = port_file()
+        && let Some(folder) = file.parent()
+    {
+        let _ = std::fs::create_dir_all(folder);
+        let _ = std::fs::write(file, port.to_string());
+    }
+}
+
+pub fn forget(port: u16) {
+    if let Some(file) = port_file()
+        && std::fs::read_to_string(&file).is_ok_and(|p| p.trim() == port.to_string())
+    {
+        let _ = std::fs::remove_file(file);
+    }
 }
 
 /// Whether what's listening on the port is another chartscope.

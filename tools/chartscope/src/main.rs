@@ -35,7 +35,8 @@ use std::process::ExitCode;
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: chartscope [--serve] [--port 8190] [file or folder]...\n\n\
-     Shows the files (.mbtiles, or .000 for an ENC cell) in a window; a folder opens all in it.\n\
+     Shows the files (.mbtiles, or .000 for an ENC cell) in a window; a folder opens its\n\
+     MBTiles files, and its ENC cells together as All charts.\n\
      --serve: no window, only the page, for any browser (always so outside Windows)";
 
 struct Options {
@@ -84,7 +85,7 @@ async fn main() -> ExitCode {
     match run(options).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("chartscope: {e}");
+            tell(&format!("chartscope: {e}"));
             ExitCode::FAILURE
         }
     }
@@ -98,9 +99,14 @@ async fn run(options: Options) -> std::io::Result<()> {
         println!("chartscope: {}", page(options.port, &options.paths));
         return axum::serve(listener, web::router()).await;
     }
+    // Started again: another window of the one that's running. Edge would hand the window to
+    // that one's Edge, so this one's own server would end at once with nothing to show.
+    if let Some(port) = window::running() {
+        window::open(&page(port, &options.paths))?;
+        return Ok(());
+    }
     let listener = match listen(options.port).await {
         Ok(l) => l,
-        // Started again: another window of the one that's running.
         Err(_) if window::is_chartscope(options.port) => {
             window::open(&page(options.port, &options.paths))?;
             return Ok(());
@@ -110,27 +116,73 @@ async fn run(options: Options) -> std::io::Result<()> {
         Err(_) => listen(0).await?,
     };
     let port = listener.local_addr()?.port();
-    let mut window = window::open(&page(port, &options.paths))?;
-    let ended = tokio::select! {
-        served = axum::serve(listener, web::router()) => served,
-        closed = tokio::task::spawn_blocking(move || window.wait()) => closed?.map(|_| ()),
+    window::remember(port);
+    let ended = match window::open(&page(port, &options.paths)) {
+        Ok(mut window) => tokio::select! {
+            served = axum::serve(listener, web::router()) => served,
+            closed = tokio::task::spawn_blocking(move || window.wait()) => closed?.map(|_| ()),
+        },
+        Err(e) => Err(e),
     };
+    window::forget(port);
     downloads::stop();
     ended
+}
+
+/// What went wrong, in a message box: a release build has no console to say it in.
+#[cfg(all(windows, not(debug_assertions)))]
+fn tell(message: &str) {
+    use std::os::windows::process::CommandExt;
+    // No console window of PowerShell's own (CREATE_NO_WINDOW). The message goes in the
+    // environment, so nothing in it is read as PowerShell.
+    let _ = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Add-Type -AssemblyName PresentationFramework; \
+             [void][System.Windows.MessageBox]::Show($env:CHARTSCOPE_ERROR, 'chartscope')",
+        ])
+        .env("CHARTSCOPE_ERROR", message)
+        .creation_flags(0x0800_0000)
+        .status();
+}
+
+#[cfg(not(all(windows, not(debug_assertions))))]
+fn tell(message: &str) {
+    eprintln!("{message}");
 }
 
 /// The page's address, with the files for it to open. A path that can't be read goes along: the
 /// page shows what's wrong with it, and there may be no console to say so.
 fn page(port: u16, paths: &[PathBuf]) -> String {
-    let files = paths
+    let query: Vec<(&str, String)> = paths
         .iter()
-        .flat_map(|p| files::expand(p).unwrap_or_else(|_| vec![p.clone()]));
-    let query: Vec<(&str, String)> = files
+        .flat_map(|p| opened(p))
         .map(|f: PathBuf| ("open", Path::display(&f).to_string()))
         .collect();
     let query = serde_urlencoded::to_string(query).unwrap_or_default();
     let mark = if query.is_empty() { "" } else { "?" };
     format!("http://localhost:{port}/{mark}{query}")
+}
+
+/// What a path from the command line opens: a file itself; a folder's MBTiles files, and its ENC
+/// cells as the folder, which the page shows as All charts. One address for each cell would pass
+/// Windows' limit on a command line (32,767 characters) with the app's 1,200 cells.
+fn opened(path: &Path) -> Vec<PathBuf> {
+    let Ok(found) = files::expand(path) else {
+        return vec![path.to_path_buf()];
+    };
+    if !path.is_dir() {
+        return found;
+    }
+    let is_cell = |f: &PathBuf| f.extension().is_some_and(|e| e == "000");
+    let (cells, mut out): (Vec<PathBuf>, Vec<PathBuf>) = found.into_iter().partition(is_cell);
+    match cells.len() {
+        0 => {}
+        1 => out.extend(cells),
+        _ => out.push(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())),
+    }
+    out
 }
 
 #[cfg(test)]
@@ -149,5 +201,33 @@ mod tests {
         assert_eq!(page(8190, &[]), "http://localhost:8190/");
         assert!(args(&["--port", "x"]).is_err());
         assert!(args(&["--what"]).is_err());
+    }
+
+    #[test]
+    fn a_folder_of_cells_opens_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = |found: Vec<PathBuf>| -> Vec<String> {
+            let name = |f: &PathBuf| f.file_name().unwrap().to_string_lossy().into_owned();
+            found.iter().map(name).collect()
+        };
+        std::fs::write(dir.path().join("set.mbtiles"), "").unwrap();
+        std::fs::write(dir.path().join("A.000"), "").unwrap();
+        // One cell is opened as itself.
+        assert_eq!(names(opened(dir.path())), ["set.mbtiles", "A.000"]);
+        for n in 0..2000 {
+            std::fs::create_dir(dir.path().join(format!("C{n}"))).unwrap();
+            std::fs::write(dir.path().join(format!("C{n}/C{n}.000")), "").unwrap();
+        }
+        let folder = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            names(opened(dir.path())),
+            ["set.mbtiles".to_string(), folder]
+        );
+        assert!(page(8190, &[dir.path().to_path_buf()]).len() < 1000);
     }
 }
