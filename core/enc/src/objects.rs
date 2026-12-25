@@ -147,6 +147,14 @@ impl ObjectsWriter {
             let Some(f) = cell.features.get(item.source) else {
                 continue;
             };
+            // A precautionary area's limit, drawn as lines of its own (items.rs): the area is in
+            // the index itself, and a tap beside its limit isn't in it.
+            if f.class == Some("PRCARE")
+                && matches!(f.geometry, Geometry::Area(_))
+                && matches!(item.shape, tile::Shape::Lines(_))
+            {
+                continue;
+            }
             let chart = match chart_id {
                 Some(id) => id,
                 None => {
