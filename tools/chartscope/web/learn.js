@@ -535,7 +535,7 @@ const STEPS = [
       glide({ x, y, zoom: 7.2 });
     },
     text: () => [
-      p("These are the charts on this computer, all together. Each outline is one chart, and its color says what it's made for, from crossing an ocean to entering a harbor. The colors are listed on the left."),
+      p("These are the charts on this computer, all together. Each outline is one chart, and its color says what it's made for, from crossing an ocean to entering a harbor. The colors are listed on the left. The land and names are there to show you where you are."),
       p("Charts of different scales cover the same water. At each zoom the app uses the most detailed chart that has begun by then. Dashed outlines are charts that come in closer."),
       p("Scroll in slowly and watch them take over."),
     ],
@@ -597,7 +597,7 @@ const STEPS = [
       glide({ x: x0, y: (y0 + y1) / 2, zoom: 12.6 });
     },
     text: () => [
-      p("With What's in them checked, each chart is drawn where the app uses it. The map is at the edge between two charts."),
+      p("With Depths and marks checked, each chart is drawn where the app uses it. The map is at the edge between two charts."),
       p("Follow a depth contour or the coastline across the edge. Charts are surveyed and updated one by one, so they don't always meet exactly."),
       p("Zoom out and in again to compare a coarse chart with the detailed ones over it. A coarse chart is made with fewer depths and a simpler coastline, so it can be read from far out."),
     ],
@@ -623,7 +623,7 @@ function placeToShow(set) {
 /** The path of a step's file. */
 async function tourFile(name) {
   if (name !== "set") return ask("/sample", { name });
-  const folder = await folderOfCharts();
+  const folder = await folderOfCharts(active?.cell ? active : null);
   if (!folder) throw new Error("this part uses the app's charts, and there are none on this computer. Download some in the app first.");
   return folder;
 }

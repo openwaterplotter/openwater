@@ -313,6 +313,7 @@ function inspectCell() {
         return box;
       }));
     if (!here.length) { lit = null; draw(); }
+    parts.splice(1, 0, ...aboutNeighbor(active, clicked));
   } else {
     parts.push(el("p", { className: "muted" }, "Click the map to see the objects there."));
   }

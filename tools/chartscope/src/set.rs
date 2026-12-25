@@ -2,19 +2,27 @@
 //! tiles of it for, so the page can show how charts lie next to and over each other. Read from the
 //! cells themselves by the core's reader and compiler (enc::coverage, enc::compile), so the outlines
 //! are the ones the app decides by; only the titles come from NOAA's catalogue, if it's there.
+//! With each chart goes a small picture of it, its land and a few names, to recognize it by.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use enc::{compile, coverage};
+use enc::{Geometry, Pos, compile, coverage};
 use serde::Serialize;
 
 use crate::files;
 
 /// Cells read at the same time.
 const MOST_THREADS: usize = 8;
+
+/// The land's detail: a chart's longer side over this. About a pixel with the chart filling a
+/// window; closer in, the page can read the whole chart (`/cell`).
+const LAND_STEPS: f64 = 1000.0;
+
+/// Names kept for each chart, those of the largest places.
+const MOST_NAMES: usize = 25;
 
 #[derive(Debug, Serialize)]
 pub struct Set {
@@ -43,6 +51,18 @@ pub struct Chart {
     /// Where it has data (M_COVR): polygons, each its outline and then its holes, as longitude,
     /// latitude, longitude, latitude...
     pub coverage: Vec<Vec<Vec<f64>>>,
+    /// Its land (LNDARE), simplified ([`LAND_STEPS`]): areas as in `coverage`.
+    pub land: Vec<Vec<Vec<f64>>>,
+    /// Its waters, land regions and towns with a name, the largest first.
+    pub names: Vec<Name>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Name {
+    pub name: String,
+    pub water: bool,
+    pub lon: f64,
+    pub lat: f64,
 }
 
 /// A cell the app can't use, or whose outline is missing.
@@ -121,7 +141,72 @@ fn chart(file: &files::Entry) -> Result<Chart, String> {
         update: cell.id.update,
         zooms: [*zooms.start(), *zooms.end()],
         coverage,
+        land: land(&cell),
+        names: names(&cell),
     })
+}
+
+fn land(cell: &enc::Cell) -> Vec<Vec<Vec<f64>>> {
+    let [w, s, e, n] = coverage::bbox(&coverage::of_cell(cell));
+    let most = (e - w).max(n - s) / LAND_STEPS;
+    cell.features
+        .iter()
+        .filter(|f| f.class == Some("LNDARE"))
+        .filter_map(|f| match &f.geometry {
+            Geometry::Area(rings) => Some(rings),
+            _ => None,
+        })
+        .map(|rings| rings.iter().filter_map(|r| simplified(r, most)).collect())
+        .filter(|rings: &Vec<_>| !rings.is_empty())
+        .collect()
+}
+
+/// A ring without the corners that stray less than `most` degrees; None if nothing is left of it.
+fn simplified(ring: &[Pos], most: f64) -> Option<Vec<f64>> {
+    // Longitudes as wide as they are on the map.
+    let wide = ring.first()?.lat.to_radians().cos().max(0.01);
+    let points: Vec<(f64, f64)> = ring.iter().map(|p| (p.lon * wide, p.lat)).collect();
+    let kept = enc::tile::simplify_ring(&points, most);
+    // About 1 m: shorter to send.
+    let round = |v: f64| (v * 1e5).round() / 1e5;
+    // Three corners and the first again.
+    (kept.len() >= 4).then(|| {
+        kept.iter()
+            .flat_map(|(x, y)| [round(x / wide), round(*y)])
+            .collect()
+    })
+}
+
+fn names(cell: &enc::Cell) -> Vec<Name> {
+    let mut found: Vec<(f64, Name)> = cell
+        .features
+        .iter()
+        .filter(|f| matches!(f.class, Some("SEAARE" | "LNDRGN" | "BUAARE")))
+        .filter_map(|f| {
+            let name = f.attr("OBJNAM")?.trim();
+            let (size, at) = match &f.geometry {
+                Geometry::Area(rings) => {
+                    let [w, s, e, n] = coverage::bbox(std::slice::from_ref(rings));
+                    ((e - w) * (n - s), coverage::label_point(rings)?)
+                }
+                Geometry::Point(p) => (0.0, *p),
+                _ => return None,
+            };
+            let name = Name {
+                name: name.to_string(),
+                water: f.class == Some("SEAARE"),
+                lon: at.lon,
+                lat: at.lat,
+            };
+            (!name.name.is_empty()).then_some((size, name))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // A place in several parts has its name on each.
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|(_, n)| seen.insert(n.name.clone()));
+    found.truncate(MOST_NAMES);
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Chart titles by name, from the catalogue the app keeps next to its `cells` folder. Empty without
@@ -178,6 +263,22 @@ mod tests {
         assert_eq!(a.coverage.len(), outline.len());
         assert_eq!(a.coverage[0][0].len(), outline[0][0].len() * 2);
         assert_eq!(a.coverage[0][0][0], outline[0][0][0].lon);
+
+        // West Seattle is on it, in fewer points than the chart has; and Elliott Bay's name.
+        let points = |rings: &[Vec<Pos>]| rings.iter().map(Vec::len).sum::<usize>();
+        let whole: usize = app
+            .features
+            .iter()
+            .filter(|f| f.class == Some("LNDARE"))
+            .map(|f| match &f.geometry {
+                Geometry::Area(rings) => points(rings),
+                _ => 0,
+            })
+            .sum();
+        let sent: usize = a.land.iter().flatten().map(|ring| ring.len() / 2).sum();
+        assert!(sent > 50 && sent < whole, "{sent} of {whole}");
+        let bay = a.names.iter().find(|n| n.name == "Elliott Bay");
+        assert!(bay.is_some_and(|n| n.water), "{:?}", a.names);
 
         assert!(read(&dir.path().join("missing")).is_err());
     }

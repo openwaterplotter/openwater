@@ -503,7 +503,7 @@ pub(crate) fn simplify(points: &[P], tol: f64) -> Vec<P> {
 }
 
 /// Simplify a closed ring, keeping it closed (split at the point farthest from the start).
-pub(crate) fn simplify_ring(ring: &[P], tol: f64) -> Vec<P> {
+pub fn simplify_ring(ring: &[P], tol: f64) -> Vec<P> {
     let Some(&start) = ring.first() else {
         return Vec::new();
     };

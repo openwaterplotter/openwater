@@ -45,7 +45,8 @@ With an MBTiles file in the window:
 - **Zoom levels:** tiles and sizes by zoom. A row shows that level's tiles whatever the map's zoom; its largest
   tile's size goes to that tile.
 - **The map** draws each tile's own shapes, without the app's symbols. Its zoom is the app's (MapLibre's, 512-pixel
-  tiles). With too many tiles on screen it shows their sizes instead: darker is larger.
+  tiles). With too many tiles on screen for the chosen level it draws a coarser one, and says so; **Tile sizes** then
+  colors the chosen level's tiles by size, darker for larger.
 - **A click** lists the features there and everything in the tile, with their properties. The place stays chosen when
   the level changes, so the same spot can be compared from zoom to zoom.
 - **Past the edge** draws the clicked tile's shapes where they go past its edge (the compiler's buffer).
@@ -57,6 +58,8 @@ With an ENC cell (open its `.000` file; the app keeps its cells in `charts/cells
 - **Updates:** the files next to the cell, and why one isn't used. Uncheck **Apply** to see the chart without them.
 - **The map** draws every object plainly, in the color of the tile layer it goes to. Only what covers the cell like a
   mosaic (S-57's Group 1: depth areas, land...) is filled. Depths are in meters.
+- **Charts around it** shows the land, outlines and names of the charts next to it, with a coarser chart's land beyond
+  them. A click on one of them says which chart it is, and **Look inside**, or a double-click, goes there.
 - **A click** lists the objects there, with their attributes. It says so when the app doesn't read an object's class, or
   reads it as another. **In the cell** lists them all by class; a click on one goes to it.
 - **Fade below SCAMIN** fades what the chart itself says to hide at the map's zoom, before any of the compiler's rules.
@@ -65,10 +68,13 @@ With an ENC cell (open its `.000` file; the app keeps its cells in `charts/cells
 looked at, or a folder opened with **All ENC cells together**.
 - **The map** has each chart's outline (M_COVR), in a color for its intended use, layered as the app does it: at each
   place the most detailed chart whose first zoom has come. Dashed ones come in closer. **Charts for zoom** stays on one
-  zoom's charts while the map moves. **What's in them** draws the charts themselves, each where it's used.
+  zoom's charts while the map moves.
+- **Land and names** show what a chart covers: its own land, simplified, and its largest named waters, land regions and
+  towns. Paler where no chart is used yet at that zoom. **Depths and marks** draws the charts themselves, each where
+  it's used, with up to 12 on screen.
 - **A click** lists the charts that cover the place and which one the app uses at each zoom, and chooses that chart.
 - **The chosen chart:** its neighbors of the same use and which way they lie, the coarser charts over the same water, and
-  the more detailed ones inside it. **Zoom to chart** fits it on the map; **Look inside** shows it by itself, and
+  the more detailed ones inside it. **Zoom to chart** fits it on the map; **Look inside** (or a double-click on the map) shows it by itself, and
   **All charts** comes back.
 
 The rule is the compiler's (`compile_with`), but by chart only. In the app a layer that the detailed chart shows only

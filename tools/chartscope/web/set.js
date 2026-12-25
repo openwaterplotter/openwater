@@ -16,6 +16,8 @@ const USES = {
 };
 const useOf = (chart) => (USES[chart.intended_use] ?? ["Other"])[0];
 const useColor = (chart) => (USES[chart.intended_use] ?? [, "#868e96"])[1];
+/** A chart's picture: its water and land, and their names. */
+const PICTURE = { water: "#e3eff8", land: "#ecdcae", coast: "#b39a55", waterName: "#33688f", landName: "#6b5a26" };
 
 /** Charts drawn with what's in them: at most this many on screen, and kept once read. */
 const MOST_CONTENTS = 12;
@@ -24,16 +26,18 @@ const MOST_CONTENTS_KEPT = 30;
 const NEXT_TO = 50;
 /** Points along each side of a chart's box when working out how much of it another covers. */
 const SAMPLES = 12;
+/** A chart's place names are shown once it's this wide or high on screen, in pixels. */
+const NAMES_FROM = 220;
 
 const isSet = (path) => !isCell(path) && !/\.mbtiles$/i.test(path);
 const chartScale = (chart) => `1:${chart.scale.toLocaleString()}`;
 
-/** Sets asked for, by folder, until they're closed. */
+/** Sets asked for, by folder, until they're closed: { charts, unread }, the charts ready to draw. */
 const setsRead = new Map();
 
 function askSet(folder) {
   if (!setsRead.has(folder)) {
-    const asked = ask("/set", { folder });
+    const asked = ask("/set", { folder }).then(({ charts, unread }) => ({ charts: charts.map(readyChart), unread }));
     asked.catch(() => setsRead.delete(folder));
     setsRead.set(folder, asked);
   }
@@ -44,14 +48,15 @@ async function readSet(file) {
   const { charts, unread } = await askSet(file.path);
   if (!charts.length) throw new Error("There are no ENC cells in this folder that can be read.");
   file.name = "All charts";
-  file.set = { charts: charts.map(readyChart), unread, selected: null, pointed: null, clicked: null };
+  file.set = { charts, unread, selected: null, pointed: null, clicked: null };
   file.info = { size: charts.reduce((sum, c) => sum + c.size, 0) };
   file.layers = [...new Set(file.set.charts.map(useOf))];
 }
 
 /** A chart with its outline as it's drawn (in a cell's units, from its corner) and as it's searched. */
 function readyChart(chart) {
-  const rings = chart.coverage.flat().map((ring) => ring.map((v, i) => (i % 2 ? yOf(v) : xOf(v))));
+  const inWorld = (areas) => areas.flat().map((ring) => ring.map((v, i) => (i % 2 ? yOf(v) : xOf(v))));
+  const rings = inWorld(chart.coverage);
   const box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const ring of rings) {
     for (let i = 0; i < ring.length; i += 2) {
@@ -62,8 +67,9 @@ function readyChart(chart) {
     }
   }
   const corner = { x: box[0], y: box[1] };
-  const parts = rings.map((ring) => ring.map((v, i) => (v - (i % 2 ? corner.y : corner.x)) * UNITS));
-  return { ...chart, file: chart.path, rings, box, corner, path: pathOf({ parts }), samples: null, contents: null };
+  const drawn = (rings) => pathOf({ kind: "polygon", parts: rings.map((ring) => ring.map((v, i) => (v - (i % 2 ? corner.y : corner.x)) * UNITS)) });
+  const names = chart.names.map((n) => ({ ...n, x: xOf(n.lon), y: yOf(n.lat) }));
+  return { ...chart, file: chart.path, rings, box, corner, path: drawn(rings), land: drawn(inWorld(chart.land)), names, samples: null, contents: null };
 }
 
 const within = (box, x, y) => box[0] <= x && x <= box[2] && box[1] <= y && y <= box[3];
@@ -206,29 +212,35 @@ function paintSet(file, dpr) {
   const contents = wanted && used.size <= MOST_CONTENTS;
   const alpha = g.globalAlpha;
   g.save();
-  for (const chart of drawn) {
+  const large = (c) => Math.max(c.box[2] - c.box[0], c.box[3] - c.box[1]) * scale >= 6;
+  const later = here.filter((c) => !begun(c, z) && large(c));
+  // Paler, those that come at a closer zoom: seen where no other chart is used yet.
+  for (const chart of later) {
     const px = intoCell(chart, dpr);
     g.fillStyle = "#fff";
     g.fill(chart.path, "evenodd");
+    g.globalAlpha = alpha * 0.45;
+    paintPicture(chart, px);
+    g.globalAlpha = alpha;
+  }
+  for (const chart of drawn) {
+    const px = intoCell(chart, dpr);
     const cell = contents && used.has(chart) ? contentsOf(chart) : null;
     if (cell?.cell) {
+      g.fillStyle = "#fff";
+      g.fill(chart.path, "evenodd");
       g.save();
       g.clip(chart.path, "evenodd");
       paintCell(cell, dpr);
       g.restore();
     } else {
-      g.fillStyle = useColor(chart);
-      g.globalAlpha = alpha * 0.2;
-      g.fill(chart.path, "evenodd");
-      g.globalAlpha = alpha;
+      paintPicture(chart, px);
     }
     g.strokeStyle = useColor(chart);
     g.lineWidth = 1.5 * px;
     g.stroke(chart.path);
   }
-  // Those that come at a closer zoom.
-  for (const chart of here) {
-    if (begun(chart, z) || Math.max(chart.box[2] - chart.box[0], chart.box[3] - chart.box[1]) * scale < 6) continue;
+  for (const chart of later) {
     const px = intoCell(chart, dpr);
     g.strokeStyle = useColor(chart);
     g.globalAlpha = alpha * 0.6;
@@ -241,14 +253,26 @@ function paintSet(file, dpr) {
   if (file === active) paintChosen(set, dpr);
   g.restore();
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintNames(used, scale);
+  const taken = paintNames(used, scale);
+  paintPlaces(used, scale, taken);
   if (file === active && clicked) paintClick(scale);
   const count = `${used.size} chart${used.size === 1 ? "" : "s"} used on screen at zoom ${z}.`;
   if (!wanted) return count;
-  if (!contents) return `${count} Zoom in to see what's in them (up to ${MOST_CONTENTS}).`;
+  if (!contents) return `${count} Zoom in to see their depths and marks (up to ${MOST_CONTENTS} charts).`;
   const problems = [...used.keys()].filter((c) => c.contents?.error).length;
   const reading = [...used.keys()].filter((c) => !c.contents?.cell && !c.contents?.error).length;
   return [count, reading ? `Reading ${reading}…` : "", problems ? `${problems} can't be read.` : ""].filter(Boolean).join(" ");
+}
+
+/** A chart's water and land. */
+function paintPicture(chart, px) {
+  g.fillStyle = PICTURE.water;
+  g.fill(chart.path, "evenodd");
+  g.fillStyle = PICTURE.land;
+  g.fill(chart.land, "evenodd");
+  g.strokeStyle = PICTURE.coast;
+  g.lineWidth = 0.7 * px;
+  g.stroke(chart.land);
 }
 
 /** The chosen chart, its neighbors, and the one pointed at in the panel. */
@@ -257,7 +281,7 @@ function paintChosen(set, dpr) {
     g.strokeStyle = g.fillStyle = "#0b6bcb";
     for (const { chart } of relativesOf(set, set.selected).next) {
       const px = intoCell(chart, dpr);
-      // Not over what's in it, whose colors mean something.
+      // Not over all that's in it, whose colors mean something.
       g.globalAlpha = $("contents").checked ? 0 : 0.12;
       g.fill(chart.path, "evenodd");
       g.globalAlpha = 1;
@@ -274,7 +298,8 @@ function paintChosen(set, dpr) {
   if (set.pointed) outline(set.pointed.path, intoCell(set.pointed, dpr));
 }
 
-/** Names and scales, each where its chart is used, near the middle of that. */
+/** Charts' names and scales, each where its chart is used, near the middle of that. Returns the
+ *  boxes on screen they take up. */
 function paintNames(used, scale) {
   g.textAlign = "center";
   g.textBaseline = "middle";
@@ -300,6 +325,36 @@ function paintNames(used, scale) {
     g.fillText(chartScale(chart), x, y + 8);
   }
   g.textAlign = "start";
+  return taken;
+}
+
+/** The names of waters, land and towns, each from the chart used there, where there's room. */
+function paintPlaces(used, scale, taken) {
+  g.font = "italic 12px system-ui, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineJoin = "round";
+  g.lineWidth = 3;
+  g.strokeStyle = "rgba(255,255,255,.85)";
+  const charts = [...used.keys()].sort((a, b) => b.scale - a.scale);
+  const written = new Set();
+  for (const chart of charts) {
+    if (Math.max(chart.box[2] - chart.box[0], chart.box[3] - chart.box[1]) * scale < NAMES_FROM) continue;
+    for (const { name, water, x: wx, y: wy } of chart.names) {
+      const x = canvas.clientWidth / 2 + (wx - view.x) * scale;
+      const y = canvas.clientHeight / 2 + (wy - view.y) * scale;
+      if (written.has(name) || x < 0 || y < 0 || x > canvas.clientWidth || y > canvas.clientHeight) continue;
+      const half = g.measureText(name).width / 2 + 4;
+      const box = [x - half, y - 8, x + half, y + 8];
+      if (taken.some((t) => meet(t, box)) || charts.findLast((c) => covers(c, wx, wy)) !== chart) continue;
+      taken.push(box);
+      written.add(name);
+      g.strokeText(name, x, y);
+      g.fillStyle = water ? PICTURE.waterName : PICTURE.landName;
+      g.fillText(name, x, y);
+    }
+  }
+  g.textAlign = "start";
 }
 
 function paintClick(scale) {
@@ -312,6 +367,99 @@ function paintClick(scale) {
   cross.lineTo(x, y + 9);
   outline(cross, 1);
 }
+
+// ---- around a cell that's looked at by itself ----
+
+/** A cell's name as the set has it. */
+const ownName = (file) => file.info.name.replace(/\.000$/, "");
+
+/** Finds the charts around a cell, for paintAround(). Without them the cell is shown alone. */
+async function readAround(file) {
+  if (file.around || !$("around").checked) return;
+  const folder = await folderOfCharts(file).catch(() => null);
+  if (!folder) return;
+  file.around = (await askSet(folder)).charts;
+  if (file === active) { draw(); inspect(); }
+}
+
+/** The charts to show around a cell, coarsest first: those of its own use, and under them the
+ *  coarser ones for the land further away. */
+const isNext = (file, chart) => chart.intended_use === file.info.intended_use;
+const chartsAround = (file) => (!$("around").checked ? [] : (file.around ?? [])
+  .filter((c) => c.name !== ownName(file) && (isNext(file, c) || c.scale > file.info.scale)));
+
+function paintAround(file, dpr) {
+  const seen = worldOnScreen();
+  const charts = chartsAround(file).filter((c) => meet(c.box, seen));
+  if (!charts.length) return;
+  g.save();
+  for (const chart of charts) {
+    const px = intoCell(chart, dpr);
+    g.globalAlpha = 1;
+    g.fillStyle = "#fff";
+    g.fill(chart.path, "evenodd");
+    g.globalAlpha = 0.6;
+    paintPicture(chart, px);
+    if (!isNext(file, chart)) continue;
+    g.globalAlpha = 1;
+    g.strokeStyle = useColor(chart);
+    g.lineWidth = px;
+    g.stroke(chart.path);
+  }
+  // The cell's own place, for what paintCell() draws there.
+  const px = intoCell(file.cell, dpr);
+  g.globalAlpha = 1;
+  for (const o of file.cell.classes.get("M_COVR") ?? []) {
+    if (!o.path || attribute(o, "CATCOV")?.trim() !== "1") continue;
+    g.fillStyle = "#fff";
+    g.fill(o.path, "evenodd");
+    g.strokeStyle = "#0b6bcb";
+    g.lineWidth = 5 * px;
+    g.stroke(o.path);
+  }
+  g.restore();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Its own chart counts too, so nothing is written over it.
+  const own = file.around.filter((c) => c.name === ownName(file));
+  const used = usedOnScreen([...charts, ...own]);
+  for (const chart of [...used.keys()]) if (!isNext(file, chart) || own.includes(chart)) used.delete(chart);
+  const scale = TILE_PX * 2 ** view.zoom;
+  paintPlaces(used, scale, paintNames(used, scale));
+}
+
+/** The chart shown at a place beside the cell; none in the cell itself. */
+function neighborAt(file, { x, y }) {
+  const own = file.around?.find((c) => c.name === ownName(file));
+  return own && covers(own, x, y) ? undefined : chartsAround(file).findLast((c) => covers(c, x, y));
+}
+
+/** For a click beside the cell: which chart is there, and the way into it. */
+function aboutNeighbor(file, at) {
+  const chart = neighborAt(file, at);
+  if (!chart) return [];
+  const inside = el("button", { onclick: () => openFile(chart.file, true) }, "Look inside");
+  inside.dataset.tip = `Shows ${chart.name} in place of ${ownName(file)}, with the charts around it. Double-clicking it on the map does the same.`;
+  return [
+    el("p", {}, `Outside ${ownName(file)}. ${isNext(file, chart) ? "The chart next to it here" : "The most detailed chart here with less detail than this one"} is:`),
+    el("h1", {}, chart.name),
+    el("p", {}, [chart.title, `${useOf(chart)}, ${chartScale(chart)}`].filter(Boolean).join(" · ")),
+    el("div", { className: "row" }, inside),
+  ];
+}
+
+/** Looks inside the chart under a double-click: a neighbor, or among all charts the one used there. */
+canvas.ondblclick = (e) => {
+  const at = worldAt(e.offsetX, e.offsetY);
+  const chart = active?.cell ? neighborAt(active, at)
+    : active?.set ? usedOf(chartsAt(active.set, at), setZoom()) : null;
+  if (chart) openFile(chart.file, true);
+};
+
+$("around").onchange = () => {
+  if (active?.cell) readAround(active);
+  draw();
+  inspect();
+};
 
 /** Charts whose contents were read, the last used at the end. */
 let contentsKept = [];
@@ -457,7 +605,7 @@ function aboutChart(set, chart) {
   const go = el("button", { onclick: () => { goToChart(chart); draw(); } }, "Zoom to chart");
   go.dataset.tip = "Moves the map so this whole chart fits in it. All the other charts stay on the map.";
   const inside = el("button", { onclick: () => openFile(chart.file, true) }, "Look inside");
-  inside.dataset.tip = "Shows this chart by itself, with everything in it: buoys, depths, land and so on. Click one to read what the chart says about it. To come back, click All charts at the top left.";
+  inside.dataset.tip = "Shows this chart by itself, with everything in it: buoys, depths, land and so on. Click one to read what the chart says about it. To come back, click All charts at the top left. Double-clicking a chart on the map does the same.";
   const facts = [["Scale", chartScale(chart)], ["Intended use", `${chart.intended_use}, ${useOf(chart).toLowerCase()}`],
     ["Edition", `${chart.edition}, update ${chart.update}`], ["In the app's tiles", `zoom ${chart.zooms.join(" to ")}`]];
   const list = (title, tip, items, none, row) => [
@@ -492,13 +640,13 @@ function folderAround(path) {
   return parts.slice(0, own ? -2 : -1).join(path.includes("\\") ? "\\" : "/");
 }
 
-/** The folder of charts to show: the set that's open, the one around the cell being looked at, or
- *  the app's. None: no charts on this computer. */
-async function folderOfCharts() {
+/** The folder of charts to show: the set that's open, the one around a cell, or the app's. None: no
+ *  charts on this computer. */
+async function folderOfCharts(cell) {
   const open = files.find((f) => f.set);
   if (open) return open.path;
   const folders = [
-    ...(active?.cell ? [folderAround(active.path)] : []),
+    ...(cell ? [folderAround(cell.path)] : []),
     ...(await ask("/places")).filter((p) => /ENC cells$/.test(p.name)).map((p) => p.path),
   ];
   for (const folder of folders) {
@@ -514,7 +662,7 @@ $("all-charts").onclick = async () => {
   const from = active?.cell ? active : null;
   $("all-charts").disabled = true;
   try {
-    const folder = await folderOfCharts();
+    const folder = await folderOfCharts(from);
     if (!folder) {
       await $("open").onclick();
       $("dialog-error").textContent = "There are no ENC cells of the app's on this computer yet. Download charts in the app, or open a folder with cells.";
@@ -523,7 +671,7 @@ $("all-charts").onclick = async () => {
     const known = files.find((f) => f.path === folder);
     if (known) choose(known);
     else await openFile(folder, true);
-    const chart = from && active.set?.charts.find((c) => c.file === from.path || c.name === from.name.replace(/\.000$/, ""));
+    const chart = from && active.set?.charts.find((c) => c.file === from.path || c.name === ownName(from));
     if (!chart) return;
     clicked = null;
     chooseChart(chart);

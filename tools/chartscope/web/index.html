@@ -196,7 +196,9 @@
     <label id="level-label"><span id="level-words"></span> <select id="level"></select></label>
     <label id="past-label" data-tip="Shapes run a little past their tile's edge, so neighboring tiles join with no gap. This draws that extra part for the clicked tile.">
       <input type="checkbox" id="past"> Past the edge</label>
-    <label id="contents-label" hidden data-tip="Draws the depths, land, marks and the rest of each chart where the app uses it, so you can follow a depth contour or a coastline from one chart into the next."><input type="checkbox" id="contents"> What's in them</label>
+    <label id="sizes-label" hidden data-tip="Colors each tile of the chosen zoom by its size: darker is larger. For finding heavy tiles."><input type="checkbox" id="sizes"> Tile sizes</label>
+    <label id="contents-label" hidden data-tip="Draws everything in each chart where the app uses it: depths, buoys, the exact coastline and the rest. Without it you see a simple picture of the land. Works with up to 12 charts on screen."><input type="checkbox" id="contents"> Depths and marks</label>
+    <label id="around-label" hidden data-tip="Shows the land and outlines of the charts next to this one, with a coarser chart's land beyond them. Double-click one of them to look inside it."><input type="checkbox" id="around" checked> Charts around it</label>
     <label id="fade-label"><input type="checkbox" id="fade" checked> <span id="fade-words"></span></label>
   </div>
   <div id="note"></div>

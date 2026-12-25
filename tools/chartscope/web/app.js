@@ -8,8 +8,10 @@
 "use strict";
 
 const TILE_PX = 512;
-/** More tiles than this on screen: their sizes are shown instead of their contents. */
+/** More tiles than this on screen: a coarser level's are drawn in their place. */
 const MOST_DRAWN = 150;
+/** Tiles' sizes, in a color that isn't water's or land's. */
+const SIZE_COLOR = "#7048e8";
 /** Tiles kept per file, read ones and missing ones. */
 const MOST_KEPT = 600;
 /** How far from a point or a line a click still finds it, in pixels. */
@@ -103,6 +105,7 @@ async function openFile(path, show = false) {
   try {
     if (isCell(path)) {
       await readCell(file);
+      readAround(file);
     } else if (isSet(path)) {
       await readSet(file);
     } else {
@@ -140,7 +143,11 @@ function choose(file, go = false) {
   lit = null;
   listFiles();
   aboutFile();
-  if (file && go) goTo(boxOf(file));
+  if (file && go) {
+    goTo(boxOf(file));
+    // With some of what's next to it.
+    if (file.cell && $("around").checked) view.zoom = clampZoom(view.zoom - 0.4);
+  }
   draw();
   inspect();
 }
@@ -234,7 +241,7 @@ function aboutFile() {
   $("level-words").textContent = set ? "Charts for zoom" : "Tiles of zoom";
   $("level-label").dataset.tip = set ? SET_FACTS.level : FACTS.level;
   $("set-part").hidden = $("contents-label").hidden = !set;
-  $("cell-part").hidden = !cell;
+  $("cell-part").hidden = $("around-label").hidden = !cell;
   $("layers-words").textContent = set ? "Charts by use" : cell ? "Object classes" : "Layers";
   $("layers-words").dataset.tip = set ? SET_FACTS.layers : cell ? CELL_FACTS.classes : FACTS.layers;
   $("fade-words").textContent = cell || set ? "Fade below SCAMIN" : "Fade below minz";
@@ -438,9 +445,11 @@ function paint() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   let note = "";
+  $("sizes-label").hidden = true;
   // Pictures and a set of charts underneath, as they'd hide the rest, and the active file on top.
   const rank = (f) => (f.set ? 0 : f === active ? 2 : f.cell || f.info.format === "vector" ? 1 : 0);
   const drawn = files.filter((f) => f.shown && f.info).sort((a, b) => rank(a) - rank(b));
+  if (active?.cell && active.shown) paintAround(active, dpr);
   for (const file of drawn) {
     if (file.cell) {
       g.globalAlpha = file.opacity;
@@ -459,12 +468,11 @@ function paint() {
     if (z === null) continue;
     const s = onScreen(z);
     g.globalAlpha = file.opacity;
-    if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) <= MOST_DRAWN) {
-      for (let y = s.y0; y <= s.y1; y++) {
-        for (let x = s.x0; x <= s.x1; x++) paintTile(file, tileOf(file, z, x, y), dpr);
-      }
-    } else if (file === active) {
-      note = paintSizes(file, z, s);
+    if (countOf(s) <= MOST_DRAWN) {
+      paintBlock(file, z, s, dpr);
+    } else {
+      const words = paintMany(file, z, s, dpr);
+      if (file === active) note = words;
     }
     g.globalAlpha = 1;
   }
@@ -534,8 +542,48 @@ function paintTile(file, tile, dpr) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-/** Too many tiles to draw: a box for each one there is, darker for a larger one. */
-function paintSizes(file, z, s) {
+const countOf = (s) => (s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1);
+
+function paintBlock(file, z, s, dpr) {
+  for (let y = s.y0; y <= s.y1; y++) {
+    for (let x = s.x0; x <= s.x1; x++) paintTile(file, tileOf(file, z, x, y), dpr);
+  }
+}
+
+/** The level to draw in place of one with too many tiles on screen: the map's own zoom, or the
+ *  nearest to it that the file has. None if that has too many as well. */
+function standInFor(file, z) {
+  const coarser = file.info.zooms.map((l) => l.z).filter((l) => l < z);
+  const own = coarser.findLast((l) => l <= view.zoom) ?? coarser[0];
+  return own !== undefined && countOf(onScreen(own)) <= MOST_DRAWN ? own : null;
+}
+
+/** A block with room for too many tiles to draw. Few of them may be in the file, as with one chart
+ *  seen from far out: those are drawn. Else a coarser level is; its tiles' sizes too, when wanted or
+ *  when there's no such level. */
+function paintMany(file, z, s, dpr) {
+  const standIn = standInFor(file, z);
+  const few = file.info.zooms.find((l) => l.z === z).tiles <= MOST_DRAWN;
+  const withSizes = $("sizes").checked || standIn === null;
+  if (few || withSizes) askSizes(file, z, s);
+  const { sizes } = file;
+  if (few && sizes.z === z && !sizes.error) {
+    for (const t of sizes.tiles) paintTile(file, tileOf(file, z, t.x, t.y), dpr);
+    return "";
+  }
+  if (file === active && standIn !== null) $("sizes-label").hidden = false;
+  const paintStandIn = () => { if (standIn !== null) paintBlock(file, standIn, onScreen(standIn), dpr); };
+  // Under shapes, so they stay clear; over a picture, which would hide it.
+  const under = file.info.format === "vector";
+  if (!under) paintStandIn();
+  const words = withSizes ? paintSizes(file, z) : "";
+  if (under) paintStandIn();
+  if (standIn === null) return words && `Too many tiles to draw. ${words} Zoom in to see what's in them.`;
+  return [`Zoom ${z} has too many tiles here to draw, so this is zoom ${standIn}. Zoom in to see zoom ${z}.`, words].filter(Boolean).join(" ");
+}
+
+/** Asks for the sizes of a block's tiles, unless they're here or on their way. */
+function askSizes(file, z, s) {
   const block = `${z}/${s.x0}/${s.x1}/${s.y0}/${s.y1}`;
   if (file.sizes?.block !== block) {
     // The last ones stay until these come. One request at a time while the map moves.
@@ -548,20 +596,24 @@ function paintSizes(file, z, s) {
         .finally(draw);
     }
   }
+}
+
+/** A box for each tile there is, darker for a larger one. */
+function paintSizes(file, z) {
   if (file.sizes.error) return file.sizes.error;
-  if (file.sizes.z !== z) return "Reading…";
+  if (file.sizes.z !== z) return "Reading the tiles' sizes…";
   const largest = file.info.zooms.find((l) => l.z === z).largest.bytes;
   const alpha = g.globalAlpha;
-  g.fillStyle = "#0b6bcb";
+  g.fillStyle = SIZE_COLOR;
   for (const t of file.sizes.tiles) {
     const { left, top, size } = placeOf(z, t.x, t.y);
-    g.globalAlpha = alpha * (0.12 + 0.75 * Math.sqrt(t.bytes / largest));
+    g.globalAlpha = alpha * (0.06 + 0.5 * Math.sqrt(t.bytes / largest));
     g.fillRect(left, top, Math.max(1, size - 0.5), Math.max(1, size - 0.5));
   }
   g.globalAlpha = alpha;
   // MOST_LISTED in src/mbtiles.rs.
   const cut = file.sizes.tiles.length >= 20000 ? " Only the first 20,000 are shown." : "";
-  return `Too many tiles to draw their contents: darker is larger (up to ${bytes(largest)}).${cut} Zoom in to see them.`;
+  return `Purple shows zoom ${z}'s tiles: darker is larger (up to ${bytes(largest)}).${cut}`;
 }
 
 function paintGrid(z) {
@@ -578,7 +630,7 @@ function paintGrid(z) {
         g.fillStyle = "rgba(0,0,0,.06)";
         g.fillRect(left, top, size, size);
       }
-      g.strokeStyle = "rgba(0,0,0,.35)";
+      g.strokeStyle = size < 48 ? "rgba(0,0,0,.1)" : "rgba(0,0,0,.35)";
       g.lineWidth = 1;
       g.strokeRect(left, top, size, size);
       if (size < 110) continue;
@@ -841,6 +893,7 @@ canvas.addEventListener("wheel", (e) => {
 
 $("level").onchange = (e) => setLevel(e.target.value === "" ? null : Number(e.target.value));
 $("past").onchange = draw;
+$("sizes").onchange = draw;
 $("fade").onchange = draw;
 $("all").onclick = () => { active.hidden.clear(); listLayers(); draw(); inspect(); };
 $("none").onclick = () => { active.hidden = new Set(active.layers); listLayers(); draw(); inspect(); };
