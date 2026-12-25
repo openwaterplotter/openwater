@@ -1,4 +1,4 @@
-# The checks every change gets (NFR-MNT-003, NFR-MNT-006): the Rust core and chartsim (format,
+# The checks every change gets (NFR-MNT-003, NFR-MNT-006): the Rust core and its tools (format,
 # lints, tests), dependency licences and licence notices, the Android app's unit tests, and the
 # desktop app's build on Linux with its QML tests. The same commands run locally: see
 # CONTRIBUTING.md.
@@ -24,7 +24,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Rust, raised on purpose: a new release's lints don't turn every open pull request red the
-  # day it comes out. The same as `rust-version` in core/Cargo.toml and sim/Cargo.toml.
+  # day it comes out. The same as `rust-version` in the Cargo.toml of core/, sim/ and
+  # tools/chartscope/.
   RUST_VERSION: "1.99.1"
 
 jobs:
@@ -42,18 +43,22 @@ jobs:
           workspaces: |
             core
             sim
+            tools/chartscope
       - name: Format
         run: |
           cargo fmt --manifest-path core/Cargo.toml --all --check
           cargo fmt --manifest-path sim/Cargo.toml --check
+          cargo fmt --manifest-path tools/chartscope/Cargo.toml --check
       - name: Lints
         run: |
           cargo clippy --manifest-path core/Cargo.toml --locked --all-targets -- -D warnings
           cargo clippy --manifest-path sim/Cargo.toml --locked --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/chartscope/Cargo.toml --locked --all-targets -- -D warnings
       - name: Tests
         run: |
           cargo test --manifest-path core/Cargo.toml --locked
           cargo test --manifest-path sim/Cargo.toml --locked
+          cargo test --manifest-path tools/chartscope/Cargo.toml --locked
       - name: Fuzz targets build (hard rule 5)
         # Each fuzz crate is a workspace of its own, which the steps above skip; checked here on
         # stable so an API change that breaks a target fails CI. Running them: docs/dev/fuzzing.md.
@@ -96,9 +101,11 @@ jobs:
           tool: cargo-deny
       - name: Dependency licences (core/deny.toml)
         run: cargo deny --manifest-path core/Cargo.toml check licenses bans sources
-      # chartsim isn't shipped, but contributors build and run it: the same rules.
-      - name: chartsim's dependency licences
-        run: cargo deny --manifest-path sim/Cargo.toml --config core/deny.toml check licenses bans sources
+      # chartsim and chartscope aren't shipped, but contributors build and run them: the same rules.
+      - name: The tools' dependency licences
+        run: |
+          cargo deny --manifest-path sim/Cargo.toml --config core/deny.toml check licenses bans sources
+          cargo deny --manifest-path tools/chartscope/Cargo.toml --config core/deny.toml check licenses bans sources
       - name: Every file's licence (REUSE.toml)
         run: pipx run --spec 'reuse[charset-normalizer]' reuse lint
       - name: Desktop and Pi notices are up to date
@@ -120,6 +127,7 @@ jobs:
           tool: cargo-deny
       - run: cargo deny --manifest-path core/Cargo.toml check advisories
       - run: cargo deny --manifest-path sim/Cargo.toml --config core/deny.toml check advisories
+      - run: cargo deny --manifest-path tools/chartscope/Cargo.toml --config core/deny.toml check advisories
 
   android:
     name: Android unit tests

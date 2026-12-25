@@ -899,12 +899,13 @@ fn light_descriptions(cell: &Cell) -> std::collections::HashMap<(i64, i64), Stri
 /// SCAMIN ("show only at scales larger than 1:SCAMIN") as a fractional zoom level.
 /// Map scale at zoom z is about 1 : 559,082,264 * cos(latitude) / 2^z (256-pixel tiles at
 /// the standard 0.28 mm pixel), so z = log2(559,082,264 * cos(lat) / SCAMIN).
-pub(super) fn scamin_zoom(f: &Feature, lat: f64) -> Option<f64> {
+pub fn scamin_zoom(f: &Feature, lat: f64) -> Option<f64> {
     let scamin = f.number("SCAMIN").filter(|s| *s > 0.0)?;
     Some((559_082_264.0 * lat.to_radians().cos() / scamin).log2())
 }
 
-fn centre_lat(cell: &Cell) -> f64 {
+/// The latitude [`scamin_zoom`] is worked out at, one for the whole cell.
+pub fn centre_lat(cell: &Cell) -> f64 {
     let lats: Vec<f64> = cell
         .features
         .iter()

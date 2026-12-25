@@ -13,7 +13,7 @@
 
 mod items;
 
-pub use items::items;
+pub use items::{centre_lat, items, scamin_zoom};
 
 use crate::symbols::MarkSymbol;
 use crate::{Cell, Feature, Geometry};
@@ -500,7 +500,7 @@ fn trim_number(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::items::{is_island_name, island_label_zoom, scamin_zoom};
+    use super::items::{is_island_name, island_label_zoom};
     use super::*;
     use crate::Pos;
     use crate::tile::{Item, Shape, Value};

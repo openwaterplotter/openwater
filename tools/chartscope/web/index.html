@@ -1,0 +1,258 @@
+<!doctype html>
+<!-- chartscope's page: files, zoom levels and layers on the left, the tiles in the middle, the
+     tile (or the cell's objects) under the last click on the right. What it does is in app.js and
+     cell.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chartscope</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f6f7f9; --text: #1b1f24; --muted: #5d6670;
+    --border: #d5d9de; --accent: #0b6bcb; --chosen: #dcebfa; --alarm: #c92a2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181c; --panel: #1d2126; --text: #e6e8eb; --muted: #9aa3ad;
+      --border: #333a42; --accent: #4dabf7; --chosen: #1f3a55; --alarm: #ff8787;
+    }
+  }
+  * { box-sizing: border-box; }
+  /* Over the display that a rule below gives the element. */
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: 330px minmax(0, 1fr) 380px; }
+  aside { overflow: auto; padding: 12px; background: var(--panel); height: 100vh; }
+  #left { border-right: 1px solid var(--border); }
+  #right { border-left: 1px solid var(--border); }
+  h1 { font-size: 16px; margin: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+    margin: 18px 0 6px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); }
+  .error { color: var(--alarm); overflow-wrap: anywhere; }
+  button, select, input[type=text] { font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 5px; padding: 4px 9px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.small { padding: 0 6px; }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  label { display: flex; gap: 6px; align-items: center; }
+
+  #map { position: relative; height: 100vh; min-width: 0; background: #fff; }
+  #canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair;
+    touch-action: none; }
+  /* Over the map, which is white in dark mode too: the layers' colors are made for white. */
+  #bar, #note { position: absolute; left: 10px; background: rgba(255,255,255,.93); color: #1b1f24;
+    border: 1px solid #d5d9de; border-radius: 6px; padding: 6px 10px; }
+  #bar { top: 10px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    max-width: calc(100% - 20px); }
+  #bar select { background: #fff; color: #1b1f24; border-color: #d5d9de; }
+  #note { bottom: 10px; pointer-events: none; }
+  #note:empty { display: none; }
+  #where { font-variant-numeric: tabular-nums; }
+
+  .file { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin: 6px 0;
+    background: var(--bg); cursor: pointer; }
+  .file.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th { font-weight: 400; color: var(--muted); text-align: right; padding: 2px 6px; }
+  td { text-align: right; padding: 2px 6px; border-top: 1px solid var(--border); }
+  #zooms tbody tr { cursor: pointer; }
+  #zooms tbody tr:hover { outline: 1px solid var(--accent); }
+  tr.chosen td { background: var(--chosen); }
+  .pairs td { text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .pairs td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+  .long { max-height: 9em; overflow: auto; }
+  .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .swatch.in-line { display: inline-block; margin-right: 6px; }
+  details { border-top: 1px solid var(--border); }
+  details > summary { padding: 3px 0; cursor: pointer; }
+  details > summary .count { float: right; color: var(--muted); }
+  details details { margin-left: 12px; }
+  details.lit > summary { background: var(--chosen); }
+  details img { max-width: 100%; }
+
+  /* All charts together (set.js). */
+  #find { width: 100%; }
+  button.chart { display: flex; gap: 8px; width: 100%; align-items: baseline; text-align: left;
+    border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; padding: 4px 2px; }
+  button.chart:hover { background: var(--chosen); }
+  .chart .way { width: 1.9em; font-weight: 600; }
+  .chart .title { display: block; }
+  .zoom-grid { width: auto; }
+  .zoom-grid th, .zoom-grid td { padding: 1px; text-align: center; border: 0; }
+  .zoom-grid td:first-child, .zoom-grid th:first-child { text-align: left; padding-right: 6px; }
+  .zoom-grid button { border: 0; background: none; padding: 1px 2px; }
+  .zoom-grid td button { font-weight: 600; }
+  .zoom-grid th button { min-width: 16px; font-size: 11px; color: var(--muted); }
+  .zoom-grid .now { background: var(--chosen); }
+  .zoom-grid i, .legend i { display: inline-block; width: 15px; height: 15px; vertical-align: middle;
+    border-radius: 3px; border: 1.5px solid transparent; }
+  .legend { font-size: 12px; }
+  .legend i { color: var(--muted); }
+  i.used { background: currentColor; }
+  i.used.larger { background: repeating-linear-gradient(45deg, currentColor 0 2px, transparent 2px 4px); }
+  i.tiles, i.used.larger { border-color: currentColor; }
+
+  /* Has an explanation (learn.js). */
+  .term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+  #tip { position: fixed; z-index: 30; max-width: 300px; padding: 7px 10px; border-radius: 6px;
+    background: #1b1f24; color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); white-space: pre-line;
+    overflow-wrap: anywhere; pointer-events: none; }
+  /* The tour: a card, and a frame around what it's about with the rest dimmed. Neither stops
+     clicks elsewhere, so what the card describes can be tried. */
+  #spot { position: fixed; z-index: 10; border-radius: 8px; pointer-events: none;
+    outline: 3px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0,0,0,.4); }
+  #card { position: fixed; z-index: 20; top: 12px; right: 12px; width: 372px; padding: 14px 16px;
+    max-height: calc(100vh - 24px); overflow: auto; background: var(--bg);
+    border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 4px 24px rgba(0,0,0,.35);
+    font-size: 14px; line-height: 1.5; }
+  /* On the map, when it's about the panel on the right. */
+  #card.on-map { right: 404px; top: auto; bottom: 24px; }
+  #card h1 { margin: 8px 0; font-size: 18px; }
+  #card p { margin: 0 0 10px; }
+  #card .choices { display: flex; gap: 6px; margin: 0 0 12px; }
+  #card #card-parts { margin: 10px 0 0; }
+  #card .choices .on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  #card canvas { width: 100%; margin-bottom: 8px; }
+  #card table { font: 12px ui-monospace, Consolas, monospace; margin-bottom: 12px; }
+  #card .choices { flex-wrap: wrap; }
+  #card-next { background: var(--accent); border-color: var(--accent); color: var(--bg);
+    font-weight: 600; padding: 6px 18px; }
+
+  dialog { width: min(900px, 94vw); border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog p { margin: 6px 0; }
+  #open-columns { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; height: 56vh;
+    margin: 12px 0; }
+  #places button { display: block; width: 100%; margin-bottom: 6px; text-align: left; }
+  #places button.on { background: var(--chosen); border-color: var(--accent); }
+  #browse, #samples { display: flex; flex-direction: column; min-height: 0; }
+  #listing { flex: 1; overflow: auto; margin-top: 8px; border: 1px solid var(--border);
+    border-radius: 5px; }
+  #listing button { display: flex; gap: 8px; width: 100%; border: 0; border-radius: 0; text-align: left; }
+  #listing button:hover { background: var(--chosen); }
+  #listing p { padding: 0 10px; }
+  #samples { overflow: auto; }
+  .sample { display: flex; gap: 12px; align-items: center; padding: 9px 2px;
+    border-bottom: 1px solid var(--border); }
+  .sample button { min-width: 92px; }
+</style>
+</head>
+<body>
+<aside id="left">
+  <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A tour in four parts: how maps are cut into tiles, MBTiles files, ENC cells, and all charts together. It starts at the part about the file you're looking at.">Tour</button><button id="all-charts" data-tip="Every ENC cell together: which charts are next to each other, which lie over each other, and which one the app uses where. From a cell, it starts at that chart.">All charts</button><button id="open">Open…</button></div>
+  <div id="files"></div>
+  <div id="about" hidden>
+    <div id="cell-part" hidden>
+      <h2>Chart cell</h2>
+      <table id="cell-facts" class="pairs"><tbody></tbody></table>
+      <div id="updates-part">
+        <h2 class="row"><span class="grow"><span class="term" data-tip="Files with the changes since the edition came out, next to the base file and applied in order. The next edition starts over with none.">Updates</span></span>
+          <label data-tip="Uncheck to see the chart as the base file has it."><input type="checkbox" id="updates-on"> Apply</label></h2>
+        <table id="updates" class="pairs"><tbody></tbody></table>
+      </div>
+    </div>
+    <div id="set-part" hidden>
+      <h2>Find a chart</h2>
+      <input type="text" id="find" placeholder="Name or title, such as US5SEA" aria-label="Find a chart" spellcheck="false">
+      <div id="found"></div>
+      <div id="unread"></div>
+    </div>
+    <div id="tiles-part">
+      <h2><span class="term" data-tip="How deep the map is cut up. Zoom 0 is the whole world in one tile; each level after it halves a tile's width and height.">Zoom levels</span></h2>
+      <table id="zooms">
+        <thead><tr><th>Zoom</th>
+          <th><span class="term" data-tip="How many tiles the file has at this level. Up to four times as many as the level above; fewer where there is nothing to show.">Tiles</span></th>
+          <th><span class="term" data-tip="All of this level's tiles together, as stored (vector tiles are compressed).">Size</span></th>
+          <th><span class="term" data-tip="Size divided by tiles. Small tiles load and draw quickly.">Average</span></th>
+          <th><span class="term" data-tip="The level's biggest tile: the slowest to draw, and a good place to look for too much detail. Click a size to go there.">Largest</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="layers-part">
+      <h2 class="row"><span class="grow"><span id="layers-words" class="term"></span></span>
+        <button class="small" id="all">All</button><button class="small" id="none">None</button></h2>
+      <div id="layers"></div>
+    </div>
+    <div id="metadata-part">
+      <h2><span class="term" data-tip="What the file says about itself: a list of names and values, stored beside the tiles.">Metadata</span></h2>
+      <table id="metadata" class="pairs"><tbody></tbody></table>
+    </div>
+  </div>
+</aside>
+
+<main id="map">
+  <canvas id="canvas"></canvas>
+  <div id="bar">
+    <span id="where" class="term" data-tip="The map's zoom, the level of the tiles drawn, and how much ground one pixel covers at the middle of the map. Each whole zoom halves that. When the map's zoom is between two levels, the lower level's tiles are drawn larger."></span>
+    <label id="level-label"><span id="level-words"></span> <select id="level"></select></label>
+    <label id="past-label" data-tip="Shapes run a little past their tile's edge, so neighboring tiles join with no gap. This draws that extra part for the clicked tile.">
+      <input type="checkbox" id="past"> Past the edge</label>
+    <label id="sizes-label" hidden data-tip="Colors each tile of the chosen zoom by its size: darker is larger. For finding heavy tiles."><input type="checkbox" id="sizes"> Tile sizes</label>
+    <label id="contents-label" hidden data-tip="Draws everything in each chart where the app uses it: depths, buoys, the exact coastline and the rest. Without it you see a simple picture of the land. Works with up to 12 charts on screen."><input type="checkbox" id="contents"> Depths and marks</label>
+    <label id="around-label" hidden data-tip="Shows the land and outlines of the charts next to this one, with a coarser chart's land beyond them. Double-click one of them to look inside it."><input type="checkbox" id="around" checked> Charts around it</label>
+    <label id="fade-label"><input type="checkbox" id="fade" checked> <span id="fade-words"></span></label>
+  </div>
+  <div id="note"></div>
+</main>
+
+<aside id="right"><p class="muted">Click the map to see what's there.</p></aside>
+
+<dialog id="dialog">
+  <h1>Open a chart file</h1>
+  <p><b>MBTiles files</b> (<code>.mbtiles</code>): a finished map, cut into tiles. The app makes one from its charts; others come from the web.</p>
+  <p><b>ENC cells</b> (<code>.000</code>): a single chart, as NOAA publishes it. Its updates (<code>.001</code>, <code>.002</code>…) are read along with it. Unpack a <code>.zip</code> from NOAA first, or use Files to download.</p>
+  <div id="open-columns">
+    <nav id="places"></nav>
+    <div id="browse">
+      <form id="path-form" class="row">
+        <input type="text" id="path" class="grow" spellcheck="false" aria-label="Folder or file">
+        <button>Go</button>
+      </form>
+      <p id="place-about" class="muted"></p>
+      <input type="text" id="filter" placeholder="Filter by name, such as US5SEA" aria-label="Filter by name" spellcheck="false">
+      <div id="listing"></div>
+    </div>
+    <div id="samples" hidden>
+      <p class="muted">Public files to try. They go to a temporary folder on this computer, and open once they're here.</p>
+      <div id="maps"></div>
+      <form id="cell-form" class="sample">
+        <div class="grow"><b>A NOAA chart</b>
+          <div class="muted">An ENC cell with its updates, up to a few MB. Give its name, such as US3WA1EF (San Juan Islands). The file names under The app's ENC cells are such names.</div>
+          <input type="text" id="cell-name" maxlength="8" size="12" placeholder="US3WA1EF" spellcheck="false" aria-label="Chart name"></div>
+        <button id="cell-get">Download</button>
+      </form>
+      <p class="row"><span id="downloads-folder" class="muted grow"></span>
+        <button id="downloads-delete">Delete downloads</button></p>
+    </div>
+  </div>
+  <div class="row"><span id="dialog-error" class="error grow"></span>
+    <button id="close">Close</button></div>
+</dialog>
+<div id="spot" hidden></div>
+<section id="card" role="dialog" aria-labelledby="card-title" hidden>
+  <div class="row"><span id="card-count" class="muted grow"></span>
+    <button class="small" id="card-skip">Close the tour</button></div>
+  <nav id="card-parts" class="choices" aria-label="Parts of the tour"></nav>
+  <h1 id="card-title"></h1>
+  <div id="card-body"></div>
+  <div class="row"><button id="card-back">Back</button><span class="grow"></span>
+    <button id="card-next">Next</button></div>
+</section>
+<div id="tip" role="tooltip" hidden></div>
+<script src="/app.js"></script>
+<script src="/s57.js"></script>
+<script src="/cell.js"></script>
+<script src="/set.js"></script>
+<script src="/open.js"></script>
+<script src="/learn.js"></script>
+</body>
+</html>

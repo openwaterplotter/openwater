@@ -19,7 +19,7 @@ sim/          chartsim: simulator service + web UI
 style/        the built-in world base map (basemap/)
 brand/        OpenWater logo (SVG/PNG), app icons and boot splash; made by tools/brand/
 testdata/     sample ENC cells, recordings, scenarios; testdata/downloads/ (not committed) the map fonts (tools/fetch-fonts.py) and larger test data
-tools/        build, packaging, fuzzing and device scripts
+tools/        build, packaging, fuzzing and device scripts; chartscope/, for looking inside chart files
 docs/         design documentation
 ```
 
