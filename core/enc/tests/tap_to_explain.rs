@@ -124,6 +124,16 @@ fn a_tap_on_a_precautionary_area_explains_it() {
             .unwrap_or_else(|| panic!("zoom {zoom}: {entries:#?}"));
         assert_eq!(entry.icon.as_deref(), Some("ar-precaution"));
     }
+    // About 20 m outside its limit isn't in it, however wide the tap.
+    let beside = Pos {
+        lat: 47.651_218,
+        lon: -122.460_26,
+    };
+    assert!(!enc::coverage::in_area(rings, beside));
+    for (zoom, radius_m) in [(11.0, 600.0), (16.0, 25.0)] {
+        let found = query(&out, beside, zoom, radius_m).unwrap();
+        assert!(!found.iter().any(|f| f.class == "PRCARE"), "zoom {zoom}");
+    }
 
     // The chart ends at 122.475°W, inside the circle: its limit is drawn without that cut.
     let edge = -122.475;

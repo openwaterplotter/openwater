@@ -121,6 +121,36 @@ fn in_ring(ring: &[Pos], p: Pos) -> bool {
     c
 }
 
+/// Do two areas (outer ring first, then holes) overlap? Looked at by their middles, their corners
+/// and where their edges cross.
+pub fn areas_overlap(a: &Polygon, b: &Polygon) -> bool {
+    let one = std::slice::from_ref::<Polygon>;
+    if !boxes_meet(&bbox(one(a)), &bbox(one(b))) {
+        return false;
+    }
+    let reaches_into = |a: &Polygon, b: &Polygon| {
+        label_point(a).is_some_and(|p| in_area(b, p)) || a.iter().flatten().any(|p| in_area(b, *p))
+    };
+    let edges = |rings: &Polygon| -> Vec<(Pos, Pos)> {
+        rings
+            .iter()
+            .flat_map(|ring| ring.windows(2))
+            .filter_map(|w| match w {
+                [c, d] => Some((*c, *d)),
+                _ => None,
+            })
+            .collect()
+    };
+    reaches_into(a, b) || reaches_into(b, a) || {
+        let others = edges(b);
+        edges(a).iter().any(|(p, q)| {
+            others
+                .iter()
+                .any(|(c, d)| crossing(*p, *q, *c, *d).is_some())
+        })
+    }
+}
+
 /// Does the segment from `a` to `b` run along the polygons' edges? An area that goes on in the
 /// next chart is cut there. Its ends and its middle are looked at, to within about 0.1 m: a
 /// chord between two places on the edge isn't along it.
@@ -254,6 +284,26 @@ mod tests {
         assert!(!along_edge(&chart, p(1.0, 0.2), p(0.5, 0.2)));
         assert!(!along_edge(&chart, p(0.5, 0.2), p(0.5, 0.7)));
         assert!(!along_edge(&[], p(1.0, 0.2), p(1.0, 0.7)));
+    }
+
+    #[test]
+    fn areas_overlap_only_where_they_share_water() {
+        let area = |w: f64, s: f64, e: f64, n: f64| -> Polygon {
+            let p = |lon: f64, lat: f64| Pos { lon, lat };
+            vec![vec![p(w, s), p(e, s), p(e, n), p(w, n), p(w, s)]]
+        };
+        let a = area(0.0, 0.0, 10.0, 10.0);
+        assert!(areas_overlap(&a, &a));
+        // One corner in, one inside the other, and a cross (no corner in either).
+        assert!(areas_overlap(&a, &area(8.0, 8.0, 12.0, 12.0)));
+        assert!(areas_overlap(&a, &area(4.0, 4.0, 5.0, 5.0)));
+        assert!(areas_overlap(&area(4.0, 4.0, 5.0, 5.0), &a));
+        assert!(areas_overlap(&a, &area(-5.0, 1.0, 15.0, 2.0)));
+        assert!(!areas_overlap(&a, &area(11.0, 0.0, 20.0, 10.0)));
+        // Boxes that overlap aren't enough: a triangle with the other in its empty corner.
+        let p = |lon: f64, lat: f64| Pos { lon, lat };
+        let triangle = vec![vec![p(0.0, 0.0), p(10.0, 0.0), p(0.0, 10.0), p(0.0, 0.0)]];
+        assert!(!areas_overlap(&triangle, &area(8.0, 8.0, 9.0, 9.0)));
     }
 
     #[test]
