@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 58;
+pub const FORMAT: u32 = 60;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -141,6 +141,8 @@ struct Summary {
     /// later if SCAMIN hides that layer's features until then. A coarser cell gives way only
     /// from there, so a layer is never missing at any zoom.
     starts: HashMap<&'static str, u8>,
+    /// Its precautionary areas: a coarser chart's gives way only to the same area here.
+    precautionary: Vec<coverage::Polygon>,
     bounds: [f64; 4],
     contours: Vec<f64>,
     symbols: Vec<symbols::MarkSymbol>,
@@ -161,9 +163,23 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
         cover_box: coverage::bbox(&cover),
         fill_from: None,
         coverage: cover,
+        precautionary: cell
+            .features
+            .iter()
+            .filter_map(precautionary_area)
+            .cloned()
+            .collect(),
         bounds: b,
         contours: portrayal::contour_values(cell),
         symbols: portrayal::mark_symbols(std::slice::from_ref(cell)),
+    }
+}
+
+/// The outline of a precautionary area; None for anything else.
+fn precautionary_area(f: &crate::Feature) -> Option<&coverage::Polygon> {
+    match &f.geometry {
+        Geometry::Area(rings) if f.class == Some("PRCARE") => Some(rings),
+        _ => None,
     }
 }
 
@@ -502,10 +518,21 @@ fn own_items(
         }
         let key = takeover_key(&item);
         let at = matches!(item.shape, tile::Shape::Points(_)).then(|| spot(&item.shape));
+        let precautionary = cell.features.get(item.source).and_then(precautionary_area);
         let starts: Vec<Finer> = finer
             .iter()
             .zip(finer_middle)
             .filter_map(|(f, f_middle)| {
+                // A precautionary area's limit and triangle give way only to a chart that has
+                // the area too: its polygon stays, and would be left without either.
+                if let Some(mine) = precautionary
+                    && !f
+                        .precautionary
+                        .iter()
+                        .any(|theirs| coverage::areas_overlap(mine, theirs))
+                {
+                    return None;
+                }
                 let start = match f.starts.get(key) {
                     Some(&z) => z,
                     // A name gives way only to a name of its kind: a harbor cell without
@@ -1349,6 +1376,69 @@ mod tests {
             start: 9,
         }];
         assert!(hide_where_finer_boxed(bridge(Layer::Overhead), &early).is_empty());
+    }
+
+    #[test]
+    fn a_precautionary_area_gives_way_only_to_the_same_area() {
+        // A chart covering `cover` with precautionary areas, each a square.
+        let chart = |scale, cover: [f64; 4], areas: &[[f64; 4]]| {
+            let feature = |code, class, attrs, [w, s, e, n]: [f64; 4]| crate::Feature {
+                code,
+                other: vec![],
+                class: Some(class),
+                attrs,
+                geometry: Geometry::Area(square(w, s, e, n).remove(0)),
+            };
+            let mut features = vec![feature(
+                302,
+                "M_COVR",
+                vec![("CATCOV", "1".to_string())],
+                cover,
+            )];
+            features.extend(areas.iter().map(|a| feature(96, "PRCARE", vec![], *a)));
+            Cell {
+                sounding_datum: 12,
+                vertical_datum: 16,
+                features,
+                id: Default::default(),
+                scale,
+            }
+        };
+        let coarse = chart(45_000, [0.0, 0.0, 1.0, 1.0], &[[0.4, 0.4, 0.6, 0.6]]);
+        // Of the coarser chart's area, how high the limit's pieces and the triangle show, under
+        // a harbor chart over its east half that has `areas`.
+        let shown = |areas: &[[f64; 4]]| {
+            let harbor = chart(12_000, [0.45, 0.0, 1.0, 1.0], areas);
+            let me = summarize(0, &coarse);
+            let (items, _) = own_items(&coarse, &me, &[&summarize(1, &harbor)], &[], &[None]);
+            let tops = |layer, lines: bool| -> Vec<u8> {
+                let mut z: Vec<u8> = items
+                    .iter()
+                    .filter(|i| i.layer == layer)
+                    .filter(|i| matches!(i.shape, tile::Shape::Lines(_)) == lines)
+                    .map(|i| i.maxzoom)
+                    .collect();
+                z.sort_unstable();
+                z.dedup();
+                z
+            };
+            (
+                tops(Layer::Areas, true),
+                tops(Layer::AreaLabels, false),
+                *me.zooms.end(),
+                *summarize(1, &harbor).zooms.start(),
+            )
+        };
+        // The harbor chart has its part of the area: the coarser one's gives way there.
+        let (limit, triangle, last, start) = shown(&[[0.45, 0.4, 0.6, 0.6]]);
+        assert_eq!(limit, [start - 1, last]);
+        assert_eq!(triangle, [start - 1]);
+        // It has another area only, or none: the coarser one's stays whole.
+        for areas in [&[[0.8, 0.8, 0.9, 0.9]][..], &[]] {
+            let (limit, triangle, last, _) = shown(areas);
+            assert_eq!(limit, [last], "{areas:?}");
+            assert_eq!(triangle, [last], "{areas:?}");
+        }
     }
 
     #[test]

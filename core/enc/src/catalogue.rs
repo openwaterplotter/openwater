@@ -54,8 +54,8 @@ pub fn class(code: u16) -> Option<&'static str> {
         93 => "PIPOHD",
         94 => "PIPSOL",
         95 => "PONTON",
+        96 => "PRCARE",
         98 => "PYLONS",
-        104 => "PRCARE",
         112 => "RESARE",
         119 => "SEAARE",
         122 => "SLCONS",
@@ -196,6 +196,7 @@ mod tests {
             (71, "LNDARE"),
             (75, "LIGHTS"),
             (86, "OBSTRN"),
+            (96, "PRCARE"),
             (129, "SOUNDG"),
             (153, "UWTROC"),
             (159, "WRECKS"),
@@ -215,6 +216,8 @@ mod tests {
             assert_eq!(attribute(code), Some(acronym), "attribute {code}");
         }
         assert_eq!(class(0), None);
+        // A radio calling-in point (RDOCAL), not drawn: it isn't a precautionary area.
+        assert_eq!(class(104), None);
         assert_eq!(attribute(0), None);
         assert_eq!(vertical_datum(12), Some("Mean lower low water"));
         assert_eq!(vertical_datum(30), Some("Highest astronomical tide"));

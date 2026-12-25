@@ -263,7 +263,21 @@ pub fn explain(found: &[Found], boat: &Boat) -> Vec<Entry> {
     // The areas the tap is in (or a route line near it), after the symbols: a tap in a
     // traffic lane says it's a lane and what that means.
     let areas_from = out.len();
-    out.extend(of(Layer::Areas).map(area));
+    // Precautionary areas that charts of several scales have at the tapped spot are one area:
+    // the most detailed chart's, as a coarser one's note ("SG", its buoy's letters) would list
+    // it again. One the tap isn't in is another area, and hides none.
+    let around = |f: &Found| f.class == "PRCARE" && f.shape == Shape::Area;
+    // A chart that doesn't say its scale (0) counts as the coarsest.
+    let scale = |f: &Found| match f.chart.scale {
+        0 => u32::MAX,
+        scale => scale,
+    };
+    let finest = of(Layer::Areas).filter(|f| around(f)).map(scale).min();
+    out.extend(
+        of(Layer::Areas)
+            .filter(|f| !around(f) || Some(scale(f)) == finest)
+            .map(area),
+    );
     let areas_to = out.len();
     out.extend(
         of(Layer::Lights)
@@ -1486,6 +1500,7 @@ fn sounding(f: &Found, boat: &Boat) -> Entry {
 mod tests {
     use super::*;
     use crate::Pos;
+    use serde_json::json;
 
     fn found(class: &str, layer: Layer, attrs: &[(&str, &str)], props: serde_json::Value) -> Found {
         Found {
@@ -1554,6 +1569,39 @@ mod tests {
             }
             _ => panic!("no {op} here"),
         }
+    }
+
+    #[test]
+    fn a_precautionary_area_on_two_charts_is_listed_once() {
+        let on = |scale, attrs: &[(&str, &str)]| {
+            let mut f = found(
+                "PRCARE",
+                Layer::Areas,
+                attrs,
+                json!({ "kind": "precautionary" }),
+            );
+            f.chart.scale = scale;
+            f.shape = Shape::Area;
+            f
+        };
+        let coarse = on(180_000, &[("INFORM", "SG")]);
+        let entries = explain(&[coarse.clone(), on(12_000, &[])], &BOAT);
+        assert_eq!(entries.len(), 1, "{entries:#?}");
+        assert_eq!(entries[0].title, "Precautionary area");
+        assert!(!entries[0].lines.iter().any(|l| l.contains("SG")));
+        // Where only the coarser chart has it, it's listed.
+        assert_eq!(explain(std::slice::from_ref(&coarse), &BOAT).len(), 1);
+        // A detailed chart's area beside the tap is another one: it doesn't hide the one the tap
+        // is in.
+        let mut beside = on(12_000, &[]);
+        beside.shape = Shape::Line;
+        let entries = explain(&[beside, coarse.clone()], &BOAT);
+        let has_note = |e: &Entry| e.lines.iter().any(|l| l.contains("SG"));
+        assert!(entries.iter().any(has_note), "{entries:#?}");
+        // Nor does a chart without a scale hide the others'.
+        let entries = explain(&[on(0, &[]), coarse], &BOAT);
+        assert_eq!(entries.len(), 1, "{entries:#?}");
+        assert!(has_note(&entries[0]));
     }
 
     #[test]

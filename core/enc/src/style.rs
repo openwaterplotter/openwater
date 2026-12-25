@@ -654,9 +654,10 @@ fn area_lines() -> Vec<Value> {
           "filter": ["all", scamin_filter(), ["==", ["get", "kind"], "submarine pipeline"]],
           "paint": look::PIPELINE.paint() }),
         json!({ "id": "areas-limit", "type": "line", "source": SRC, "source-layer": "areas",
-          // Precautionary areas also charted as lines (their circle's limit).
+          // A precautionary area's limit comes as lines of its own, without the cuts where two
+          // charts meet (items.rs).
           "filter": ["all", scamin_filter(), scheme_filter(), ["!", quiet_area()],
-                     ["any", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "kind"], "precautionary"]],
+                     ["==", ["geometry-type"], ["case", ["==", ["get", "kind"], "precautionary"], "LineString", "Polygon"]],
                      ["!", ["match", ["get", "kind"], ["separation zone", "roundabout", "tss lane", "anchorage",
                                                       "cable area", "pipeline area"], true, false]]],
           "paint": look::LIMIT.paint() }),

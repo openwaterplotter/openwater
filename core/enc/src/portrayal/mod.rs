@@ -1056,39 +1056,13 @@ mod tests {
                 .map(|i| prop(i, "scheme").is_some())
         };
         assert_eq!(
-            scheme(vec![feature("PRCARE", 104), feature("TSSLPT", 148)]),
+            scheme(vec![feature("PRCARE", 96), feature("TSSLPT", 148)]),
             Some(true)
         );
-        assert_eq!(scheme(vec![feature("PRCARE", 104)]), Some(false));
-        // A precautionary area shows at every zoom its chart covers; a precautionary line
-        // (Canada's calling-in points) only from its SCAMIN.
-        let minz = |geometry| {
-            let cell = Cell {
-                sounding_datum: 12,
-                vertical_datum: 16,
-                features: vec![Feature {
-                    code: 104,
-                    other: vec![],
-                    class: Some("PRCARE"),
-                    attrs: vec![("SCAMIN", "499999".into())],
-                    geometry,
-                }],
-                id: Default::default(),
-                scale: 12_000,
-            };
-            items(&cell, 6..=16)
-                .first()
-                .map(|i| prop(i, "minz").is_some())
-        };
-        assert_eq!(minz(square()), Some(false));
-        let line = Geometry::Lines(vec![vec![
-            Pos { lon: 0.0, lat: 0.0 },
-            Pos {
-                lon: 0.01,
-                lat: 0.0,
-            },
-        ]]);
-        assert_eq!(minz(line), Some(true));
+        assert_eq!(scheme(vec![feature("PRCARE", 96)]), Some(false));
+        // It shows at every zoom its chart covers, whatever its SCAMIN.
+        let circle = all("PRCARE", 96, &[("SCAMIN", "499999")]);
+        assert!(!circle.is_empty() && circle.iter().all(|i| prop(i, "minz").is_none()));
     }
 
     #[test]
