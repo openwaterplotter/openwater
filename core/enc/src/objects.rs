@@ -6,10 +6,10 @@
 //! each with the zooms it shows at and the S-57 attributes of the object it came from. It
 //! doesn't depend on what MapLibre managed to place, so a tap also finds the symbols that
 //! gave way to others where they crowd: a tap lists everything under the finger. What could
-//! hurt the boat (bridges and other overhead lines, wrecks, rocks, obstructions) is indexed
-//! from the finest chart covering it, at every zoom from that chart's first, whatever its
-//! display limit (SCAMIN) says about drawing it: a tap warns of a safety issue even where the
-//! map hasn't drawn it yet.
+//! hurt the boat (bridges and other overhead lines, wrecks, rocks, obstructions, buoys,
+//! beacons) and the lights are indexed from the finest chart covering them, at every zoom from
+//! that chart's first, whatever its display limit (SCAMIN) says about drawing it: a tap warns
+//! of a safety issue even where the map hasn't drawn it yet.
 //!
 //! Tables (SQLite; MapLibre ignores them):
 //! - `object_charts(id, name, edition, update_no, update_date, issue_date, scale,
@@ -52,11 +52,15 @@ const NOT_INDEXED: [Layer; 4] = [
     Layer::AreaLabels,
 ];
 
-/// What could hurt the boat, which a tap always lists from the finest chart that covers the
+/// What a boat could hit, which a tap always lists from the finest chart that covers the
 /// spot, from that chart's first zoom: bridges and other overhead lines (`overhead`), wrecks,
-/// rocks and obstructions (`dangers`). By tile layer.
+/// rocks and obstructions (`dangers`), buoys, beacons and daymarks (`marks`). And `lights`: a
+/// lighted buoy's light is an object of its own, and its words go with the buoy's. By tile layer.
 pub fn is_safety(layer: Layer) -> bool {
-    matches!(layer, Layer::Overhead | Layer::Dangers)
+    matches!(
+        layer,
+        Layer::Overhead | Layer::Dangers | Layer::Marks | Layer::Lights
+    )
 }
 
 /// A cell's sounding datum areas (M_SDAT): outline, bounding box, VERDAT code.
@@ -147,9 +151,10 @@ impl ObjectsWriter {
             let Some(f) = cell.features.get(item.source) else {
                 continue;
             };
-            // A precautionary area's limit, drawn as lines of its own (items.rs): the area is in
-            // the index itself, and a tap beside its limit isn't in it.
-            if f.class == Some("PRCARE")
+            // The edges of a traffic lane, a separation zone or a precautionary area, drawn as
+            // lines of their own (items.rs): the area is in the index itself, and a tap beside its
+            // edge isn't in it.
+            if item.layer == Layer::Areas
                 && matches!(f.geometry, Geometry::Area(_))
                 && matches!(item.shape, tile::Shape::Lines(_))
             {

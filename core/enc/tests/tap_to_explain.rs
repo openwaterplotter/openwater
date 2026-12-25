@@ -154,6 +154,81 @@ fn a_tap_on_a_precautionary_area_explains_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The lanes and separation zones off West Point: a tap lists the ones it's in and no others,
+/// however close to an edge, and nothing it has no words for ("Area").
+#[test]
+fn a_tap_near_a_lanes_edge_lists_only_what_its_in() {
+    let cell = enc::read_base_file(CELL).unwrap();
+    let dir = std::env::temp_dir().join(format!("tap-lanes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("set.mbtiles");
+    enc::compile::compile(&cell, "set", &out).unwrap();
+    let areas: Vec<(&str, &Vec<Vec<Pos>>)> = cell
+        .features
+        .iter()
+        .filter_map(|f| match (f.class, &f.geometry) {
+            (Some("TSSLPT"), Geometry::Area(rings)) => Some(("Traffic lane", rings)),
+            (Some("TSEZNE"), Geometry::Area(rings)) => Some(("Traffic separation zone", rings)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(areas.len(), 6);
+    // Both sides of the middle of each long edge, 30 m from it.
+    let mut tapped = [0, 0];
+    for w in areas
+        .iter()
+        .flat_map(|(_, rings)| rings.iter().flat_map(|r| r.windows(2)))
+    {
+        let frame = enc::geo::Frame::new(w[0]);
+        let (dx, dy) = frame.xy(w[1]);
+        let long = dx.hypot(dy);
+        if long < 300.0 {
+            continue;
+        }
+        let (dlat, dlon) = frame.degrees(30.0);
+        for side in [-1.0, 1.0] {
+            let at = Pos {
+                lat: (w[0].lat + w[1].lat) / 2.0 + side * dlat * dx / long,
+                lon: (w[0].lon + w[1].lon) / 2.0 - side * dlon * dy / long,
+            };
+            let is_in = |title: &str| {
+                areas
+                    .iter()
+                    .any(|(t, rings)| *t == title && enc::coverage::in_area(rings, at))
+            };
+            for (zoom, radius_m) in [(12.0, 300.0), (16.0, 40.0)] {
+                let entries = explain(&query(&out, at, zoom, radius_m).unwrap(), &BOAT);
+                let listed = |title: &str| entries.iter().any(|e| e.title == title);
+                assert!(!listed("Area"), "{at:?} zoom {zoom}: {entries:#?}");
+                for title in ["Traffic lane", "Traffic separation zone"] {
+                    assert_eq!(listed(title), is_in(title), "{at:?} zoom {zoom}: {title}");
+                }
+            }
+            tapped[usize::from(is_in("Traffic lane"))] += 1;
+        }
+    }
+    assert!(tapped.iter().all(|&n| n > 0), "{tapped:?}");
+
+    // The scheme's own edge is charted as a line: a tap on it still says so.
+    let edge = cell
+        .features
+        .iter()
+        .filter(|f| f.class == Some("TSSBND"))
+        .find_map(|f| match &f.geometry {
+            Geometry::Lines(lines) => lines.first()?.first().copied(),
+            _ => None,
+        })
+        .expect("the scheme's edge");
+    let entries = explain(&query(&out, edge, 14.0, 40.0).unwrap(), &BOAT);
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.title == "Edge of a traffic separation scheme"),
+        "{entries:#?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The look-ahead asks every chart, not only those drawn at the last zoom: where only an
 /// approach chart (zooms 11-15) covers the water, its shallows and land must count too.
 #[test]
@@ -276,6 +351,49 @@ fn a_tap_lists_a_bridge_from_the_finest_chart_at_once() {
     }
     // Before the harbour chart starts, the approach chart's is the one there is.
     assert_eq!(scales(10.0), [45_000]);
+    let _ = std::fs::remove_dir_all(out.parent().unwrap());
+}
+
+/// Buoys, beacons and lights likewise: a boat can hit one the map hasn't drawn yet.
+#[test]
+fn a_tap_lists_buoys_and_lights_from_the_finest_chart_at_once() {
+    let (out, harbour) = compile_two("tap-marks");
+    let mut checked = 0;
+    for f in &harbour.features {
+        let (
+            Some(class @ ("BOYLAT" | "BOYSPP" | "BCNLAT" | "BCNSPP" | "LIGHTS")),
+            Geometry::Point(at),
+        ) = (f.class, &f.geometry)
+        else {
+            continue;
+        };
+        // Drawn from about zoom 12.8 (SCAMIN 1:29,999); the harbour chart's first zoom is 11.
+        let scales = |zoom: f64| -> Vec<u32> {
+            let mut s: Vec<u32> = query(&out, *at, zoom, 1.0)
+                .unwrap()
+                .iter()
+                .filter(|f| f.class == class)
+                .map(|f| f.chart.scale)
+                .collect();
+            s.dedup();
+            s
+        };
+        for zoom in [11.0, 11.9, 12.5, 16.0] {
+            assert_eq!(scales(zoom), [12_000], "{class} zoom {zoom}");
+        }
+        assert_eq!(scales(10.0), [45_000], "{class}");
+        checked += 1;
+    }
+    assert_eq!(checked, 32);
+
+    // The map still draws them from their display limit.
+    let marks = enc::portrayal::items(&harbour, 11..=16);
+    assert!(
+        marks
+            .iter()
+            .filter(|i| i.layer == Layer::Marks)
+            .all(|i| i.minzoom >= 12)
+    );
     let _ = std::fs::remove_dir_all(out.parent().unwrap());
 }
 
