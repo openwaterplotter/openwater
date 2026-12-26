@@ -4,17 +4,32 @@
 
 package com.openwaterplotter.chartplotter
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -27,16 +42,22 @@ class ConnectionCardTest {
 
     private val sent = mutableListOf<JSONObject>()
     private var closed = 0
+    private var cardWidth by mutableStateOf(360.dp)
+    private var textScale by mutableFloatStateOf(1f)
 
     @Before fun showOpenCard() {
         UiTestCore.load()
         val entry = JSONObject("""{"type":"nmea0183_tcp","id":"c1","host":"192.168.1.10","port":10110,"name":"","on":true}""")
         rule.setContent {
             MaterialTheme {
-                ConnectionCard(
-                    entry, st = null, editable = true, open = true, onOpen = {}, send = { sent += it },
-                    onClosed = { closed++ }, grip = false, onGrip = {},
-                )
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) {
+                    Box(Modifier.width(cardWidth)) {
+                        ConnectionCard(
+                            entry, st = null, editable = true, open = true, onOpen = {}, send = { sent += it },
+                            onClosed = { closed++ }, grip = false, onGrip = {},
+                        )
+                    }
+                }
             }
         }
     }
@@ -80,5 +101,24 @@ class ConnectionCardTest {
         rule.onNodeWithText("Remove").performClick()
         assertEquals(listOf("connection_remove"), sent.map { it.getString("cmd") })
         assertEquals(1, closed)
+    }
+
+    @Test fun each_buttons_word_stays_on_one_line() {
+        for (scale in listOf(1f, 1.3f, 2f)) for (width in 240..420 step 10) {
+            cardWidth = width.dp
+            textScale = scale
+            rule.waitForIdle()
+            val case = "$width dp wide, text at $scale"
+            for (word in listOf("Save", "Cancel", "Remove")) assertEquals("lines of $word, $case", 1, lines(word))
+            val (save, cancel, remove) = listOf("Save", "Cancel", "Remove").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+            assertFalse("Remove over Save or Cancel, $case", remove.overlaps(save) || remove.overlaps(cancel))
+        }
+    }
+
+    /** How many lines a button's word takes; 0 if the button isn't laid out. */
+    private fun lines(word: String): Int {
+        val laidOut = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(word, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
+        return laidOut.singleOrNull()?.lineCount ?: 0
     }
 }
