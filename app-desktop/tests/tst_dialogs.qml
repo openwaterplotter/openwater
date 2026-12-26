@@ -31,6 +31,8 @@ Item {
         property int silenced: 0
         property int acked: 0
         function alarmsSilence() { silenced++ }
+        property int mobCanceled: 0
+        function mobCancel() { mobCanceled++ }
         function aheadAck() { acked++ }
     }
     QtObject {
@@ -52,6 +54,14 @@ Item {
         property var ahead: ({})
         property var alarmShip: null
         property string anchorAlarmText: ""
+        property string mobAwayText: ""
+        property int mobShown: 0
+        function showMob() { mobShown++ }
+        function mobElapsed(s) { return s + " s" }
+        function mobDistance(m) { return m === undefined ? "—" : m + " m" }
+        function mobAge(s) { return s + " s" }
+        function timeOfDay(unix) { return "7:12 PM" }
+        function positionText(lat, lon) { return lat + ", " + lon }
         property string timerAlarmText: ""
         property string testAlarmText: ""
         property var shipShown: null
@@ -79,6 +89,9 @@ Item {
     AheadCard { id: aheadCard; y: 150; width: 500; app: fakeApp }
     WatchList { id: watchList; y: 300; width: 500; app: fakeApp }
     NoPosition { id: noPosition; y: 420; core: fakeCore }
+    MobCard { id: mobCard; width: 400; app: fakeApp; visible: false }
+    MobTile { id: mobTile; width: 160; height: 160; visible: false }
+    SignalSpy { id: mobTileSpy; target: mobTile; signalName: "pressed" }
     ChartJobChip { id: jobChip; x: 520; y: 420; text: "Downloading US5WA22M (2 of 9)" }
     SignalSpy { id: jobChipSpy; target: jobChip; signalName: "clicked" }
     ShipSection {
@@ -195,6 +208,64 @@ Item {
     }
 
     TestCase {
+        name: "ManOverboard"
+        when: windowShown
+
+        // Every text shown in `item`, top to bottom as declared.
+        function words(item) {
+            let out = []
+            for (const c of item.children) {
+                if (!c.visible) continue
+                if (c.text !== undefined && c.text !== "") out.push(c.text)
+                out = out.concat(words(c))
+            }
+            return out
+        }
+        function cleanup() {
+            mobCard.visible = false
+            mobTile.visible = false
+        }
+
+        function test_the_card_says_the_way_back() {
+            mobCard.visible = true
+            mobCard.mob = { lat: 47.6, lon: -122.4, since: 1, elapsed_s: 42, distance_m: 120, bearing_deg: 200 }
+            const said = words(mobCard)
+            for (const w of ["Man overboard", "42 s", "120 m", "200°", "47.6, -122.4", "Went overboard here, 7:12 PM"])
+                verify(said.includes(w), w + " in " + said)
+        }
+        function test_an_old_position_says_how_old() {
+            mobCard.visible = true
+            mobCard.mob = { lat: 47.6, lon: -122.4, since: 1, elapsed_s: 42, position_age_s: 25 }
+            const said = words(mobCard)
+            verify(said.includes("Went overboard near here, 7:12 PM (position 25 s old)"), said)
+        }
+        function test_without_a_position_it_still_counts() {
+            mobCard.visible = true
+            mobCard.mob = { since: 1, elapsed_s: 42 }
+            const said = words(mobCard)
+            verify(said.includes("42 s"))
+            verify(said.includes("Went overboard at 7:12 PM. There was no position to mark."), said)
+        }
+        function test_cancel() {
+            mobCard.visible = true
+            mobCard.mob = { lat: 47.6, lon: -122.4, since: 1, elapsed_s: 42 }
+            fakeCore.mobCanceled = 0
+            mouseClick(mobCard, mobCard.width / 2, mobCard.height - 40)
+            compare(fakeCore.mobCanceled, 1)
+        }
+        function test_the_tile_is_all_button_unless_it_is_being_edited() {
+            mobTile.visible = true
+            mobTileSpy.clear()
+            mouseClick(mobTile, 12, 12)
+            compare(mobTileSpy.count, 1)
+            mobTile.active = false
+            mouseClick(mobTile, 80, 80)
+            compare(mobTileSpy.count, 1)
+            mobTile.active = true
+        }
+    }
+
+    TestCase {
         name: "AlarmCard"
         when: windowShown
 
@@ -215,6 +286,15 @@ Item {
             fakeApp.alarmShip = { mmsi: 366990001, name: "SHIP 1" }
             mouseClick(alarmCard, 80, alarmCard.height / 2)
             compare(fakeApp.shipShown, 366990001)
+        }
+
+        function test_somebody_overboard_comes_first_and_goes_back_to_it() {
+            fakeApp.anchorAlarmText = "The anchor is dragging"
+            fakeApp.mobAwayText = "Man overboard, 0:42"
+            mouseClick(alarmCard, alarmCard.width - 40, alarmCard.height / 2)
+            compare(fakeApp.mobShown, 1)
+            compare(fakeCore.silenced, 0)
+            fakeApp.mobAwayText = ""
         }
 
         function test_the_anchor_alarm_comes_first() {

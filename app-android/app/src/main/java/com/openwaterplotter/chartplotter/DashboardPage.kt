@@ -921,6 +921,8 @@ internal fun DashboardPage(
                                 EtaTile(t, chartFeed, tilePalette, far, labelAlign, valueAlign, tileBorder, h)
                             } else if (t.optString("type") == "follow") {
                                 FollowTile(chartFeed, tilePalette, editing, tileBorder, h) { on -> send(JSONObject().put("cmd", "route_follow").put("on", on)) }
+                            } else if (t.optString("type") == "mob") {
+                                MobTile(mobOf(chartFeed.alarm), tilePalette, editing, chartFeed.onMob)
                             } else if (t.optString("type") == "timer") {
                                 TimerTile(t, chartFeed.timer, tilePalette, far, labelAlign, editing, tileBorder, h, send)
                             } else if (t.optString("type") == "tidetimes") {
@@ -1223,7 +1225,7 @@ internal fun DashboardPage(
                     onPick = { type ->
                     // The cell tapped, else wherever it fits.
                     @Suppress("NAME_SHADOWING") val at = addAt ?: placeFor(type)
-                        if (at != null && (type == "chart" || type == "timeline" || type == "follow")) {
+                        if (at != null && (type == "chart" || type == "timeline" || type == "follow" || type == "mob")) {
                             // Nothing to set up.
                             addTile(type, at.first, at.second, JSONObject().apply { if (type == "chart") put("wind", false) })
                             closeAdd()
@@ -1538,7 +1540,7 @@ private data class Wanted(val id: String, val kind: String, val x: Int, val y: I
 private data class Removed(val dash: String, val name: String, val tile: JSONObject)
 
 /** Kinds of tile with nothing to set up. */
-private val NothingToSetUp = setOf("timeline", "follow", "welcome")
+private val NothingToSetUp = setOf("timeline", "follow", "mob", "welcome")
 
 /**
  * A dot on one side of the chosen tile (its box in dp on a board `boardW` by `boardH`), dragged to

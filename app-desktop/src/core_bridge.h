@@ -250,6 +250,11 @@ public:
     Q_INVOKABLE void anchorRaise();
     // Move the anchor dropped (nudged to where it's thought to be): its trail and watch carry on.
     Q_INVOKABLE void anchorMove(double lat, double lon);
+    // Man overboard (FR-NAV-010, mob.rs; shown in `alarm.mob`): mark where the boat is, cancel it,
+    // and undo the cancel while it can be (`alarm.mob_canceled`).
+    Q_INVOKABLE void mobMark();
+    Q_INVOKABLE void mobCancel();
+    Q_INVOKABLE void mobUndo();
     // Time zones (the clock tile), from the operating system's zone database:
     // a zone's offset from UTC at a moment (daylight saving included), {valid, offset_s}; and
     // every zone's name ("America/Los_Angeles"), sorted.

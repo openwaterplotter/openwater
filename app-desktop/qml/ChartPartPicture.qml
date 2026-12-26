@@ -3,7 +3,7 @@ import QtQuick
 // A picture of one part of a chart tile, for its setup (Android's
 // ChartPartPicture): the sea and a shore, and the part on it. Drawn on a 112 x 72 grid, scaled.
 // `part`: "route", "route_bar", "info_card", "wind_button", "wind", "layers_button",
-// "zoom_buttons", "follow_buttons", "speed", "timeline_button".
+// "zoom_buttons", "follow_buttons", "speed", "timeline_button", "mob_button".
 Canvas {
     id: pic
     property string part: ""
@@ -113,6 +113,17 @@ Canvas {
             dot(ink, 56, 36, 6, 2.5)
             line(ink, 2.5, [56, 25, 56, 30]); line(ink, 2.5, [56, 42, 56, 47])
             line(ink, 2.5, [45, 36, 50, 36]); line(ink, 2.5, [62, 36, 67, 36])
+            break
+        case "mob_button":
+            // As LifeRing.qml.
+            knob(56, 36, 18)
+            dot(Theme.keep("#d3261b"), 56, 36, 6.4, 6.2)
+            c.lineWidth = 4.6; c.lineCap = "butt"; c.strokeStyle = Theme.keep("#ffffff")
+            for (const from of [27.7, 117.7, 207.7, 297.7]) {
+                c.beginPath()
+                c.arc(56, 36, 6.4, from * Math.PI / 180, (from + 34.6) * Math.PI / 180)
+                c.stroke()
+            }
             break
         case "speed":
             // The strip at the top: a number and its unit.

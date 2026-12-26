@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::anchor::Anchor;
 use crate::hazards::Hazard;
+use crate::mob::Mark;
 use crate::{Shared, SharedState, lock};
 use settings::keys;
 
@@ -22,7 +23,7 @@ pub struct SettingsState {
     pub nav: Nav,
 }
 
-/// The route and the anchor, kept in the settings as JSON text ([`settings::CORE_ONLY`]) and
+/// The route, the anchor and the man overboard mark, kept in the settings as JSON text ([`settings::CORE_ONLY`]) and
 /// read from it once each time a setting changes, not each time the state is read.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Nav {
@@ -34,6 +35,8 @@ pub struct Nav {
     pub leave: Option<f64>,
     /// Where the anchor is ("anchor.watch"); `None`: not anchored.
     pub anchor: Option<Anchor>,
+    /// The man overboard mark kept ("mob.mark"); the one in force is mob.rs's.
+    pub mob: Option<Mark>,
 }
 
 impl Nav {
@@ -50,6 +53,7 @@ impl Nav {
                 .ok()
                 .filter(|t: &f64| t.is_finite()),
             anchor: Anchor::from_setting(values.get(keys::ANCHOR_WATCH)),
+            mob: Mark::from_setting(text(keys::MOB_MARK)),
         }
     }
 }

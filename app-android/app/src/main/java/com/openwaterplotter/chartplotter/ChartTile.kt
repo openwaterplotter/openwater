@@ -131,6 +131,8 @@ internal data class DashFeed(
     val tileViews: TileViews = TileViews(),
     /** The values graphed (CoreFeed.graphs). */
     val graphs: GraphHistory,
+    /** Man overboard pressed, on a chart tile or its own (FR-NAV-010). */
+    val onMob: () -> Unit = {},
 )
 
 /**
@@ -340,6 +342,13 @@ internal fun ChartTile(
         style.getSourceAs<GeoJsonSource>("boat")
             ?.setGeoJson(feed.own.takeIf { !asBackdrop } ?: """{"type":"FeatureCollection","features":[]}""")
     }
+    // Somebody overboard: the mark, and the line to it.
+    val mob = mobOf(feed.alarm)
+    val mobMark = mobAt(mob).takeIf { !asBackdrop }
+    LaunchedEffect(loaded, mobMark, feed.boat.takeIf { mobMark != null }) {
+        val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        showMob(style, mobMark, feed.boat)
+    }
     LaunchedEffect(loaded, aisOn, feed.shipsMap) {
         val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         showShips(style, if (aisOn) feed.shipsMap ?: NoFeatures else NoFeatures)
@@ -477,7 +486,11 @@ internal fun ChartTile(
             Unit
         }
         val sight = feed.boat != null && tileShows(tile, "follow_buttons", feed.phone)
+        val mobButton: (@Composable () -> Unit)? =
+            if (tileShows(tile, "mob_button", feed.phone)) ({ MobButton(mob != null, { if (!feed.editing) feed.onMob() }) }) else null
         if (!roomy) {
+            // On a small tile too, as it may be the only one; not on a thumbnail.
+            if (mobButton != null && maxWidth >= 150.dp && maxHeight >= 150.dp) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) { mobButton() }
             if (sight && !following) MapButton(AppIcons.Boat, "Back to the boat", toBoat, Modifier.align(Alignment.BottomEnd).padding(4.dp))
             return@BoxWithConstraints
         }
@@ -576,6 +589,7 @@ internal fun ChartTile(
             onCovered = { if (it != coveredNow) coveredNow = it },
             inTile = true,
             toolCount = if (layersButton) 1 else 0,
+            mob = mobButton,
         )
     }
 }

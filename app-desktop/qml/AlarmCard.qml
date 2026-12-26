@@ -1,12 +1,15 @@
 // The alarm card (FR-DAT-010, ADR-0008 §6; alarms.rs): a ship passing close or a rescue beacon,
 // the anchor alarm, the countdown timer at zero, or the test alarm, sounding until silenced
 // (core_bridge). The core decides; this says which and how close. A tap on a ship's words opens its
-// card. Main.qml places it at the top of the page, under the dangers-ahead card.
+// card. Somebody overboard (FR-NAV-010) comes before them all, on the pages without its own card:
+// not to silence, but to go back to. Main.qml places it at the top of the page, under the
+// dangers-ahead card.
 import QtQuick
 
 Rectangle {
     id: shipAlarmCard
-    // Main.qml: the alarm and what it says (alarm, alarmShip, alarmText, anchorAlarmText, timerAlarmText, testAlarmText).
+    // Main.qml: the alarm and what it says (mobAwayText, alarm, alarmShip, alarmText, anchorAlarmText,
+    // timerAlarmText, testAlarmText).
     required property var app
 
     height: Math.max(56, shipAlarmText.implicitHeight + 20)
@@ -24,7 +27,8 @@ Rectangle {
         anchors { left: shipAlarmIcon.right; leftMargin: 10; right: silenceButton.left; rightMargin: 10
                   verticalCenter: parent.verticalCenter }
         wrapMode: Text.WordWrap
-        text: shipAlarmCard.app.anchorAlarmText !== "" ? shipAlarmCard.app.anchorAlarmText
+        text: shipAlarmCard.app.mobAwayText !== "" ? shipAlarmCard.app.mobAwayText
+              : shipAlarmCard.app.anchorAlarmText !== "" ? shipAlarmCard.app.anchorAlarmText
               : shipAlarmCard.app.alarmShip ? shipAlarmCard.app.alarmText(shipAlarmCard.app.alarmShip)
               : shipAlarmCard.app.timerAlarmText !== "" ? shipAlarmCard.app.timerAlarmText : shipAlarmCard.app.testAlarmText
         font.pixelSize: 17
@@ -32,7 +36,8 @@ Rectangle {
         color: Theme.alarmInk
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: if (shipAlarmCard.app.anchorAlarmText === "" && !!shipAlarmCard.app.alarmShip) shipAlarmCard.app.showShip(shipAlarmCard.app.alarmShip.mmsi)
+            onTapped: if (shipAlarmCard.app.mobAwayText !== "") shipAlarmCard.app.showMob()
+                      else if (shipAlarmCard.app.anchorAlarmText === "" && !!shipAlarmCard.app.alarmShip) shipAlarmCard.app.showShip(shipAlarmCard.app.alarmShip.mmsi)
         }
     }
     Rectangle {
@@ -45,11 +50,14 @@ Rectangle {
         Text {
             id: silenceText
             anchors.centerIn: parent
-            text: "Silence"
+            text: shipAlarmCard.app.mobAwayText !== "" ? "Show" : "Silence"
             font.pixelSize: 16
             font.bold: true
             color: Theme.alarmFill
         }
-        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: shipAlarmCard.app.core.alarmsSilence() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: {
+            if (shipAlarmCard.app.mobAwayText !== "") shipAlarmCard.app.showMob()
+            else shipAlarmCard.app.core.alarmsSilence()
+        } }
     }
 }

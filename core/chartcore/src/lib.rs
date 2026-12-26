@@ -53,6 +53,7 @@ pub mod looks;
 mod map_ships;
 mod markers;
 mod metered;
+mod mob;
 mod no_position;
 mod pictures;
 mod places;
@@ -169,6 +170,7 @@ struct Shared {
     ahead_acked: ahead::Acked,
     alarms: alarms::Alarms,
     anchor: anchor::Watch,
+    mob: mob::Watch,
     timer: timer::Timer,
     test_alarm: test_alarm::TestAlarm,
     /// Each value's lowest and highest, in memory (ranges.rs).
@@ -902,6 +904,70 @@ mod tests {
         let state = wait_for(&core, |s| s["alarm"]["anchor"].is_null());
         assert_eq!(state["alarm"]["sounding"], false);
         stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Man overboard end to end (FR-NAV-010): pressed, it's marked, sounds and keeps the app
+    /// running, and a restart still has it; canceled, its place is a marker off the chart, which
+    /// undoing takes away again.
+    #[test]
+    fn man_overboard_through_the_core() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let body = "GPRMC,120000,A,4736.000,N,12224.000,W,5.0,20.0,010126,,";
+            let line = format!("${body}*{:02X}\r\n", nmea0183::checksum(body));
+            while s.write_all(line.as_bytes()).is_ok() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let open = serde_json::json!({ "cmd": "settings_open", "path": dir.path().join("s.db") });
+        let start = || {
+            let core = Core::start_with(Platform::Isolated).unwrap();
+            core.command_json(&open.to_string()).unwrap();
+            wait_for(&core, |s| s["settings"]["ready"] == true);
+            core
+        };
+        let core = start();
+        core.command(Command::ConnectTcp {
+            host: "127.0.0.1".into(),
+            port,
+        })
+        .unwrap();
+        wait_for(&core, |s| !s["vessel"]["position"].is_null());
+
+        core.command_json(r#"{"cmd":"mob_mark"}"#).unwrap();
+        let state = wait_for(&core, |s| !s["alarm"]["mob"].is_null());
+        assert!((state["alarm"]["mob"]["lat"].as_f64().unwrap() - 47.6).abs() < 1e-6);
+        assert!(state["alarm"]["mob"]["position_age_s"].is_null());
+        assert_eq!(state["alarm"]["sounding"], true);
+        assert_eq!(state["background"][0], "mob");
+        core.command_json(r#"{"cmd":"alarms_silence"}"#).unwrap();
+        let state = wait_for(&core, |s| s["alarm"]["sounding"] == false);
+        assert!(!state["alarm"]["mob"].is_null());
+
+        drop(core);
+        let core = start();
+        let state = wait_for(&core, |s| !s["alarm"]["mob"].is_null());
+        assert_eq!(state["alarm"]["sounding"], false);
+
+        core.command_json(r#"{"cmd":"mob_cancel"}"#).unwrap();
+        let state = wait_for(&core, |s| {
+            s["markers"].as_array().is_some_and(|m| m.len() == 1)
+        });
+        assert!(state["alarm"]["mob"].is_null());
+        assert_eq!(state["alarm"]["mob_canceled"], true);
+        assert_eq!(state["markers"][0]["name"], "Man overboard");
+        assert_eq!(state["markers"][0]["shown"], false);
+        core.command_json(r#"{"cmd":"mob_undo"}"#).unwrap();
+        let state = wait_for(&core, |s| {
+            s["markers"].as_array().is_some_and(Vec::is_empty)
+        });
+        assert!(!state["alarm"]["mob"].is_null());
+        assert_eq!(state["alarm"]["mob_canceled"], false);
+        core.command_json(r#"{"cmd":"mob_cancel"}"#).unwrap();
+        wait_for(&core, |s| s["alarm"]["mob"].is_null());
     }
 
     #[test]

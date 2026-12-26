@@ -497,6 +497,7 @@ class CoreService : Service() {
         private const val IDLE_STOP_MS = 5_000L
         /** The core's reasons (state.background), in words, lower case: joined after the first. */
         private val ReasonWords = mapOf(
+            "mob" to "man overboard",
             "anchor" to "anchor alarm", "timer" to "timer", "track" to "recording a track", "test" to "test alarm",
             "ships" to "ships passing close", "beacons" to "rescue beacons", "dangers" to "dangers ahead",
         )

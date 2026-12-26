@@ -40,7 +40,8 @@ QtObject {
              : type === "tidedepth" ? tideDepthTile
              : type === "timer" ? timerTile
              : type === "eta" ? etaTile
-             : type === "follow" ? followTile : unknownTile
+             : type === "follow" ? followTile
+             : type === "mob" ? mobTile : unknownTile
     }
 
     readonly property Component numberTile: Component {
@@ -716,6 +717,7 @@ QtObject {
                 showFollowButtons: chartBox.tile ? chartBox.tile.tfollow : true
                 showInfoCard: chartBox.tile ? chartBox.tile.tinfocard : true
                 showWindButton: chartBox.tile ? chartBox.tile.twindbutton : true
+                showMobButton: chartBox.tile ? chartBox.tile.tmob : true
                 roomHeight: chartBox.height
             }
             // Its timeline, opened by its clock button or the tap card's tide
@@ -868,6 +870,18 @@ QtObject {
             radius: page.tileRadius
             border.width: page.tileBorder
             onFollowOrStop: page.core.routeFollow(!r.following)
+        }
+    }
+
+    readonly property Component mobTile: Component {
+        MobTile {
+            property var tile
+            elapsed: page.window.mob ? page.window.mobElapsed(page.window.mob.elapsed_s) : ""
+            active: !page.editing
+            palette: page.tilePalette
+            radius: page.tileRadius
+            border.width: page.tileBorder
+            onPressed: page.window.pressMob()
         }
     }
 

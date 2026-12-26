@@ -56,7 +56,7 @@ internal fun alarmWords(alarm: JSONObject?, ships: JSONArray?, timer: JSONObject
     alarmNotice(alarm, ships, timer, units, live = true)?.second
 
 /**
- * Which alarm is sounding ("anchor:dragging", "ship:<MMSI>", "test", "timer") and its words, or
+ * Which alarm is sounding ("mob", "anchor:dragging", "ship:<MMSI>", "test", "timer") and its words, or
  * null. The notification is put up again only when which alarm it is changes, as the desktop's
  * alarmNoticeKind: words that change with every position would post it again every second.
  * Not [live], the anchor's words say the limit it's past instead of how far it is (as the anchor
@@ -66,6 +66,8 @@ internal fun alarmNotice(
     alarm: JSONObject?, ships: JSONArray?, timer: JSONObject?, units: Units, live: Boolean,
 ): Pair<String, String>? {
     if (alarm == null || !alarm.optBoolean("sounding")) return null
+    // (In the app it has its own panel: Mob.kt.)
+    if (!live && alarm.optJSONObject("mob")?.optBoolean("sounding") == true) return "mob" to "Man overboard"
     alarm.optJSONObject("anchor")?.let { a ->
         val why = a.text("alarm")
         if (why != null && !a.optBoolean("silenced")) {

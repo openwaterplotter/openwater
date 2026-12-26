@@ -35,8 +35,12 @@ pub(crate) fn json(shared: &Shared) -> String {
     alarm.anchor = shared.anchor.view(dropped, radius, boat);
     // Raised since the last tick: the watch hasn't caught up yet, and doesn't sound.
     alarm.sounding |= dropped.is_some() && shared.anchor.sounding();
-    // The countdown timer, in real time; at zero it sounds with the rest (timer.rs).
     let unix = clock::real_unix();
+    // Man overboard (mob.rs).
+    alarm.mob = shared.mob.view(boat, now, unix);
+    alarm.mob_canceled = alarm.mob.is_none() && shared.mob.can_undo(now);
+    alarm.sounding |= shared.mob.sounding(now);
+    // The countdown timer, in real time; at zero it sounds with the rest (timer.rs).
     let timer = shared.timer.view(unix);
     let timer_sounding = timer.done && !timer.silenced;
     // Only the timer sounding: an alarm clock's sound, not the danger's (below).
@@ -50,6 +54,7 @@ pub(crate) fn json(shared: &Shared) -> String {
     let background = background::reasons(
         &shared.settings.view.values,
         &background::Facts {
+            mob: alarm.mob.is_some(),
             anchor_set: dropped.is_some(),
             timer_on: timer.running || timer_sounding,
             recording: shared.saved.recording.is_some(),
@@ -225,8 +230,8 @@ pub(crate) struct State<'a> {
     alarm: alarms::AlarmView,
     /// The countdown timer (timer.rs).
     timer: timer::TimerView,
-    /// Why the app needs to keep running off screen (background.rs): "anchor", "timer",
-    /// "track", "ships", "beacons", "dangers"; empty, it needn't.
+    /// Why the app needs to keep running off screen (background.rs): "mob", "anchor",
+    /// "timer", "track", "test", "ships", "beacons", "dangers"; empty, it needn't.
     background: Vec<&'static str>,
     /// AIS has come in since the core started (ships passing close and rescue beacons can warn).
     ais_heard: bool,

@@ -71,6 +71,10 @@ Item {
     property bool showWindButton: true
     // The wind's button and the ‹ on its key, Main.qml's: the Chart page's beside its Layers.
     readonly property bool windButtonShown: active && !window.bench && (isHome ? showLayersButton : showWindButton)
+    // A chart tile's man overboard button (`mob_button`); the Chart page's is always there (FR-NAV-010).
+    property bool showMobButton: true
+    // On a tile too small for a chart's other buttons too: only a thumbnail goes without.
+    readonly property bool mobButtonShown: overlaysShown && !window.bench && (isHome || (showMobButton && width >= 150 && height >= 150))
     property bool timelineOpen: false
     // A chart tile's timeline needs room for itself and, above it, the chart's overlays (240 px):
     // measured on the whole tile (`roomHeight`, set by it), not on the map, which the open timeline
@@ -430,23 +434,27 @@ Item {
             chart.gliding = false
             chart.glideZoom = NaN
             chart.keepOnBoat()
+            chart.fitMob(false)
         }
     }
 
     // Glide the map's middle to a place, as it is otherwise (zoom, bearing): a card moving the map
     // clear of the tapped spot, and back when it closes (300 ms, as Android's).
-    function glideCenter(at, duration) {
+    function glideCenter(at, duration) { glideCamera(at, map.zoomLevel, duration) }
+    // The same, with a zoom.
+    function glideCamera(at, zoom, duration) {
         glide.stop()
         gliding = true
         glideZoom = NaN
         glideFrom = [map.coordinate[0], map.coordinate[1], map.zoomLevel, mapBearing]
-        glideTo = [at[0], at[1], map.zoomLevel, mapBearing]
+        glideTo = [at[0], at[1], zoom, mapBearing]
         glide.duration = duration
         glide.start()
     }
 
     // A finger on the map, taking it away from following, stops a glide where it is.
     onFollowingChanged: {
+        if (following) mobFit = false
         if (!following && gliding) {
             glide.stop()
             gliding = false
@@ -717,6 +725,64 @@ Item {
         shownCourse = NaN
         const close = Math.ceil(viewAcross(followAcrossNm, chart.core.latitude) - 0.05)
         followCamera(500, courseUp, map.zoomLevel < close ? close : undefined)
+    }
+
+    // ---- Man overboard (FR-NAV-010): the boat and the mark kept in view, in the part of the chart
+    // the card leaves free (`mobRoom`, in the map's pixels: Main.qml), until a finger moves or zooms
+    // the map, or the boat is followed again. ----
+    property bool mobFit: false
+    property rect mobRoom: Qt.rect(0, 0, width, height)
+    onMobRoomChanged: fitMob(false)
+    // Where the map was before, for when it's canceled.
+    property var beforeMob: null
+    // Close enough for the boat's own length to show; no closer, as a GPS position is a few metres off.
+    readonly property real mobClosest: 16.5
+    function startMobFit() {
+        if (!beforeMob) beforeMob = { "at": [map.coordinate[0], map.coordinate[1]], "zoom": map.zoomLevel, "followed": following }
+        movedFrom = null
+        following = false
+        mobFit = true
+        fitMob(true)
+    }
+    // Canceled: back to where the map was, unless it has been moved by hand since.
+    function endMobFit() {
+        const b = beforeMob, was = mobFit
+        beforeMob = null
+        mobFit = false
+        if (!b || !was) return
+        if (b.followed && chart.core.hasPosition) {
+            following = true
+            followCamera(500, courseUp, b.zoom)
+        } else {
+            glideCamera(b.at, b.zoom, 500)
+        }
+    }
+    // `now`: even if both are in view already. Otherwise only when one is about to leave it, or
+    // the boat has come so much closer that they'd fit much larger: the map stays still in
+    // between, and costs no frames.
+    function fitMob(now) {
+        const m = window.mob
+        if (!mobFit || !startDone || !m || typeof m.lat !== "number" || window.tapAt !== null || (gliding && !now)) return
+        const r = mobRoom
+        if (r.width < 40 || r.height < 40) return
+        const boat = chart.core.hasPosition ? [chart.core.latitude, chart.core.longitude] : [m.lat, m.lon]
+        const a = latLonToScreen(boat[0], boat[1]), b = latLonToScreen(m.lat, m.lon)
+        const edgeX = Math.min(48, r.width / 5), edgeY = Math.min(48, r.height / 5)
+        const inside = [a, b].every(p => p.x >= r.x + edgeX && p.x <= r.x + r.width - edgeX
+                                         && p.y >= r.y + edgeY && p.y <= r.y + r.height - edgeY)
+        // How much larger they'd fit, with a quarter of the room to spare to move in.
+        const larger = 0.75 * Math.min((r.width - 2 * edgeX) / Math.max(1, Math.abs(a.x - b.x)),
+                                       (r.height - 2 * edgeY) / Math.max(1, Math.abs(a.y - b.y)))
+        const zoom = Math.max(minZoom, Math.min(mobClosest, map.zoomLevel + Math.log2(larger)))
+        if (!now && inside && zoom - map.zoomLevel < 1.5) return
+        // Halfway between them, the short way round across the date line.
+        const lon = m.lon + (((boat[1] - m.lon) % 360 + 540) % 360 - 180) / 2
+        glideCamera(centreToShow((boat[0] + m.lat) / 2, lon, zoom, r.x + r.width / 2, r.y + r.height / 2), zoom, 500)
+    }
+    Connections {
+        target: chart.core
+        enabled: chart.mobFit
+        function onOwnShipChanged() { chart.fitMob(false) }
     }
 
     // Where a pinch or wheel zoom is centred: at `point`, or at the boat while following it.
@@ -2156,7 +2222,7 @@ Item {
             // Looking around: the course is drawn as read again.
             onActiveChanged: {
                 chart.routeLog("map pan active=" + active)
-                if (active) { chart.following = false; chart.movedFrom = null; chart.coverChecked = true; last = centroid.position }
+                if (active) { chart.following = false; chart.mobFit = false; chart.movedFrom = null; chart.coverChecked = true; last = centroid.position }
             }
             onCentroidChanged: {
                 if (!active) return
@@ -2178,7 +2244,7 @@ Item {
             onActiveChanged: {
                 chart.routeLog("pinch active=" + active)
                 if (!active) chart.lastPinchEnd = Date.now()
-                if (active) { routeLayer.dragKind = ""; routeLayer.dragIndex = -1 }
+                if (active) { chart.mobFit = false; routeLayer.dragKind = ""; routeLayer.dragIndex = -1 }
             }
         }
         WheelHandler {
@@ -2187,7 +2253,10 @@ Item {
             // device, and with the default devices this handler declined them (Pi desktop).
             acceptedDevices: PointerDevice.AllDevices
             acceptedPointerTypes: PointerDevice.AllPointerTypes
-            onWheel: (event) => map.scale(Math.pow(2.0, event.angleDelta.y / 120), chart.zoomCentre(wheel.point.position))
+            onWheel: (event) => {
+                chart.mobFit = false
+                map.scale(Math.pow(2.0, event.angleDelta.y / 120), chart.zoomCentre(wheel.point.position))
+            }
         }
         // Tap a symbol to have it explained (FR-CHT-009). A drag isn't a tap: TapHandler lets
         // go once the finger moves past the drag threshold.
@@ -2232,6 +2301,43 @@ Item {
             border.color: Theme.mkeep("#ffffff")
             border.width: 2
             Text { anchors.centerIn: parent; text: "T"; font.pixelSize: 13; font.bold: true; color: Theme.mkeep("#ffffff") }
+        }
+    }
+
+    // Somebody overboard (FR-NAV-010): a dashed line from the boat to the mark, and a life ring
+    // there, on every chart. The mark stays put: how they drift isn't guessed at.
+    Item {
+        id: mobLine
+        anchors.fill: parent
+        readonly property bool placed: !!window.mob && typeof window.mob.lat === "number"
+        visible: chart.overlaysShown && placed && !window.bench
+        clip: true
+        readonly property point to: placed ? chart.latLonToScreen(window.mob.lat, window.mob.lon) : Qt.point(0, 0)
+        Repeater {
+            model: [{ "ink": Theme.mkeep("#ffffff"), "wide": 6, "dashed": false }, { "ink": Theme.mkeep("#d3261b"), "wide": 3.5, "dashed": true }]
+            Shape {
+                required property var modelData
+                anchors.fill: parent
+                visible: chart.core.hasPosition
+                ShapePath {
+                    strokeColor: modelData.ink
+                    strokeWidth: modelData.wide
+                    strokeStyle: modelData.dashed ? ShapePath.DashLine : ShapePath.SolidLine
+                    dashPattern: [3, 2]
+                    capStyle: ShapePath.FlatCap
+                    fillColor: "transparent"
+                    PathPolyline { path: [chart.boatScreenPoint, mobLine.to] }
+                }
+            }
+        }
+        Rectangle {
+            x: mobLine.to.x - width / 2
+            y: mobLine.to.y - height / 2
+            width: 34; height: 34; radius: 17
+            color: Theme.mkeep("#ffffff")
+            border.color: Theme.mkeep("#d3261b")
+            border.width: 2
+            LifeRing { anchors.centerIn: parent; size: 26; onChart: true }
         }
     }
 
@@ -2798,7 +2904,10 @@ Item {
                 id: zoomButton
                 required property var modelData
                 accessibleName: modelData.dz > 0 ? "Zoom in" : "Zoom out"
-                onTapped: map.zoomLevel = Math.max(chart.minZoom, Math.min(18, Math.round(map.zoomLevel + modelData.dz)))
+                onTapped: {
+                    chart.mobFit = false
+                    map.zoomLevel = Math.max(chart.minZoom, Math.min(18, Math.round(map.zoomLevel + modelData.dz)))
+                }
                 // Drawn, not typed: a font's "+" and "−" sit low in their line (Windows), and a
                 // button's mark must be centred in its circle on every platform.
                 Rectangle {
@@ -2926,6 +3035,16 @@ Item {
                 color: Theme.c("#4a1d96")
             }
         }
+    }
+
+    // Man overboard (FR-NAV-010), top left and apart from the others: one press, marked at once.
+    MapButton {
+        accessibleName: "Man overboard"
+        visible: chart.mobButtonShown
+        anchors { left: chart.left; top: chart.top; margins: 12 }
+        selected: !!window.mob
+        onTapped: window.pressMob()
+        LifeRing { anchors.centerIn: parent; size: 32 }
     }
 
     MapButton {
@@ -3173,7 +3292,8 @@ Item {
         z: 3
         anchors { top: chart.top; horizontalCenter: chart.horizontalCenter; topMargin: 12
                   horizontalCenterOffset: chart === window.shownChart ? window.stripNudge : 0 }
-        readonly property real most: chart.width - 24
+        // Clear of the man overboard button, and as far from the other side, as it's in the middle.
+        readonly property real most: chart.width - (chart.mobButtonShown ? 152 : 24)
         readonly property real fit: Math.min(1, (most - 8) / Math.max(1, speedRow.implicitWidth))
         width: speedRow.implicitWidth * fit + 8
         height: 56

@@ -10,8 +10,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     Command, Platform, SharedState, TICK, advance, ahead, anchor, boat_wifi, chart_manager, clock,
-    connection, current, display, explain, find, hazards, links, lock, markers, metered, pictures,
-    places, route, saved, suggest, system, tide, timezone, tracks, transfer, usb_gps,
+    connection, current, display, explain, find, hazards, links, lock, markers, metered, mob,
+    pictures, places, route, saved, suggest, system, tide, timezone, tracks, transfer, usb_gps,
     user_settings, wifi, wind,
 };
 
@@ -198,6 +198,7 @@ pub(crate) async fn run(
                 let mut s = lock(&shared);
                 s.alarms.silence();
                 s.anchor.silence();
+                s.mob.silence();
                 s.timer.silence();
                 s.test_alarm.stop();
                 ahead::silence(&mut s);
@@ -209,6 +210,9 @@ pub(crate) async fn run(
             Command::TimerStart => lock(&shared).timer.start(clock::real_unix()),
             Command::TimerPause => lock(&shared).timer.pause(clock::real_unix()),
             Command::TimerReset => lock(&shared).timer.reset(),
+            Command::MobMark => mob::press(&shared),
+            Command::MobCancel => mob::cancel(&shared),
+            Command::MobUndo => mob::undo(&shared),
             Command::AnchorDrop { lat, lon } => {
                 let at = match (lat, lon) {
                     (Some(lat), Some(lon)) => Some([lat, lon]),
@@ -239,6 +243,7 @@ pub(crate) async fn run(
             }
             Command::SettingsOpen { path } => {
                 user_settings::open(&shared, path.as_ref());
+                mob::restore(&shared);
                 // The saved things and the wind forecast live beside the settings file.
                 saved::open(&shared);
                 wind::open(&shared);

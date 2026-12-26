@@ -62,8 +62,9 @@ area, and barbs stay the precise one.
   A tap on the key opens the styles upwards, and under them **Check for a newer forecast now**,
   with a line saying the forecast downloads by itself; while downloading it's **Stop
   downloading**, and what went wrong shows under it. The box hides while the tap panel is open,
-  and lifts above the tide chip when they would touch. *To settle:* the MOB button is to go
-  bottom left on every screen (docs/09); the box moves beside it when that is built.
+  and lifts above the tide chip when they would touch. The MOB button is top left (docs/09), so
+  the box keeps this corner; on a phone on its side, where a tall card pushes the box up there, it
+  goes beside the button.
 - **A plain chart under the colors:** while they show, only land, water, the shoreline and
   place names stay; depths, contours, sea names, marks, lights, areas, cables, structures,
   tides, currents and the chart-coverage shading are turned off (layout visibility, no

@@ -113,9 +113,9 @@ beacons); the Signal K client; NMEA 2000 from network gateways; chartsim's recor
 several outputs; markers, saved routes and tracks, GPX import and export
 ([ADR-0009](adr/0009-saved-data.md)); tides, currents and the time slider; the weather overlay from
 NOAA GFS and HRRR ([ADR-0010](adr/0010-weather.md)); the anchor watch; the dashboards
-([10-dashboard.md](10-dashboard.md)); suggested routes (FR-NAV-015).
+([10-dashboard.md](10-dashboard.md)); suggested routes (FR-NAV-015); man overboard (FR-NAV-010).
 
-**Not yet:** MOB, autopilot output, community charts, offline chart updates by USB.
+**Not yet:** autopilot output, community charts, offline chart updates by USB.
 
 ### The same app on every platform
 

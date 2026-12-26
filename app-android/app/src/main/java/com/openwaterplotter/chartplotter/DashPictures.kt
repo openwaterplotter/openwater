@@ -71,7 +71,7 @@ private val Kinds = listOf(
     Kind("follow", "Follow route", "Boat"), Kind("tidetimes", "Tide times", "Weather"), Kind("tidedepth", "Depth with tide", "Weather"),
     Kind("current", "Current", "Weather"), Kind("sun", "Sunrise and sunset", "Time"), Kind("sunpath", "Sun path", "Time"),
     Kind("daylight", "Day and night", "Time"), Kind("moon", "Moon", "Time"), Kind("text", "Text"), Kind("image", "Picture"),
-    Kind("plotter", "This plotter", "Boat"),
+    Kind("plotter", "This plotter", "Boat"), Kind("mob", "Man overboard", "Boat"),
 )
 
 /** Add a tile: a picture of each kind. `why(type)`: why it can't be added, "" when it can. */
@@ -247,6 +247,7 @@ internal fun KindPicture(type: String, modifier: Modifier) {
                     box(tk(RouteBlue), 12f, 20f, 88f, 32f, 10f)
                     words("Follow", 56f, 36f, 18f, tk(0xFFFFFFFF))
                 }
+                "mob" -> d.lifeRing(Offset(29 * u, 9 * u), 54 * u, tk(0xFFD3261B), tk(0xFFFFFFFF))
                 "eta" -> {
                     line(ink, 3f, 22f, 56f, 22f, 16f)
                     shape(blue, 22f, 16f, 44f, 16f, 38f, 24f, 44f, 32f, 22f, 32f)
@@ -339,7 +340,8 @@ internal fun KindPicture(type: String, modifier: Modifier) {
 
 /**
  * A part a chart tile shows, on a small chart: "route", "route_bar" (the route's progress),
- * "info_card", "layers_button", "zoom_buttons" or "follow_buttons" (back to the boat).
+ * "info_card", "layers_button", "zoom_buttons", "follow_buttons" (back to the boat) or
+ * "mob_button" (man overboard).
  */
 @Composable
 internal fun ChartPartPicture(part: String, modifier: Modifier) {
@@ -394,6 +396,10 @@ internal fun ChartPartPicture(part: String, modifier: Modifier) {
                     line(ink, 2.5f, 56f, 42f, 56f, 47f)
                     line(ink, 2.5f, 45f, 36f, 50f, 36f)
                     line(ink, 2.5f, 62f, 36f, 67f, 36f)
+                }
+                "mob_button" -> {
+                    knob(56f, 36f, 18f)
+                    d.lifeRing(Offset(43 * u, 23 * u), 26 * u, tk(0xFFD3261B), tk(0xFFFFFFFF))
                 }
             }
         }

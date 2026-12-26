@@ -576,6 +576,7 @@ private fun AlarmsSection(schema: JSONArray, settings: JSONObject, state: JSONOb
         for (r in reasons) {
             val timer = state.optJSONObject("timer")
             when (r) {
+                "mob" -> RunningRow("Man overboard", "Keeping the way back", "Cancel") { send(JSONObject().put("cmd", "mob_cancel")) }
                 "anchor" -> RunningRow("Anchor alarm", "Watching the boat", "Turn off") { raiseAsked = true }
                 "timer" -> RunningRow("Timer", if (timer?.optBoolean("done") == true) "At zero" else "Counting down", "Reset") {
                     send(JSONObject().put("cmd", "timer_reset"))
