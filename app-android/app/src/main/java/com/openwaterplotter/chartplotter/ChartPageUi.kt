@@ -1,8 +1,11 @@
 package com.openwaterplotter.chartplotter
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +44,7 @@ internal fun ChartPageUi(
     timeBar: @Composable (Boolean, Boolean) -> Unit, alarms: (@Composable () -> Unit)?,
     send: (JSONObject) -> Unit, onMapTap: (LatLng, Int, Int) -> Unit, closeCard: () -> Unit,
     bannerAction: () -> Unit, answerOffer: (Boolean) -> Unit, windUsed: (() -> JSONObject?) -> Unit,
-    openCharts: () -> Unit,
+    openCharts: () -> Unit, pressMob: () -> Unit,
 ) {
     val settings by feed::settings
     val charts by feed::charts
@@ -88,13 +91,26 @@ internal fun ChartPageUi(
     val inDrawer = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else if (drawerOpen) DrawerHome else null
     // Closed, or something else in it: the next thing opens at its usual size.
     LaunchedEffect(inDrawer) { if (drawerFull != null && drawerFull != inDrawer) drawerFull = null }
+    // Somebody overboard: the way back at the top of the drawer, over an alarm. Short while
+    // something else is open in it, which a tap on it closes.
+    val mob = mobOf(feed.alarm)
+    val alarmsHere: (@Composable () -> Unit)? = if (mob == null) alarms else ({
+        val over = layersOpen || windSheet || askedCard != null
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            MobPanel(
+                mob, units, onCancel = { send(JSONObject().put("cmd", "mob_cancel")) },
+                onBack = if (over) ({ layersOpen = false; windBoxOpen = false; if (askedCard != null) closeCard() }) else null,
+            )
+            alarms?.invoke()
+        }
+    })
     // The drawer's messages, what matters most first: the chart's status and the offer of charts
-    // (both; the desktop's banners show one at a time).
+    // (both; the desktop's banners show one at a time), neither while somebody is overboard.
     val messages = buildList {
         val status = charts.takeIf {
-            !it.isNull("action") && it.optString("action").isNotEmpty() && it.isNull("job") && bannerKey(it) != bannerDismissed
+            mob == null && !it.isNull("action") && it.optString("action").isNotEmpty() && it.isNull("job") && bannerKey(it) != bannerDismissed
         }
-        val offer = charts.optJSONObject("offer")
+        val offer = charts.optJSONObject("offer").takeIf { mob == null }
         if (status != null) {
             val id = "status:" + bannerKey(status)
             add(DrawerMessage("status", id, listOf(id)) { ChartStatusRow(status, bannerAction) { bannerDismissed = bannerKey(status) } })
@@ -172,7 +188,7 @@ internal fun ChartPageUi(
     val toOpen = opens.filter { it !in drawer.closedOn }
     val dialogUp = drawer.askedOver || routeSettingsOpen || card.markerSpot != null || trackSave.namedId.isNotEmpty() ||
         (suggest != null && suggestStage(suggest) in setOf("ask", "working", "failed"))
-    val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarms != null || dialogUp ||
+    val busy = askedCard != null || layersOpen || windSheet || suggestCard || timelineOpen || alarmsHere != null || dialogUp ||
         mapState.fingerOnMap
     LaunchedEffect(toOpen, busy) {
         if (toOpen.isEmpty() || busy) return@LaunchedEffect
@@ -200,7 +216,7 @@ internal fun ChartPageUi(
             }, selected = timelineOpen)
         },
         zoomButtons = prefs.zoomButtonsShown(phone),
-        onZoom = { by -> map?.animateCamera(if (by > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), 250) },
+        onZoom = { by -> mapState.mobFit = false; map?.animateCamera(if (by > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(), 250) },
         onBoat = boat?.let { b -> { following = true; map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(b.lat, b.lon)), 400) } },
         following = following,
         courseUp = courseUp,
@@ -216,7 +232,7 @@ internal fun ChartPageUi(
                 windBoxOpen = !windBoxOpen
             }, modifier)
         },
-        alarms = alarms,
+        alarms = alarmsHere,
         asked = when {
             layersOpen -> ({ LayersSheet(settings, ::set) { layersOpen = false } })
             windSheet -> ({
@@ -272,5 +288,6 @@ internal fun ChartPageUi(
         mapBearing = mapState.bearing,
         // Once a chart is shown and the map has come to rest (before that its zoom is 0).
         zoomText = if (settings.settingOn("display.show_zoom") && feed.chartsetName != null && mapState.camera != null) "Zoom " + zoomShown(mapState.zoom) else null,
+        mob = { MobButton(mob != null, pressMob) },
     )
 }

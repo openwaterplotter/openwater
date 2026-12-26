@@ -225,6 +225,12 @@ internal fun ChartLayerEffects(
         val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         showTrackTail(style, trackRecording?.optJSONArray("last"), boat)
     }
+    // Somebody overboard: the mark, and the line to it.
+    val mobMark = mobAt(mobOf(feed.alarm))
+    LaunchedEffect(chartStyleLoaded, mobMark, boat.takeIf { mobMark != null }) {
+        val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        showMob(style, mobMark, boat)
+    }
     // The watched ships' brackets.
     LaunchedEffect(chartStyleLoaded, aisOn, ships, watchedShips, openWatch) {
         val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect

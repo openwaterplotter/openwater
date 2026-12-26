@@ -238,6 +238,32 @@ pub fn add(shared: &SharedState, lat: f64, lon: f64, icon: &str, name: &str, now
     saved::save_markers(shared);
 }
 
+/// Keep `at` as a marker called `name` that isn't on the chart: a canceled man overboard's place
+/// (mob.rs), in Storage in case it was real. Kept past [`MOST`]: it's never one too many.
+pub fn keep_off_chart(shared: &SharedState, at: [f64; 2], name: &str, at_unix: f64) {
+    lock(shared).saved.markers.push(Marker {
+        lat: at[0],
+        lon: at[1],
+        at_unix: at_unix.round(),
+        name: name.to_string(),
+        icon: plain(),
+        shown: false,
+    });
+    saved::save_markers(shared);
+}
+
+/// Delete the one [`keep_off_chart`] kept.
+pub fn delete_kept(shared: &SharedState, name: &str, at_unix: f64) {
+    {
+        let mut s = lock(shared);
+        let at = at_unix.round();
+        s.saved
+            .markers
+            .retain(|m| m.at_unix != at || m.name != name);
+    }
+    saved::save_markers(shared);
+}
+
 /// Which marker a command means: the one at `index` in the list the app last saw, checked
 /// against when it was dropped (`at`, its `at_unix`). The list may have changed since (another
 /// screen deleted one, a file was imported), so a marker that no longer matches is looked for

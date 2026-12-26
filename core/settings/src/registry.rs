@@ -336,6 +336,16 @@ pub static REGISTRY: &[Def] = &[
         advanced: false,
         since: 2,
     },
+    // Man overboard (FR-NAV-010): where and when, JSON {"at": [lat, lon], "since" (unix s),
+    // "position_age_s"}, or empty. Kept here so a restart in the middle of it still has the mark.
+    Def {
+        key: "mob.mark",
+        scope: Scope::Boat,
+        kind: Kind::Text { max_len: 200 },
+        default: Lit::Text(""),
+        advanced: false,
+        since: 4,
+    },
     // How far the boat may get from the anchor before the alarm sounds; set up on the anchor
     // tile, in edit mode.
     Def {
@@ -824,13 +834,14 @@ pub static REGISTRY: &[Def] = &[
 ];
 
 /// Settings the core keeps its own state in, as JSON text: changed only through the commands
-/// for them (route_*, anchor_*), which check what's written, never by `settings_set` from a
+/// for them (route_*, anchor_*, mob_*), which check what's written, never by `settings_set` from a
 /// shell, and left out of the values the shells are sent.
-pub const CORE_ONLY: [&str; 4] = [
+pub const CORE_ONLY: [&str; 5] = [
     "nav.route",
     "nav.route_hazards",
     "nav.route_leave",
     "anchor.watch",
+    "mob.mark",
 ];
 
 /// The setting called `key`, if there is one.

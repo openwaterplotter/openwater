@@ -12,7 +12,7 @@ one for each and sticks to it, in the app, the help text and the documents.*
 | **Track** | The path the boat has actually sailed, recorded as it goes (FR-NAV-005). | trail, breadcrumbs |
 | **Dashboard** | The page of tiles, and each saved arrangement of them ("Sailing", "At anchor"); docs/10. | Data page |
 | **Tile** | One thing on a dashboard: a number, a gauge, a graph, the chart. | widget, panel |
-| **MOB** | Man overboard: the red button that marks the position at once (FR-NAV-010; not built yet). | |
+| **MOB** | Man overboard: the button with the red life ring, which marks the position at once and shows the way back (FR-NAV-010). | |
 
 Notes:
 - A marker and a route point are different things: moving a marker doesn't change a route.

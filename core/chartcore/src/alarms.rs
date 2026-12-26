@@ -42,6 +42,10 @@ pub struct AlarmView {
     pub sounding: bool,
     /// The anchor watch, while anchored (anchor.rs): filled in beside the ships'.
     pub anchor: Option<crate::anchor::AnchorView>,
+    /// Man overboard, from the press to the cancel (mob.rs): filled in beside the ships'.
+    pub mob: Option<crate::mob::MobView>,
+    /// One was just canceled, and `mob_undo` brings it back.
+    pub mob_canceled: bool,
     /// The test alarm is sounding (test_alarm.rs).
     pub test: bool,
     /// Only the countdown timer is sounding: the shells play an alarm clock's beeps, not the
@@ -118,6 +122,8 @@ impl Alarms {
             ships: order.iter().map(|s| s.mmsi).collect(),
             sounding: self.ships.values().any(|silenced| !silenced),
             anchor: None,
+            mob: None,
+            mob_canceled: false,
             test: false,
             clock_only: false,
         }

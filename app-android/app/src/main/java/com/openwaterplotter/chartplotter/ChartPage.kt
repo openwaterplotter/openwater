@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import org.json.JSONArray
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -414,6 +415,35 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 
         fun closeCard() = closeTapCard(feed, mapState, card, ::send)
 
+        // ---- Man overboard (FR-NAV-010, Mob.kt): the core marks and keeps it. Pressed on any chart
+        // or dashboard tile, the Chart page opens with the way back, the boat and the mark in view.
+        // Pressed again it does that, never moving the mark. ----
+        val mob = mobOf(alarm)
+        fun showMob() {
+            place = Place.Chart
+            chartsOpen = false
+            layersOpen = false
+            windBoxOpen = false
+            stripOpen = false
+            stripChoosing = false
+            drawerOpen = false
+            // (The map isn't moved back for the card: it goes to the mark.)
+            moved = null
+            if (tapped != null) closeCard()
+            timeline.close(::send)
+            mapState.startMobFit()
+        }
+        fun pressMob() {
+            send(JSONObject().put("cmd", "mob_mark"))
+            if (mob != null) showMob()
+        }
+        val mobSince = (mob?.opt("since") as? Number)?.toDouble() ?: 0.0
+        LaunchedEffect(mobSince, alarm != null) {
+            if (alarm == null || mobSince == vm.mobSeen) return@LaunchedEffect
+            vm.mobSeen = mobSince
+            if (mobSince != 0.0) showMob() else mapState.endMobFit(boat)
+        }
+
         // A ship's card, as a tap on it opens it: from the alarm card, a watched row.
         fun showShip(mmsi: Long) {
             val pos = ships.objects().firstOrNull { it.optLong("mmsi") == mmsi }?.optJSONObject("position") ?: return
@@ -427,6 +457,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
             place = Place.Chart
             chartsOpen = false
             following = false
+            mapState.mobFit = false
             val m = map ?: return
             if (n - s < 1e-6 && e - w < 1e-6) {
                 m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(s, w), kotlin.math.max(m.cameraPosition.zoom, 13.0)), 400)
@@ -570,6 +601,10 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
         LaunchedEffect(stripStill) { if (stripStill) stripOpen = false }
         // Choosing what the strip shows: Back ends it (after the handler above, so it goes first).
         BackHandler(enabled = stripChoosing) { stripChoosing = false }
+        // Under the strip, or where it would be.
+        val stripShown = !stripStill || stripChoosing
+        val stripBottom = if (stripShown) routeEdit.barRect?.let { with(density) { it.bottom.toDp() } } else null
+        FitMob(feed, mapState, card, mapView, top = stripBottom ?: (room.calculateTopPadding() + 8.dp), small = small)
         val helmStrip: @Composable (Modifier, Boolean) -> Unit = { modifier, wide ->
             ChartHelmStrip(modifier, wide, feed, strip, stripIds, starting, stripStill, ::chooseStrip)
         }
@@ -587,7 +622,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 Modifier.fillMaxSize().background(if (managing) DarkEdge else tm(0xFFF4F7FA))
                     .then(if (managing) Modifier.padding(room) else Modifier)
             ) {
-                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().wheelZoom { map })
+                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().wheelZoom { mapState.mobFit = false; map })
                 MapFadeOver(windShow.fade)
                 val m = map
                 if (place == Place.Chart && !chartsOpen && m != null && route.points.isNotEmpty()) {
@@ -606,10 +641,10 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                     )
                     place == Place.Chart -> ChartPageUi(
                         feed, mapState, card, timeline, routeEdit, drawer, trackSave, prefs, small, phone, room, lightTop, lag, units,
-                        helm = helmStrip.takeIf { !stripStill || stripChoosing }, askedCard = tapCardContent, timeBar = timeBarFor,
+                        helm = helmStrip.takeIf { stripShown }, askedCard = tapCardContent, timeBar = timeBarFor,
                         alarms = alarmPanel, send = ::send, onMapTap = onMapTap, closeCard = ::closeCard,
                         bannerAction = ::bannerAction, answerOffer = ::answerOffer, windUsed = ::windUsed,
-                        openCharts = { chartsOpen = true },
+                        openCharts = { chartsOpen = true }, pressMob = ::pressMob,
                     )
                     else -> {}
                 }
@@ -657,13 +692,13 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                             cardTile = tileTapKey, cardSpot = tapped.takeIf { tileTapKey.isNotEmpty() },
                             card = tapCardContent.takeIf { tileTapKey.isNotEmpty() },
                             onCardClose = { if (tileTapKey.isNotEmpty()) closeCard() },
-                            phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { !stripStill || stripChoosing },
+                            phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { stripShown },
                             core = core, currentArrows = dashArrows, weatherBarbs = dashBarbs, weather = weather,
                             onWindUsed = ::windUsed,
                             alarmPanel = alarmPanel,
                             onRouteSettings = { routeSettingsOpen = true },
                             onRouteFollow = { on -> send(JSONObject().put("cmd", "route_follow").put("on", on)) },
-                            tileViews = vm.tileViews, graphs = feed.graphs),
+                            tileViews = vm.tileViews, graphs = feed.graphs, onMob = ::pressMob),
                         editor = editor,
                         onEdge = { if (it != dashEdge) dashEdge = it },
                         onMade = { vm.dashMade = it },
@@ -671,16 +706,27 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 }
                 // Alarms are the whole boat's: over the dashboard, above the menu. The test's over
                 // any page, as it's started from Settings and is there to be seen as well as heard.
+                // Somebody overboard too: a line that goes back to it.
                 val testSounding = alarm?.optBoolean("test") == true
-                if ((place == Place.Dashboard || (testSounding && place != Place.Chart)) && alarmPanel != null) Surface(
+                val alarmsOver = alarmPanel.takeIf { place == Place.Dashboard || testSounding }
+                if (place != Place.Chart && (alarmsOver != null || mob != null)) Surface(
                     shape = RoundedCornerShape(20.dp), color = LookRedFill, shadowElevation = 8.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    // (The dashboard is inside the edges already; the other pages see to them themselves.)
+                    modifier = Modifier.align(Alignment.BottomCenter).then(if (place == Place.Dashboard) Modifier else Modifier.padding(room))
                         .padding(start = 12.dp, end = 12.dp, bottom = if (menu == MenuShape.MiniBottom) 0.dp else 12.dp).widthIn(max = 560.dp),
                 ) {
-                    alarmPanel()
+                    Column {
+                        mob?.let { MobAwayRow(it, units, ::showMob) }
+                        alarmsOver?.invoke()
+                    }
                 }
                 }
                 if (menu == MenuShape.Rail && place != Place.Chart && !editTools) Box(Modifier.fillMaxWidth().height(insetTop).background(DarkEdge))
+                // Under the Chart page's helm strip, wherever it's canceled from.
+                if (alarm?.optBoolean("mob_canceled") == true) MobUndoChip(
+                    { send(JSONObject().put("cmd", "mob_undo")) },
+                    Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 76.dp),
+                )
                 // The core's notice, a moment, at the bottom of any page.
                 notice?.let { NoticeChip(it, Modifier.align(Alignment.BottomCenter).padding(room).padding(bottom = 24.dp, start = 16.dp, end = 16.dp)) }
                 meteredAsk?.let { asked ->
@@ -773,6 +819,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         coverChecked = true
                         touched++
                         following = false
+                        mapState.mobFit = false
                         moved?.followed = false
                         mapState.fingerOnMap = true
                     }

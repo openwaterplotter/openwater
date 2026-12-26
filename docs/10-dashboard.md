@@ -107,6 +107,7 @@ channel, units, range, title, and the history choice above). A first catalog:
 | **Arrival time / ETA**: when the boat gets to the end of the route or the next route point (the tile's choice): the time of day large, "in 34 min · 2.8 nm" under it (left out on a tile too short for it); following, at the boat's speed (route.rs `final_eta_s`, `next_eta_s`); before, the whole route at the cruising speed | the route | min 3 × 2 |
 | **Timer**: a countdown, 1 min to 1 hour, set up on the tile; listed in the Add dialog under both Tools and Clock; Start/Pause and Reset on it, a ring emptying. **One timer for the boat** (`chartcore::timer`, commands `timer_set`, `timer_start`, `timer_pause`, `timer_reset`): every timer tile and screen counts down the same; real time, not the timeline's. At zero it sounds with the alarms and shows "Timer: time's up" on the alarm card (alone, it sounds like an alarm clock, four quick beeps a second, not the danger alarm; `alarm.clock_only`), and the tile flashes red with Silence. Kept in memory: a restart forgets one running (a tile gives the timer its length again) | nothing | min 3 × 3 |
 | **Follow route** ("a tile that is just the button so we can arrange things how we like"): the route bar's Follow / Stop as a tile (`FollowTile`), under Clock beside Arrival time; "No route", grayed, without one. Nothing to set up; a tap on it is the button's, never the controls' | nothing | min 2 × 1 |
+| **Man overboard** (FR-NAV-010): the chart's MOB button as a tile, all of it the button; pressed, it opens the Chart page with the way back. While one is on it's dark, with the time since. Nothing to set up | nothing | min 2 × 2 |
 | **Tide times**: the next highs and lows at the station within 50 nm, as many as fit, the next in bold | tide station | min 3 × 2 |
 | **Depth with tide**: the depth sounder's depth; with the timeline moved, the depth then: the depth now plus how much the tide will have risen or fallen (the nearest station), labeled "Depth at 6:39 PM" | depth, tide station | 3 × 2 |
 | Temperatures, outside and inside | temperature channels | 3 × 2 |
@@ -388,7 +389,8 @@ nothing, and the way back to the boat. (*Before:* on a phone the card opened ove
 instruments' half.) Its setup is a picture of each part, on or off, as in Layers, in place of the
 picture with hide badges below: **Route**, **Route progress** (`route_bar`), **Info card**
 (`info_card`, Android only so far), **Layers** (only with its own layers), **Zoom** (off on a phone
-unless turned on) and **Back to boat**; and the wind's two, below.
+unless turned on), **Back to boat** and **MOB button** (`mob_button`, on unless turned off; on a
+small tile too); and the wind's two, below.
 *A chart tile's wind, and how a dashboard opens (Android; the dashboard looks the way the user
 intends when it first appears):* each chart tile has its own wind, never the Chart
 page's. **Wind button** (`wind_button`, on unless turned off) is whether it has the button, **Show

@@ -43,7 +43,7 @@ const fn k(min: (i64, i64), size: (i64, i64), title: &'static str) -> Kind {
     Kind { min, size, title }
 }
 
-const KINDS: [(&str, Kind); 27] = [
+const KINDS: [(&str, Kind); 28] = [
     ("chart", k((6, 4), (8, 6), "Chart")),
     ("number", k((2, 2), (3, 2), "Number")),
     // A level bar for any value that is a percentage (tank, battery charge, engine load).
@@ -62,6 +62,8 @@ const KINDS: [(&str, Kind); 27] = [
     ("battery", k((3, 3), (4, 4), "Battery")),
     // The anchor watch: a circle round the anchor, the boat and its trail, and its buttons.
     ("anchor", k((4, 4), (5, 5), "Anchor alarm")),
+    // The man overboard button (FR-NAV-010): the whole tile is the button.
+    ("mob", k((2, 2), (3, 3), "Man overboard")),
     // The timeline (the Chart page's time slider): a strip. Android's may be 4 wide (below).
     ("timeline", k((6, 2), (12, 2), "Timeline")),
     ("clock", k((2, 2), (3, 2), "Clock")),

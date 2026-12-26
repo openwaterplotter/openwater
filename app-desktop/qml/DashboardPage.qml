@@ -247,7 +247,7 @@ Item {
                           "troute": t.route !== false, "troutebar": t.route_bar !== false, "tspeed": t.speed !== false,
                           "ttimeline": t.timeline_button !== false,
                           "tzoom": t.zoom_buttons !== false, "tfollow": t.follow_buttons !== false,
-                          "tinfocard": t.info_card !== false, "twindbutton": t.wind_button !== false, "twind": t.wind === true,
+                          "tinfocard": t.info_card !== false, "twindbutton": t.wind_button !== false, "tmob": t.mob_button !== false, "twind": t.wind === true,
                           "tzone": t.zone ?? "boat", "ttext": t.text || "", "tpicture": t.picture || "",
                           "tframe": JSON.stringify(t.frame || null),
                           // In sync with the main chart's layers: no Layers button.
@@ -652,8 +652,8 @@ Item {
                 const p = eventPoint.position
                 const x = Math.floor(p.x / page.grid.cellW), y = Math.floor(p.y / page.grid.cellH)
                 // A tap on a chart is the chart's, locked or not; on the
-                // Follow route tile, its button's.
-                if (!page.editing && page.tiles.some(t => (t.type === "chart" || t.type === "follow") && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h))
+                // Follow route and man overboard tiles, their button's.
+                if (!page.editing && page.tiles.some(t => ["chart", "follow", "mob"].includes(t.type) && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h))
                     return
                 // Only an empty cell: a tap on a tile is the tile's (set it up).
                 if (!page.editing) {
@@ -1051,6 +1051,7 @@ Item {
         required property bool tfollow
         required property bool tinfocard
         required property bool twindbutton
+        required property bool tmob
         required property bool twind
         // The sun and moon tiles' time zone (zoneOffsetAt): the boat's unless set.
         required property string tzone
@@ -1705,7 +1706,7 @@ Item {
         { "id": "number", "title": "Single number", "types": ["number"] },
         { "id": "percent", "title": "Single percentage", "types": ["percent"] },
         { "id": "bars", "title": "Multiple percentages", "types": ["bars"] },
-        { "id": "tools", "title": "Tools", "types": ["anchor", "chart", "timeline", "timer"] },
+        { "id": "tools", "title": "Tools", "types": ["anchor", "mob", "chart", "timeline", "timer"] },
         // Follow route beside Arrival time.
         { "id": "clock", "title": "Clock", "types": ["clock", "sun", "sunpath", "daylight", "moon", "eta", "follow", "timer"] },
         { "id": "direction", "title": "Direction", "types": ["direction", "position"] },
@@ -1730,7 +1731,7 @@ Item {
                                         "moon": "Moon", "direction": "Direction", "position": "Position", "engine": "Engine",
                                         "battery": "Battery", "tide": "Tide", "wind": "Wind", "plotter": "This plotter", "text": "Text", "image": "Picture",
                                         "tidetimes": "Tide times", "current": "Current", "tidedepth": "Depth with tide",
-                                        "eta": "Arrival time", "timer": "Timer", "follow": "Follow route" })
+                                        "eta": "Arrival time", "timer": "Timer", "follow": "Follow route", "mob": "Man overboard" })
     // Why a kind of tile can't be added at the spot tapped, in a few words; "" when it can.
     function addWhy(type) {
         if (addAt === null) return ""
@@ -1749,7 +1750,7 @@ Item {
             const id = addTile("chart", addAt.x, addAt.y, { "wind": false })
             addAt = null
             if (id) configuring = id
-        } else if (type === "timeline" || type === "follow") {
+        } else if (type === "timeline" || type === "follow" || type === "mob") {
             addTile(type, addAt.x, addAt.y, {})
             addAt = null
         } else {
@@ -2014,7 +2015,7 @@ Item {
         } else if (t && t.type === "text") {
             tileDraft = { "type": "text", "mode": "edit", "id": id, "path": "text", "name": "",
                           "label": t.label || "", "text": t.text || "", "shape": t.shape || "center", "size": t.size || 0, "box": t.box !== false }
-        } else if (t && (t.type === "timeline" || t.type === "welcome" || t.type === "follow")) {
+        } else if (t && (t.type === "timeline" || t.type === "welcome" || t.type === "follow" || t.type === "mob")) {
             // Nothing to set up.
         } else if (t && t.type === "anchor") {
             tileDraft = Object.assign({ "type": "anchor", "mode": "edit", "id": id }, anchorDraft(t.label || "", t.chart === true))

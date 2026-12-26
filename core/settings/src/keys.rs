@@ -35,6 +35,7 @@ pub const DOWNLOADS_METERED: &str = "downloads.metered";
 pub const MAP_WIND: &str = "map.wind";
 pub const MAP_WIND_DRAWN: &str = "map.wind_drawn";
 pub const MAP_WIND_MODEL: &str = "map.wind_model";
+pub const MOB_MARK: &str = "mob.mark";
 pub const NAV_MARKERS: &str = "nav.markers";
 pub const NAV_ROUTE: &str = "nav.route";
 pub const NAV_ROUTE_FOLLOWING: &str = "nav.route_following";
@@ -93,6 +94,7 @@ mod tests {
             ALARMS_SHIPS_MINUTES,
             ANCHOR_RADIUS,
             ANCHOR_WATCH,
+            MOB_MARK,
             BOAT_CRUISE_SPEED,
             BOAT_FUEL_PER_HOUR,
             BOAT_LOOK_AHEAD,

@@ -67,7 +67,7 @@ and gloves make precise touches hard, so make targets large with strong contrast
     (FR-UI-005), destructive actions have undo or confirmation.
 13. **Emergencies favour being found over being safe from mistakes**. MOB is
     used rarely, under stress, maybe by someone who has never used the app. It is **always
-    visible on every screen, works with one ordinary tap, and is just as easy to cancel**. A
+    on the chart, in the same corner, works with one ordinary tap, and is just as easy to cancel**. A
     false MOB costs a tap to cancel; a MOB that can't be found in time can cost a life. This
     overrides principle 3's caution and the usual "hold for dangerous actions" pattern.
 
@@ -79,13 +79,13 @@ navigation bar for everything else.**
 
 ```
 ┌───────────────────────────────────────────────────────┐
-│ [● GPS 9 sats]                        [data boxes …] │  ← top-left: status chips (tap = fix it)
+│ [MOB]           [● GPS 9 sats]         [data boxes …] │  ← top-left: MOB (one tap), then status chips
 │                                                   [⊕]│  ← right edge: map tools
 │                                                   [⊖]│     zoom +/−, north/course-up,
 │                    CHART                          [N]│     layers, measure
 │                                                   [◎]│     follow boat
 │                                                       │
-│ [MOB]                                                 │  ← bottom-left: MOB (one tap)
+│                                                       │
 ├───────────────────────────────────────────────────────┤
 │   Dashboard  ·  Chart  ·  Storage  ·  Settings        │  ← navigation bar (rail on the
 └───────────────────────────────────────────────────────┘     left in landscape)
@@ -247,12 +247,18 @@ navigation bar for everything else.**
 - ~~**Quick panel**~~ *Removed:* the chart stays clear. Safety depth is in
   Settings → Boat; brightness, day/dusk/night colours and the screen lock will be in Settings →
   Display. If at-sea use shows they need to be closer, revisit with real use on the boat.
-- **MOB** (principle 13): bottom left, **on every screen** (chart, Data, Settings, panels open
-  or not), big, red, labelled "MOB" in words. **One tap** marks the position at once, sounds
-  the alarm and switches to the MOB view (range and bearing back, elapsed time). A large
-  **"Cancel MOB"** button stays on that view: one tap, with the mark kept in the log in case it
-  was real. Wet-screen false triggers are accepted as the price of never hunting for it. A
-  hardware button (where the boat has one) does the same.
+- **MOB** (principle 13): top left on the chart, apart from the other buttons and looking like
+  them, with a **red life ring** as its icon. On the Chart page it's **always there**, with no
+  setting to hide it, and nothing covers it: a card pulled all the way up stops below it. A chart
+  tile has it too unless it's turned off in the tile's setup, and a dashboard can have a **MOB
+  tile**, all of it the button. Settings and Storage don't have one. **One tap** marks the
+  position at once, sounds the alarm for 10 seconds and opens the Chart page with the way back:
+  distance and bearing in large figures, the time since, the position to read out over the radio,
+  and the boat and the mark both kept in view. A large **"Cancel MOB"** button stays on that view:
+  one tap, then "MOB canceled · Undo" for 30 seconds, with the place kept as a marker (off the
+  chart, in Storage) in case it was real. On the other pages a red line says it's still on and
+  **Show** goes back to it. Wet-screen false triggers are accepted as the price of never hunting
+  for it. A hardware button (where the boat has one) is to do the same.
 - **Data boxes:** along the top or side, user-chosen (SOG, COG, depth, wind, ...).
 - **Tap on the chart:** what's here (chart object info, position, range and bearing from the
   boat) in a sheet with actions (go to, add route point, add marker, measure). That replaces OpenCPN's
@@ -285,7 +291,7 @@ where a section has advanced settings.
       card with Silence, a sound per screen. Since: the anchor watch, the timer,
       dangers ahead with a chime and an alarm close ahead. Not yet: escalation, the
       screen off, the app in the background, shallow water, XTE, arrival, data loss.
-- [ ] **MOB**: on every screen, one tap, marks position instantly, range/bearing back, one tap
+- [x] **MOB**: on the chart, one tap, marks position instantly, range/bearing back, one tap
       to cancel (principle 13).
 - [ ] **Anchor watch** with a radius drawn on the chart. the anchor alarm tile on a
       dashboard (drop, type a position, raise; the alarm in the core, on the ships' card, also for
@@ -309,8 +315,9 @@ where a section has advanced settings.
 
 - **A rail on the left in landscape,** on the 800×480 screen too, rather than everything on the
   chart behind a menu button.
-- **MOB on every screen,** one tap, easy to cancel (principle 13): better hit by mistake and
-  cancelled than not found when it's needed.
+- **MOB always on the chart,** one tap, easy to cancel (principle 13): better hit by mistake and
+  canceled than not found when it's needed. On the chart and the dashboards that have a chart or
+  its tile, rather than on every page, so it keeps one place and looks like the buttons round it.
 - **No mockups up front:** the details evolve as they're tried and tested on the devices.
 
 ## Sources

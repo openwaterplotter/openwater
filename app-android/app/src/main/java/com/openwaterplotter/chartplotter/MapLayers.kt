@@ -585,6 +585,50 @@ internal fun showAhead(style: Style, ahead: JSONObject?, boat: Boat?, since: Dou
     source(style, "ahead-hazards")?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", features).toString())
 }
 
+// ---- Man overboard (FR-NAV-010), as the desktop's: a dashed line from the boat to the mark, and a
+// life ring there, on every chart. The mark stays put: how they drift isn't guessed at. ----
+
+private const val MobInk = 0xFFD3261B.toInt()
+
+private fun mobIcon(d: Float) = icon(36, 36, d) {
+    drawCircle(18f, 18f, 17f, fill(White))
+    drawCircle(18f, 18f, 16f, stroke(MobInk, 2f))
+    fun ring(color: Int, w: Float) = stroke(color, w).apply { strokeCap = Paint.Cap.BUTT }
+    // The button's ring (Mob.kt), 25 dp across.
+    val u = 25f / 24
+    val r = 7.3f * u
+    drawCircle(18f, 18f, r, ring(MobInk, 7 * u))
+    for (start in LifeRingBands) drawArc(18 - r, 18 - r, 18 + r, 18 + r, start, LifeRingBand, false, ring(White, 5.2f * u))
+}
+
+internal fun addMobLayers(style: Style, context: Context) {
+    style.addImage("mob", mobIcon(context.resources.displayMetrics.density))
+    style.addSource(GeoJsonSource("mob"))
+    val line = """["==", ["geometry-type"], "LineString"]"""
+    fun LineLayer.only(filter: String) = apply { setFilter(ex(filter)) }
+    style.addLayer((set(LineLayer("mob-line-edge", "mob"), paint = mapOf("line-color" to "#ffffff", "line-width" to 6f)) as LineLayer).only(line))
+    style.addLayer((set(LineLayer("mob-line", "mob"),
+        paint = mapOf("line-color" to "#d3261b", "line-width" to 3.5f, "line-dasharray" to arrayOf(3f, 2f)), keep = true) as LineLayer).only(line))
+    style.addLayer((set(SymbolLayer("mob-mark", "mob"), layout = Free + mapOf("icon-image" to "mob")) as SymbolLayer)
+        .apply { setFilter(ex("""["==", ["geometry-type"], "Point"]""")) })
+}
+
+internal fun showMob(style: Style, at: LatLng?, boat: Boat?) {
+    fun feature(kind: String, coordinates: JSONArray) = JSONObject().put("type", "Feature").put("properties", JSONObject())
+        .put("geometry", JSONObject().put("type", kind).put("coordinates", coordinates))
+    val features = JSONArray()
+    if (at != null) {
+        val mark = JSONArray().put(at.longitude).put(at.latitude)
+        features.put(feature("Point", mark))
+        // (The short way round, across the date line.)
+        if (boat != null) {
+            val lon = at.longitude + ((boat.lon - at.longitude) % 360 + 540) % 360 - 180
+            features.put(feature("LineString", JSONArray().put(JSONArray().put(lon).put(boat.lat)).put(mark)))
+        }
+    }
+    source(style, "mob")?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", features).toString())
+}
+
 /**
  * Our boat (the desktop's own-ship layers, FR-NAV-002): the red arrow pointing by its heading or
  * course (gray when the position is old, faded when only the last course is known, or pointing

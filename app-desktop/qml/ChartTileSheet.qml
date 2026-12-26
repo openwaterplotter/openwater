@@ -37,7 +37,7 @@ SheetDialog {
                            { "key": "wind_button", "text": "Wind button" }, { "key": "wind", "text": "Show wind" }]
                 if (own) l.push({ "key": "layers_button", "text": "Layers" })
                 l.push({ "key": "timeline_button", "text": "Timeline" }, { "key": "zoom_buttons", "text": "Zoom" },
-                       { "key": "follow_buttons", "text": "Back to boat" })
+                       { "key": "follow_buttons", "text": "Back to boat" }, { "key": "mob_button", "text": "MOB button" })
                 return l
             }
             function partOn(key) {

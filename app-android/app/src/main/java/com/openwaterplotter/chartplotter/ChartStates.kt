@@ -64,6 +64,15 @@ internal class ChartMapState {
     var windShow by mutableStateOf(WindShow())
         private set
     /**
+     * Man overboard (FR-NAV-010, FitMob): the boat and the mark kept in view until a finger or a
+     * zoom button moves the map, or it follows the boat again; goes up each time that's asked for;
+     * until when the move for it takes (elapsedRealtime, ms); and how the map was before.
+     */
+    var mobFit by mutableStateOf(false)
+    var mobFitAsked by mutableIntStateOf(0)
+    var mobMoving = 0L
+    var beforeMob: BeforeMob? = null
+    /**
      * Where the map was when it last came to rest: a new map (the activity made again) opens there.
      */
     var camera: CameraPosition? = null
@@ -84,6 +93,9 @@ internal class ChartMapState {
         if (camera == null) centred = false
     }
 }
+
+/** Where the map was before man overboard moved it (null: it hadn't been on the boat yet). */
+internal class BeforeMob(val camera: CameraPosition?, val followed: Boolean)
 
 /**
  * The tap card: the spot tapped, on the Chart page or a dashboard's chart tile, and the core's
