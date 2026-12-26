@@ -14,10 +14,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -51,7 +53,7 @@ class ConnectionCardTest {
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) {
-                    Box(Modifier.width(cardWidth)) {
+                    Box(Modifier.width(cardWidth).testTag("card")) {
                         ConnectionCard(
                             entry, st = null, editable = true, open = true, onOpen = {}, send = { sent += it },
                             onClosed = { closed++ }, grip = false, onGrip = {},
@@ -112,6 +114,9 @@ class ConnectionCardTest {
             for (word in listOf("Save", "Cancel", "Remove")) assertEquals("lines of $word, $case", 1, lines(word))
             val (save, cancel, remove) = listOf("Save", "Cancel", "Remove").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
             assertFalse("Remove over Save or Cancel, $case", remove.overlaps(save) || remove.overlaps(cancel))
+            // The card's height comes from its children's intrinsic heights, not what they measure.
+            val under = rule.onNodeWithTag("card").fetchSemanticsNode().boundsInRoot.bottom - maxOf(cancel.bottom, remove.bottom)
+            assertTrue("$under px under the buttons, $case", under <= with(rule.density) { 16.dp.toPx() })
         }
     }
 

@@ -9,7 +9,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1106,17 +1113,41 @@ private fun ButtonsApart(buttons: @Composable () -> Unit, apart: @Composable () 
     Layout({
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
         Box { apart() }
-    }) { (left, right), constraints ->
-        val gap = 8.dp.roundToPx()
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val l = left.measure(loose)
-        val r = right.measure(loose)
-        val below = if (l.width + gap + r.width <= constraints.maxWidth) 0 else l.height + gap
-        layout(constraints.maxWidth, maxOf(l.height, below + r.height)) {
+    }, measurePolicy = ApartPolicy)
+}
+
+/**
+ * [ButtonsApart]'s measuring. The card takes its height from its children's intrinsic heights, and
+ * a layout's own default would take each child to be as wide as the card: always one below the other.
+ */
+private object ApartPolicy : MeasurePolicy {
+    private val Gap = 8.dp
+
+    private fun IntrinsicMeasureScope.wide(parts: List<IntrinsicMeasurable>) =
+        parts.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + Gap.roundToPx()
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val beside = wide(measurables) <= constraints.maxWidth
+        val (l, r) = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val below = if (beside) 0 else l.height + Gap.roundToPx()
+        return layout(constraints.maxWidth, maxOf(l.height, below + r.height)) {
             l.placeRelative(0, 0)
             r.placeRelative(constraints.maxWidth - r.width, below)
         }
     }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val (l, r) = measurables.map { it.minIntrinsicHeight(width) }
+        return if (wide(measurables) <= width) maxOf(l, r) else l + Gap.roundToPx() + r
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        minIntrinsicHeight(measurables, width)
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.maxOf { it.minIntrinsicWidth(height) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = wide(measurables)
 }
 
 @Composable
