@@ -9,6 +9,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1082,16 +1090,64 @@ internal fun ConnectionCard(
             if (!e.optString("type").endsWith("_udp")) Field("Address", host, KeyboardType.Uri, ::save) { host = it }
             Field("Port", port, KeyboardType.Number, ::save) { port = it.filter(Char::isDigit) }
             Field("Name (optional)", name, KeyboardType.Text, ::save) { name = it }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BarButton("Save", Dark, tc(0xFFFFFFFF), ::save)
-                Spacer(Modifier.width(8.dp))
-                BarButton("Cancel", null, Dark, onClosed)
-                Spacer(Modifier.weight(1f))
-                BarButton("Remove", null, tc(0xFFB42318), { send(JSONObject().put("cmd", "connection_remove").put("id", id)); onClosed() })
-            }
+            ButtonsApart(
+                {
+                    BarButton("Save", Dark, tc(0xFFFFFFFF), ::save)
+                    BarButton("Cancel", null, Dark, onClosed)
+                },
+                { BarButton("Remove", null, tc(0xFFB42318), { send(JSONObject().put("cmd", "connection_remove").put("id", id)); onClosed() }) },
+            )
         }
     }
     }
+}
+
+/**
+ * [buttons] from the left and [apart] at the right edge, below them where they don't fit side by
+ * side (a small phone, larger text). Not a FlowRow with a weight on the last button: at some
+ * widths that leaves the button out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ButtonsApart(buttons: @Composable () -> Unit, apart: @Composable () -> Unit) {
+    Layout({
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+        Box { apart() }
+    }, measurePolicy = ApartPolicy)
+}
+
+/**
+ * [ButtonsApart]'s measuring. The card takes its height from its children's intrinsic heights, and
+ * a layout's own default would take each child to be as wide as the card: always one below the other.
+ */
+private object ApartPolicy : MeasurePolicy {
+    private val Gap = 8.dp
+
+    private fun IntrinsicMeasureScope.wide(parts: List<IntrinsicMeasurable>) =
+        parts.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + Gap.roundToPx()
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val beside = wide(measurables) <= constraints.maxWidth
+        val (l, r) = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val below = if (beside) 0 else l.height + Gap.roundToPx()
+        return layout(constraints.maxWidth, maxOf(l.height, below + r.height)) {
+            l.placeRelative(0, 0)
+            r.placeRelative(constraints.maxWidth - r.width, below)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val (l, r) = measurables.map { it.minIntrinsicHeight(width) }
+        return if (wide(measurables) <= width) maxOf(l, r) else l + Gap.roundToPx() + r
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        minIntrinsicHeight(measurables, width)
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.maxOf { it.minIntrinsicWidth(height) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = wide(measurables)
 }
 
 @Composable
