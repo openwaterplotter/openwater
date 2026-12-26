@@ -103,7 +103,9 @@ internal class WindAsks {
 }
 
 /**
- * The box and zoom the tide was last asked with, for one view. The core's answer says whether
+ * The box and zoom the tide was last asked with, for one view. The box is the screen's own, not
+ * [drawBox]: purple depths past the edge would have the message say the tide is in the depths on
+ * the screen when they're as charted (FR-ENV-004). The core's answer says whether
  * purple depths are in the box (depths_shown), found by searching the chart file, and it keeps the
  * last answer for the same box and zoom. While the map follows the boat every fix moves it a
  * little, so the same box is sent again until the view has changed enough to change which
@@ -123,7 +125,7 @@ internal class TideAsks {
         val last = box
         if (last != null && !moved(m)) return zoom to last
         val c = m.cameraPosition
-        val now = viewBox(m)
+        val now = screenBox(m)
         center = c.target; zoom = c.zoom; bearing = c.bearing; width = m.width; height = m.height; box = now
         return zoom to now
     }
@@ -157,7 +159,7 @@ internal fun requestLayers(
     tideAsks: TideAsks,
 ) {
     val zoom = m.cameraPosition.zoom
-    val box = viewBox(m)
+    val box = drawBox(m)
     fun ask(cmd: String) = JSONObject().put("cmd", cmd).put("view", view)
     fun boxed(cmd: String) = ask(cmd)
         .put("west", box[0]).put("south", box[1]).put("east", box[2]).put("north", box[3])
