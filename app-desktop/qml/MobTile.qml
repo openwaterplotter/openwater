@@ -1,4 +1,4 @@
-// The man overboard tile (FR-NAV-010): the whole tile is the button, as the chart's round one.
+// The crew overboard tile (FR-NAV-010): the whole tile is the button, as the chart's round one.
 // Pressed: marked, and the Chart page with the way back. While one is active it's dark, as a
 // selected map button, with the time since; dark at night too, where a whole tile turned light
 // would dazzle.
@@ -19,7 +19,7 @@ Rectangle {
     border.color: c("#d5dbe0")
 
     Accessible.role: Accessible.Button
-    Accessible.name: "Man overboard"
+    Accessible.name: "Crew overboard"
     Accessible.onPressAction: if (active) tile.pressed()
 
     Column {

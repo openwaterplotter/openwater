@@ -5,6 +5,9 @@
 
 function worldSize(zoom) { return 512 * Math.pow(2, zoom) }
 function mercX(lon) { return (lon + 180) / 360 }
+// The same longitude within 180 degrees of `at`, so it can go past 180: for the short way across
+// the date line.
+function lonNear(lon, at) { return at + ((lon - at) % 360 + 540) % 360 - 180 }
 function mercY(lat) {
     var s = Math.sin(lat * Math.PI / 180)
     return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)

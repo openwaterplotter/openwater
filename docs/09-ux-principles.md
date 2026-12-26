@@ -252,10 +252,14 @@ navigation bar for everything else.**
   setting to hide it, and nothing covers it: a card pulled all the way up stops below it. A chart
   tile has it too unless it's turned off in the tile's setup, and a dashboard can have a **MOB
   tile**, all of it the button. Settings and Storage don't have one. **One tap** marks the
-  position at once, sounds the alarm for 10 seconds and opens the Chart page with the way back:
+  position at once, sounds the alarm for 10 seconds and opens the Chart page with the way back,
+  called **"Crew overboard"**:
   distance and bearing in large figures, the time since, the position to read out over the radio,
-  and the boat and the mark both kept in view. A large **"Cancel MOB"** button stays on that view:
-  one tap, then "MOB canceled · Undo" for 30 seconds, with the place kept as a marker (off the
+  and the boat and the mark both kept in view. While the alarm sounds, a red banner has
+  **Silence**, a button that counts down the seconds and fills until it presses itself: an alarm
+  this seldom heard mustn't leave anybody looking for how to stop it. Silence stops only the
+  sound. A large **"Cancel"** button stays on that view:
+  one tap, then "Crew overboard canceled · Undo" for 15 seconds, with the place kept as a marker (off the
   chart, in Storage) in case it was real. On the other pages a red line says it's still on and
   **Show** goes back to it. Wet-screen false triggers are accepted as the price of never hunting
   for it. A hardware button (where the boat has one) is to do the same.

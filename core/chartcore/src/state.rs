@@ -36,7 +36,7 @@ pub(crate) fn json(shared: &Shared) -> String {
     // Raised since the last tick: the watch hasn't caught up yet, and doesn't sound.
     alarm.sounding |= dropped.is_some() && shared.anchor.sounding();
     let unix = clock::real_unix();
-    // Man overboard (mob.rs).
+    // Crew overboard (mob.rs).
     alarm.mob = shared.mob.view(boat, now, unix);
     alarm.mob_canceled = alarm.mob.is_none() && shared.mob.can_undo(now);
     alarm.sounding |= shared.mob.sounding(now);

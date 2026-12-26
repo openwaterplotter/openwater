@@ -64,7 +64,7 @@ internal class ChartMapState {
     var windShow by mutableStateOf(WindShow())
         private set
     /**
-     * Man overboard (FR-NAV-010, FitMob): the boat and the mark kept in view until a finger or a
+     * Crew overboard (FR-NAV-010, FitMob): the boat and the mark kept in view until a finger or a
      * zoom button moves the map, or it follows the boat again; goes up each time that's asked for;
      * until when the move for it takes (elapsedRealtime, ms); and how the map was before.
      */
@@ -94,7 +94,7 @@ internal class ChartMapState {
     }
 }
 
-/** Where the map was before man overboard moved it (null: it hadn't been on the boat yet). */
+/** Where the map was before crew overboard moved it (null: it hadn't been on the boat yet). */
 internal class BeforeMob(val camera: CameraPosition?, val followed: Boolean)
 
 /**

@@ -91,12 +91,13 @@ internal fun ChartPageUi(
     val inDrawer = if (layersOpen || windSheet || askedCard != null || suggestCard) askedKey else if (drawerOpen) DrawerHome else null
     // Closed, or something else in it: the next thing opens at its usual size.
     LaunchedEffect(inDrawer) { if (drawerFull != null && drawerFull != inDrawer) drawerFull = null }
-    // Somebody overboard: the way back at the top of the drawer, over an alarm. Short while
-    // something else is open in it, which a tap on it closes.
+    // Somebody overboard: the way back at the top of the drawer, over an alarm, and under its
+    // own while that sounds. Short while something else is open in it, which a tap on it closes.
     val mob = mobOf(feed.alarm)
     val alarmsHere: (@Composable () -> Unit)? = if (mob == null) alarms else ({
         val over = layersOpen || windSheet || askedCard != null
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            mobQuietIn(mob)?.let { MobAlarmRow(it, titled = false) { send(JSONObject().put("cmd", "mob_silence")) } }
             MobPanel(
                 mob, units, onCancel = { send(JSONObject().put("cmd", "mob_cancel")) },
                 onBack = if (over) ({ layersOpen = false; windBoxOpen = false; if (askedCard != null) closeCard() }) else null,

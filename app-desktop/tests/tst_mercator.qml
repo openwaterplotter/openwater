@@ -26,6 +26,13 @@ TestCase {
         fuzzyCompare(M.mercY(85.0511287798), 0, 1e-9)
     }
 
+    function test_the_short_way_round_across_the_date_line() {
+        fuzzyCompare(M.lonNear(-179.99, 179.99), 180.01, 1e-9)
+        fuzzyCompare(M.lonNear(179.99, -179.99), -180.01, 1e-9)
+        fuzzyCompare(M.lonNear(180.01, 0), -179.99, 1e-9)
+        fuzzyCompare(M.lonNear(-122.4, -122.3), -122.4, 1e-9)
+    }
+
     function test_there_and_back() {
         for (const [lat, lon] of [[47.6062, -122.3321], [-33.8568, 151.2153], [0, 0], [64.1466, -21.9426]]) {
             fuzzyCompare(M.latOf(M.mercY(lat)), lat, 1e-9)

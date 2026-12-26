@@ -415,7 +415,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 
         fun closeCard() = closeTapCard(feed, mapState, card, ::send)
 
-        // ---- Man overboard (FR-NAV-010, Mob.kt): the core marks and keeps it. Pressed on any chart
+        // ---- Crew overboard (FR-NAV-010, Mob.kt): the core marks and keeps it. Pressed on any chart
         // or dashboard tile, the Chart page opens with the way back, the boat and the mark in view.
         // Pressed again it does that, never moving the mark. ----
         val mob = mobOf(alarm)
@@ -716,7 +716,9 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         .padding(start = 12.dp, end = 12.dp, bottom = if (menu == MenuShape.MiniBottom) 0.dp else 12.dp).widthIn(max = 560.dp),
                 ) {
                     Column {
-                        mob?.let { MobAwayRow(it, units, ::showMob) }
+                        val quietIn = mobQuietIn(mob)
+                        if (quietIn != null) MobAlarmRow(quietIn, titled = true) { send(JSONObject().put("cmd", "mob_silence")) }
+                        else if (mob != null) MobAwayRow(mob, units, ::showMob)
                         alarmsOver?.invoke()
                     }
                 }
@@ -725,7 +727,8 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                 // Under the Chart page's helm strip, wherever it's canceled from.
                 if (alarm?.optBoolean("mob_canceled") == true) MobUndoChip(
                     { send(JSONObject().put("cmd", "mob_undo")) },
-                    Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 76.dp),
+                    // Between the buttons at the sides, however large the text: it never covers the life ring.
+                    Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 76.dp, start = 68.dp, end = 68.dp),
                 )
                 // The core's notice, a moment, at the bottom of any page.
                 notice?.let { NoticeChip(it, Modifier.align(Alignment.BottomCenter).padding(room).padding(bottom = 24.dp, start = 16.dp, end = 16.dp)) }

@@ -1,4 +1,4 @@
-// Man overboard (FR-NAV-010, mob.rs): the way back to the mark and how long it's been, large
+// Crew overboard (FR-NAV-010, mob.rs): the way back to the mark and how long it's been, large
 // enough to read from the helm; the position, to read out over the radio; and Cancel. In the tap
 // card's place on the Chart page (Main.qml), which also keeps the boat and the mark in view.
 import QtQuick
@@ -32,7 +32,7 @@ Rectangle {
         color: Theme.keep("#c4231a")
         Text {
             anchors { left: parent.left; leftMargin: 18; right: elapsed.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
-            text: "Man overboard"
+            text: "Crew overboard"
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 14
             font.pixelSize: 23
@@ -120,7 +120,7 @@ Rectangle {
             textColor: Theme.c("#ffffff")
             font.pixelSize: 22
             font.bold: true
-            text: "Cancel MOB"
+            text: "Cancel"
             onClicked: mobCard.app.core.mobCancel()
         }
     }

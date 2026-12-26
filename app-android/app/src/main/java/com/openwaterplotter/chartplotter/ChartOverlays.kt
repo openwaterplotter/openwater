@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.toSize
 // What's over the chart (edge to edge; docs/09 §9.3). The chart reaches every
 // edge of the screen; over it:
 // - at the top center, the helm strip, a small pill;
-// - at the top left, man overboard, apart from the others; nothing else goes there;
+// - at the top left, crew overboard, apart from the others; nothing else goes there;
 // - on the right edge, Layers and Time under the strip (beside it on a wide screen), zoom if
 //   wanted, and at the bottom Course up and North up while following, else the sight;
 // - at the bottom, the one drawer, for everything else: the alarms (red, until dealt with); what
@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.toSize
 // Across a screen under 600 dp wide the drawer stands on the places' bar, or floats above the mini
 // menu; wider, it's a card at the bottom left, and the timeline a bar of its own along the bottom.
 // Dragged taller, up to the whole screen if it has that much in it, it covers the strip and the
-// buttons, but never the places nor man overboard; the wide card keeps its width, so the chart
+// buttons, but never the places nor crew overboard; the wide card keeps its width, so the chart
 // is still there beside it (Drawer.kt).
 
 /**
@@ -141,7 +141,7 @@ internal fun ChartOverlays(
     mapBearing: Double? = null,
     // "Zoom 12.4" under the buttons (Settings → Display → Advanced, for bug reports); null: none.
     zoomText: String? = null,
-    // The man overboard button (FR-NAV-010); null: none.
+    // The crew overboard button (FR-NAV-010); null: none.
     mob: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
@@ -177,7 +177,7 @@ internal fun ChartOverlays(
         val toolsBottom = toolsEnd + if (zoomLabel != null) ZoomLabelRoom else 0.dp
         val buttonsRoom = if (inTile) TouchSize + 8.dp else ButtonsRoom
         val margin = if (small) 8.dp else 12.dp
-        // What's under the man overboard button: the drawer goes no higher, so it's always there to
+        // What's under the crew overboard button: the drawer goes no higher, so it's always there to
         // press. A short tile has no room to give up for it: there the drawer goes over it.
         val underMob = if (mob != null && (!inTile || fullHeight >= 400.dp)) toolsTop + TouchSize + 4.dp else roomTop
 
@@ -292,7 +292,7 @@ internal fun ChartOverlays(
                         val drawerH = with(density) { (cardAt?.height ?: 0f).toDp() }
                         val chipTop = fullHeight - roomBottom - 12.dp - timelineH - drawerH - 8.dp - TouchSize
                         val chipFits = chipTop >= stripTop + stripRoom
-                        // Up in the corner (a phone on its side): beside the man overboard button.
+                        // Up in the corner (a phone on its side): beside the crew overboard button.
                         val aside = if (mob != null && chipTop < toolsTop + TouchSize) TouchSize + 4.dp else 0.dp
                         if (asked == null && (!open || chipFits)) windChip?.invoke(Modifier.padding(start = aside))
                         // (A box of no height when there's no drawer.)

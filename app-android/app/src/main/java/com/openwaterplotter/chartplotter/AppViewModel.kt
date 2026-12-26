@@ -35,7 +35,7 @@ internal class AppViewModel(core: Core) : ViewModel() {
     var dashMade: List<JSONObject> = emptyList()
     val tileViews = TileViews()
     /**
-     * The man overboard the Chart page was last opened for (its time; 0: none), so a new activity
+     * The crew overboard the Chart page was last opened for (its time; 0: none), so a new activity
      * doesn't open it again. Not Compose state.
      */
     var mobSeen = 0.0

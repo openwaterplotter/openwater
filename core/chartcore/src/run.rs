@@ -211,6 +211,7 @@ pub(crate) async fn run(
             Command::TimerPause => lock(&shared).timer.pause(clock::real_unix()),
             Command::TimerReset => lock(&shared).timer.reset(),
             Command::MobMark => mob::press(&shared),
+            Command::MobSilence => lock(&shared).mob.silence(),
             Command::MobCancel => mob::cancel(&shared),
             Command::MobUndo => mob::undo(&shared),
             Command::AnchorDrop { lat, lon } => {

@@ -71,7 +71,7 @@ private val Kinds = listOf(
     Kind("follow", "Follow route", "Boat"), Kind("tidetimes", "Tide times", "Weather"), Kind("tidedepth", "Depth with tide", "Weather"),
     Kind("current", "Current", "Weather"), Kind("sun", "Sunrise and sunset", "Time"), Kind("sunpath", "Sun path", "Time"),
     Kind("daylight", "Day and night", "Time"), Kind("moon", "Moon", "Time"), Kind("text", "Text"), Kind("image", "Picture"),
-    Kind("plotter", "This plotter", "Boat"), Kind("mob", "Man overboard", "Boat"),
+    Kind("plotter", "This plotter", "Boat"), Kind("mob", "Crew overboard", "Boat"),
 )
 
 /** Add a tile: a picture of each kind. `why(type)`: why it can't be added, "" when it can. */
@@ -341,7 +341,7 @@ internal fun KindPicture(type: String, modifier: Modifier) {
 /**
  * A part a chart tile shows, on a small chart: "route", "route_bar" (the route's progress),
  * "info_card", "layers_button", "zoom_buttons", "follow_buttons" (back to the boat) or
- * "mob_button" (man overboard).
+ * "mob_button" (crew overboard).
  */
 @Composable
 internal fun ChartPartPicture(part: String, modifier: Modifier) {

@@ -2,7 +2,7 @@
 //! while one of these needs it, and stops when the app is left otherwise, so a phone used only
 //! to look at the chart doesn't drain its battery by surprise.
 //!
-//! - **Man overboard, the anchor alarm, the timer and a track being recorded:** each is turned
+//! - **Crew overboard, the anchor alarm, the timer and a track being recorded:** each is turned
 //!   on and off outside Settings, so it keeps the app running while it's on, whatever "Alarms" says.
 //! - **Ships passing close, rescue beacons and dangers ahead:** only with this device's
 //!   "alarms.on" and while their own switch is on; dangers ahead only with charts installed.

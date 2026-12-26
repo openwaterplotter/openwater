@@ -336,7 +336,7 @@ pub static REGISTRY: &[Def] = &[
         advanced: false,
         since: 2,
     },
-    // Man overboard (FR-NAV-010): where and when, JSON {"at": [lat, lon], "since" (unix s),
+    // Crew overboard (FR-NAV-010): where and when, JSON {"at": [lat, lon], "since" (unix s),
     // "position_age_s"}, or empty. Kept here so a restart in the middle of it still has the mark.
     Def {
         key: "mob.mark",

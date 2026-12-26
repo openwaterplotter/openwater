@@ -131,7 +131,7 @@ internal data class DashFeed(
     val tileViews: TileViews = TileViews(),
     /** The values graphed (CoreFeed.graphs). */
     val graphs: GraphHistory,
-    /** Man overboard pressed, on a chart tile or its own (FR-NAV-010). */
+    /** Crew overboard pressed, on a chart tile or its own (FR-NAV-010). */
     val onMob: () -> Unit = {},
 )
 

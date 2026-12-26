@@ -585,7 +585,7 @@ internal fun showAhead(style: Style, ahead: JSONObject?, boat: Boat?, since: Dou
     source(style, "ahead-hazards")?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", features).toString())
 }
 
-// ---- Man overboard (FR-NAV-010), as the desktop's: a dashed line from the boat to the mark, and a
+// ---- Crew overboard (FR-NAV-010), as the desktop's: a dashed line from the boat to the mark, and a
 // life ring there, on every chart. The mark stays put: how they drift isn't guessed at. ----
 
 private const val MobInk = 0xFFD3261B.toInt()

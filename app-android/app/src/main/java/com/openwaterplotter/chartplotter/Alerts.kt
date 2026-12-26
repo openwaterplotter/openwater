@@ -67,7 +67,7 @@ internal fun alarmNotice(
 ): Pair<String, String>? {
     if (alarm == null || !alarm.optBoolean("sounding")) return null
     // (In the app it has its own panel: Mob.kt.)
-    if (!live && alarm.optJSONObject("mob")?.optBoolean("sounding") == true) return "mob" to "Man overboard"
+    if (!live && alarm.optJSONObject("mob")?.optBoolean("sounding") == true) return "mob" to "Crew overboard"
     alarm.optJSONObject("anchor")?.let { a ->
         val why = a.text("alarm")
         if (why != null && !a.optBoolean("silenced")) {

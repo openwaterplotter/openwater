@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.maplibre.android.geometry.LatLng
 
-/** Man overboard's words, and where the map shows the boat and the mark (Mob.kt; FR-NAV-010). */
+/** Crew overboard's words, and where the map shows the boat and the mark (Mob.kt; FR-NAV-010). */
 class MobTest {
     init { TestSettings.load() }
 
@@ -44,14 +44,24 @@ class MobTest {
     }
 
     @Test fun the_line_on_the_other_pages() {
-        assertEquals("Man overboard 0:42 · 59\u00a0m,\u00a0200°\u00a0T", mobAwayWords(mob(), metres))
+        assertEquals("Crew overboard 0:42 · 59\u00a0m,\u00a0200°\u00a0T", mobAwayWords(mob(), metres))
         val lost = mob().put("distance_m", JSONObject.NULL).put("bearing_deg", JSONObject.NULL)
-        assertEquals("Man overboard 0:42", mobAwayWords(lost, metres))
+        assertEquals("Crew overboard 0:42", mobAwayWords(lost, metres))
+    }
+
+    @Test fun its_alarm_counts_down_only_while_it_sounds() {
+        assertNull(mobQuietIn(null))
+        assertNull(mobQuietIn(mob().put("quiet_in_s", JSONObject.NULL)))
+        val quiet = mobQuietIn(mob().put("sounding", true).put("quiet_in_s", 7).put("sound_s", 10))!!
+        assertEquals(7, quiet.seconds)
+        assertEquals(0.3f, quiet.from, 1e-6f)
+        assertEquals(0.4f, quiet.to, 1e-6f)
+        assertEquals(1f, quiet.copy(seconds = 1).to, 1e-6f)
     }
 
     @Test fun the_notification_says_it_before_any_other_alarm_and_the_app_shows_its_own_panel() {
         val alarm = JSONObject().put("sounding", true).put("test", true).put("mob", mob().put("sounding", true))
-        assertEquals("mob" to "Man overboard", alarmNotice(alarm, null, null, metres, live = false))
+        assertEquals("mob" to "Crew overboard", alarmNotice(alarm, null, null, metres, live = false))
         assertEquals("test", alarmNotice(alarm, null, null, metres, live = true)?.first)
         alarm.getJSONObject("mob").put("sounding", false)
         assertEquals("test", alarmNotice(alarm, null, null, metres, live = false)?.first)

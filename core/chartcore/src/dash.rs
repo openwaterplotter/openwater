@@ -62,8 +62,8 @@ const KINDS: [(&str, Kind); 28] = [
     ("battery", k((3, 3), (4, 4), "Battery")),
     // The anchor watch: a circle round the anchor, the boat and its trail, and its buttons.
     ("anchor", k((4, 4), (5, 5), "Anchor alarm")),
-    // The man overboard button (FR-NAV-010): the whole tile is the button.
-    ("mob", k((2, 2), (3, 3), "Man overboard")),
+    // The crew overboard button (FR-NAV-010): the whole tile is the button.
+    ("mob", k((2, 2), (3, 3), "Crew overboard")),
     // The timeline (the Chart page's time slider): a strip. Android's may be 4 wide (below).
     ("timeline", k((6, 2), (12, 2), "Timeline")),
     ("clock", k((2, 2), (3, 2), "Clock")),

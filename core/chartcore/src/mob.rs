@@ -1,4 +1,4 @@
-//! Man overboard (FR-NAV-010, docs/09 principle 13): one press marks where the boat is, sounds
+//! Crew overboard (FR-NAV-010, docs/09 principle 13): one press marks where the boat is, sounds
 //! the alarm for a moment and starts the clock; the shells show the way back to the mark.
 //!
 //! The mark is decided here and held in memory, so a press works even if the settings can't be
@@ -6,9 +6,11 @@
 //! power cut) still has it. A second press never moves it: the first is where the person is.
 //!
 //! The alarm stops by itself after [`SOUND_S`]: it's there to bring the crew on deck, who then
-//! need to hear each other and the person in the water. Canceling is one press too, and can be
-//! undone for [`UNDO_S`], because canceling a real one by accident loses the way back. A canceled
-//! mark is kept as a marker, off the chart, in case it was real.
+//! need to hear each other and the person in the water. The shells count it down on their
+//! Silence button: it's seldom heard, and nobody should have to look for how to stop it.
+//! Canceling is one press too, and can be undone for [`UNDO_S`], because canceling a real one by
+//! accident loses the way back. A canceled mark is kept as a marker, off the chart, in case it was
+//! real.
 //!
 //! Real time, never the timeline's Clock.
 
@@ -22,9 +24,9 @@ use settings::keys;
 /// How long the alarm sounds, in seconds.
 const SOUND_S: f64 = 10.0;
 /// How long a cancel can be undone, in seconds.
-const UNDO_S: f64 = 30.0;
+const UNDO_S: f64 = 15.0;
 /// What the marker kept of a canceled one is called.
-pub const MARKER_NAME: &str = "Man overboard";
+pub const MARKER_NAME: &str = "Crew overboard";
 
 /// Where and when somebody went overboard: as kept in "mob.mark".
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -67,6 +69,10 @@ pub struct MobView {
     pub distance_m: Option<f64>,
     pub bearing_deg: Option<f64>,
     pub sounding: bool,
+    /// Whole seconds until the alarm stops by itself, 1 or more; none while it isn't sounding.
+    pub quiet_in_s: Option<u64>,
+    /// How long it sounds in all, in seconds: with `quiet_in_s`, how full the Silence button is.
+    pub sound_s: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -86,12 +92,12 @@ impl Active {
         }
     }
 
-    /// Sounding: for a moment after the press, not again after a restart.
-    fn sounding(&self, now: Instant) -> bool {
-        !self.silenced
-            && self
-                .pressed
-                .is_some_and(|t| now.saturating_duration_since(t).as_secs_f64() < SOUND_S)
+    /// How long it still sounds, in seconds: for a moment after the press, not again after a
+    /// restart. None: it isn't sounding.
+    fn sounds_for(&self, now: Instant) -> Option<f64> {
+        let t = self.pressed.filter(|_| !self.silenced)?;
+        let left = SOUND_S - now.saturating_duration_since(t).as_secs_f64();
+        (left > 0.0).then_some(left)
     }
 }
 
@@ -172,7 +178,7 @@ impl Watch {
     }
 
     pub fn sounding(&self, now: Instant) -> bool {
-        self.active.is_some_and(|a| a.sounding(now))
+        self.active.is_some_and(|a| a.sounds_for(now).is_some())
     }
 
     /// What the shells show, with the boat at `boat` now. Changes nothing.
@@ -187,7 +193,9 @@ impl Watch {
             position_age_s: a.mark.position_age_s,
             distance_m: leg.map(|l| l.distance_m),
             bearing_deg: leg.map(|l| l.bearing_deg),
-            sounding: a.sounding(now),
+            sounding: a.sounds_for(now).is_some(),
+            quiet_in_s: a.sounds_for(now).map(|s| s.ceil() as u64),
+            sound_s: SOUND_S as u64,
         })
     }
 }
@@ -316,8 +324,18 @@ mod tests {
         w.press(&boat(A, 0, false), t, UNIX);
         assert!(w.sounding(t) && w.sounding(after(t, 9)));
         assert!(!w.sounding(after(t, 10)));
+        // Counted down to the end, and never at zero while it sounds.
+        let quiet_in = |w: &Watch, ms| {
+            let v = w.view(None, t + Duration::from_millis(ms), UNIX).unwrap();
+            (v.sounding, v.quiet_in_s)
+        };
+        assert_eq!(quiet_in(&w, 0), (true, Some(10)));
+        assert_eq!(quiet_in(&w, 2_500), (true, Some(8)));
+        assert_eq!(quiet_in(&w, 9_999), (true, Some(1)));
+        assert_eq!(quiet_in(&w, 10_000), (false, None));
         w.silence();
         assert!(!w.sounding(after(t, 1)));
+        assert_eq!(quiet_in(&w, 1_000), (false, None));
         assert!(w.mark().is_some(), "silenced isn't canceled");
     }
 
@@ -344,12 +362,12 @@ mod tests {
         assert_eq!(w.cancel(after(t, 5)).unwrap().at, Some(A));
         assert!(!w.sounding(after(t, 5)) && w.view(Some(A), after(t, 5), UNIX).is_none());
         // Back as it was, its clock never stopped, and quiet.
-        assert!(w.can_undo(after(t, 20)));
-        assert!(w.undo(after(t, 20)).is_some());
+        assert!(w.can_undo(after(t, 19)));
+        assert!(w.undo(after(t, 19)).is_some());
         assert!(!w.sounding(after(t, 6)));
         assert_eq!(w.view(None, after(t, 20), UNIX).unwrap().elapsed_s, 20);
         w.cancel(after(t, 30));
-        assert!(!w.can_undo(after(t, 60)) && w.undo(after(t, 60)).is_none());
+        assert!(!w.can_undo(after(t, 45)) && w.undo(after(t, 45)).is_none());
     }
 
     #[test]

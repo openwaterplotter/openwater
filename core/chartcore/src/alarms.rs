@@ -42,7 +42,7 @@ pub struct AlarmView {
     pub sounding: bool,
     /// The anchor watch, while anchored (anchor.rs): filled in beside the ships'.
     pub anchor: Option<crate::anchor::AnchorView>,
-    /// Man overboard, from the press to the cancel (mob.rs): filled in beside the ships'.
+    /// Crew overboard, from the press to the cancel (mob.rs): filled in beside the ships'.
     pub mob: Option<crate::mob::MobView>,
     /// One was just canceled, and `mob_undo` brings it back.
     pub mob_canceled: bool,

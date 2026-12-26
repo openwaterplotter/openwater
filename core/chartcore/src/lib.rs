@@ -906,11 +906,11 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
     }
 
-    /// Man overboard end to end (FR-NAV-010): pressed, it's marked, sounds and keeps the app
+    /// Crew overboard end to end (FR-NAV-010): pressed, it's marked, sounds and keeps the app
     /// running, and a restart still has it; canceled, its place is a marker off the chart, which
     /// undoing takes away again.
     #[test]
-    fn man_overboard_through_the_core() {
+    fn crew_overboard_through_the_core() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -942,8 +942,10 @@ mod tests {
         assert!((state["alarm"]["mob"]["lat"].as_f64().unwrap() - 47.6).abs() < 1e-6);
         assert!(state["alarm"]["mob"]["position_age_s"].is_null());
         assert_eq!(state["alarm"]["sounding"], true);
+        assert!(state["alarm"]["mob"]["quiet_in_s"].is_number());
+        assert_eq!(state["alarm"]["mob"]["sound_s"], 10);
         assert_eq!(state["background"][0], "mob");
-        core.command_json(r#"{"cmd":"alarms_silence"}"#).unwrap();
+        core.command_json(r#"{"cmd":"mob_silence"}"#).unwrap();
         let state = wait_for(&core, |s| s["alarm"]["sounding"] == false);
         assert!(!state["alarm"]["mob"].is_null());
 
@@ -958,7 +960,7 @@ mod tests {
         });
         assert!(state["alarm"]["mob"].is_null());
         assert_eq!(state["alarm"]["mob_canceled"], true);
-        assert_eq!(state["markers"][0]["name"], "Man overboard");
+        assert_eq!(state["markers"][0]["name"], "Crew overboard");
         assert_eq!(state["markers"][0]["shown"], false);
         core.command_json(r#"{"cmd":"mob_undo"}"#).unwrap();
         let state = wait_for(&core, |s| {

@@ -652,7 +652,7 @@ Item {
                 const p = eventPoint.position
                 const x = Math.floor(p.x / page.grid.cellW), y = Math.floor(p.y / page.grid.cellH)
                 // A tap on a chart is the chart's, locked or not; on the
-                // Follow route and man overboard tiles, their button's.
+                // Follow route and crew overboard tiles, their button's.
                 if (!page.editing && page.tiles.some(t => ["chart", "follow", "mob"].includes(t.type) && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h))
                     return
                 // Only an empty cell: a tap on a tile is the tile's (set it up).
@@ -1731,7 +1731,7 @@ Item {
                                         "moon": "Moon", "direction": "Direction", "position": "Position", "engine": "Engine",
                                         "battery": "Battery", "tide": "Tide", "wind": "Wind", "plotter": "This plotter", "text": "Text", "image": "Picture",
                                         "tidetimes": "Tide times", "current": "Current", "tidedepth": "Depth with tide",
-                                        "eta": "Arrival time", "timer": "Timer", "follow": "Follow route", "mob": "Man overboard" })
+                                        "eta": "Arrival time", "timer": "Timer", "follow": "Follow route", "mob": "Crew overboard" })
     // Why a kind of tile can't be added at the spot tapped, in a few words; "" when it can.
     function addWhy(type) {
         if (addAt === null) return ""

@@ -159,6 +159,7 @@ void CoreBridge::anchorDrop(double lat, double lon) {
 }
 void CoreBridge::anchorRaise() { sendCommand(QStringLiteral(R"({"cmd":"anchor_raise"})")); }
 void CoreBridge::mobMark() { sendCommand(QStringLiteral(R"({"cmd":"mob_mark"})")); }
+void CoreBridge::mobSilence() { sendCommand(QStringLiteral(R"({"cmd":"mob_silence"})")); }
 void CoreBridge::mobCancel() { sendCommand(QStringLiteral(R"({"cmd":"mob_cancel"})")); }
 void CoreBridge::mobUndo() { sendCommand(QStringLiteral(R"({"cmd":"mob_undo"})")); }
 QVariantMap CoreBridge::zoneOffset(const QString &zone, double unixMs) const {

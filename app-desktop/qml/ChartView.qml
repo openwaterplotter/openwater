@@ -71,7 +71,7 @@ Item {
     property bool showWindButton: true
     // The wind's button and the ‹ on its key, Main.qml's: the Chart page's beside its Layers.
     readonly property bool windButtonShown: active && !window.bench && (isHome ? showLayersButton : showWindButton)
-    // A chart tile's man overboard button (`mob_button`); the Chart page's is always there (FR-NAV-010).
+    // A chart tile's crew overboard button (`mob_button`); the Chart page's is always there (FR-NAV-010).
     property bool showMobButton: true
     // On a tile too small for a chart's other buttons too: only a thumbnail goes without.
     readonly property bool mobButtonShown: overlaysShown && !window.bench && (isHome || (showMobButton && width >= 150 && height >= 150))
@@ -273,7 +273,7 @@ Item {
     property real shownCourse: NaN
 
     readonly property point boatScreenPoint: following && !gliding ? boatOnScreen
-        : latLonToScreen(chart.core.latitude, chart.core.longitude)
+        : nearOnScreen(chart.core.latitude, chart.core.longitude)
 
     readonly property real markPixels: chart.core.sogKnots * 185.2 / (40075016.686 * Math.cos(chart.core.latitude * Math.PI / 180)
                                                                / (512 * Math.pow(2, map.zoomLevel)))
@@ -383,7 +383,7 @@ Item {
             gliding = true
             glideZoom = zoom === undefined ? NaN : zoom
             glideFrom = [map.coordinate[0], map.coordinate[1], map.zoomLevel, mapBearing]
-            glideTo = [to[0], to[1], zoom === undefined ? map.zoomLevel : zoom,
+            glideTo = [to[0], M.lonNear(to[1], map.coordinate[1]), zoom === undefined ? map.zoomLevel : zoom,
                        // The short way round.
                        mapBearing + ((turnTo - mapBearing) % 360 + 540) % 360 - 180]
             glide.duration = duration
@@ -415,7 +415,7 @@ Item {
     onGlideAtChanged: {
         if (!gliding || glideFrom.length === 0) return
         const part = (i) => glideFrom[i] + (glideTo[i] - glideFrom[i]) * glideAt
-        map.coordinate = [part(0), part(1)]
+        map.coordinate = [part(0), M.lonNear(part(1), 0)]
         map.zoomLevel = part(2)
         if (glideTo[3] !== glideFrom[3]) {
             mapBearing = (part(3) % 360 + 360) % 360
@@ -447,7 +447,7 @@ Item {
         gliding = true
         glideZoom = NaN
         glideFrom = [map.coordinate[0], map.coordinate[1], map.zoomLevel, mapBearing]
-        glideTo = [at[0], at[1], zoom, mapBearing]
+        glideTo = [at[0], M.lonNear(at[1], map.coordinate[1]), zoom, mapBearing]
         glide.duration = duration
         glide.start()
     }
@@ -727,7 +727,7 @@ Item {
         followCamera(500, courseUp, map.zoomLevel < close ? close : undefined)
     }
 
-    // ---- Man overboard (FR-NAV-010): the boat and the mark kept in view, in the part of the chart
+    // ---- Crew overboard (FR-NAV-010): the boat and the mark kept in view, in the part of the chart
     // the card leaves free (`mobRoom`, in the map's pixels: Main.qml), until a finger moves or zooms
     // the map, or the boat is followed again. ----
     property bool mobFit: false
@@ -765,8 +765,10 @@ Item {
         if (!mobFit || !startDone || !m || typeof m.lat !== "number" || window.tapAt !== null || (gliding && !now)) return
         const r = mobRoom
         if (r.width < 40 || r.height < 40) return
+        // (The short way round between them, across the date line too.)
         const boat = chart.core.hasPosition ? [chart.core.latitude, chart.core.longitude] : [m.lat, m.lon]
-        const a = latLonToScreen(boat[0], boat[1]), b = latLonToScreen(m.lat, m.lon)
+        const boatLon = M.lonNear(boat[1], map.coordinate[1]), markLon = M.lonNear(m.lon, boatLon)
+        const a = latLonToScreen(boat[0], boatLon), b = latLonToScreen(m.lat, markLon)
         const edgeX = Math.min(48, r.width / 5), edgeY = Math.min(48, r.height / 5)
         const inside = [a, b].every(p => p.x >= r.x + edgeX && p.x <= r.x + r.width - edgeX
                                          && p.y >= r.y + edgeY && p.y <= r.y + r.height - edgeY)
@@ -775,9 +777,7 @@ Item {
                                        (r.height - 2 * edgeY) / Math.max(1, Math.abs(a.y - b.y)))
         const zoom = Math.max(minZoom, Math.min(mobClosest, map.zoomLevel + Math.log2(larger)))
         if (!now && inside && zoom - map.zoomLevel < 1.5) return
-        // Halfway between them, the short way round across the date line.
-        const lon = m.lon + (((boat[1] - m.lon) % 360 + 540) % 360 - 180) / 2
-        glideCamera(centreToShow((boat[0] + m.lat) / 2, lon, zoom, r.x + r.width / 2, r.y + r.height / 2), zoom, 500)
+        glideCamera(centreToShow((boat[0] + m.lat) / 2, (boatLon + markLon) / 2, zoom, r.x + r.width / 2, r.y + r.height / 2), zoom, 500)
     }
     Connections {
         target: chart.core
@@ -845,8 +845,8 @@ Item {
         // glide from here goes on to the new place in one movement (waiting
         // for the first to end would make a pause). `base`: the middle of the screen where it ends.
         const mid = Qt.point(map.width / 2, map.height / 2)
-        const base = panGliding() ? latLonToScreen(glideTo[0], glideTo[1]) : mid
-        const now = latLonToScreen(lat, lon)
+        const base = panGliding() ? nearOnScreen(glideTo[0], glideTo[1]) : mid
+        const now = nearOnScreen(lat, lon)
         const p = Qt.point(now.x - base.x + mid.x, now.y - base.y + mid.y)
         const under = p.x > r.x - room && p.x < r.x + r.width + room && p.y > r.y - room && p.y < r.y + r.height + room
         // Off the chart: not tapped, but asked for (a route point on the timeline).
@@ -919,6 +919,10 @@ Item {
         return Qt.point(map.width / 2 + mx * Math.cos(b) + my * Math.sin(b),
                         map.height / 2 - mx * Math.sin(b) + my * Math.cos(b))
     }
+
+    // A single place, the short way round from the map's middle across the date line. Not for the
+    // points of a line, which could end up on either side of the world.
+    function nearOnScreen(lat, lon) { return latLonToScreen(lat, M.lonNear(lon, map.coordinate[1])) }
 
     // ---- The chart's own data layers (docs/10 §10.12): its current arrows, wind barbs and
     // colors, and the tide its soundings use, asked of the core for this chart's view
@@ -2312,7 +2316,9 @@ Item {
         readonly property bool placed: !!window.mob && typeof window.mob.lat === "number"
         visible: chart.overlaysShown && placed && !window.bench
         clip: true
-        readonly property point to: placed ? chart.latLonToScreen(window.mob.lat, window.mob.lon) : Qt.point(0, 0)
+        // From the boat as it's drawn, the short way round.
+        readonly property real boatLon: chart.core.hasPosition ? M.lonNear(chart.core.longitude, map.coordinate[1]) : map.coordinate[1]
+        readonly property point to: placed ? chart.latLonToScreen(window.mob.lat, M.lonNear(window.mob.lon, boatLon)) : Qt.point(0, 0)
         Repeater {
             model: [{ "ink": Theme.mkeep("#ffffff"), "wide": 6, "dashed": false }, { "ink": Theme.mkeep("#d3261b"), "wide": 3.5, "dashed": true }]
             Shape {
@@ -3037,9 +3043,9 @@ Item {
         }
     }
 
-    // Man overboard (FR-NAV-010), top left and apart from the others: one press, marked at once.
+    // Crew overboard (FR-NAV-010), top left and apart from the others: one press, marked at once.
     MapButton {
-        accessibleName: "Man overboard"
+        accessibleName: "Crew overboard"
         visible: chart.mobButtonShown
         anchors { left: chart.left; top: chart.top; margins: 12 }
         selected: !!window.mob
@@ -3292,7 +3298,7 @@ Item {
         z: 3
         anchors { top: chart.top; horizontalCenter: chart.horizontalCenter; topMargin: 12
                   horizontalCenterOffset: chart === window.shownChart ? window.stripNudge : 0 }
-        // Clear of the man overboard button, and as far from the other side, as it's in the middle.
+        // Clear of the crew overboard button, and as far from the other side, as it's in the middle.
         readonly property real most: chart.width - (chart.mobButtonShown ? 152 : 24)
         readonly property real fit: Math.min(1, (most - 8) / Math.max(1, speedRow.implicitWidth))
         width: speedRow.implicitWidth * fit + 8

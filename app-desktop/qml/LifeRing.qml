@@ -1,4 +1,4 @@
-// A life ring, red with white bands: the man overboard button's icon (FR-NAV-010), its tile's, and
+// A life ring, red with white bands: the crew overboard button's icon (FR-NAV-010), its tile's, and
 // the mark on the chart where somebody went overboard. The red is the icon's alone, never the
 // button's, which looks like the others.
 import QtQuick

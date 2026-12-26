@@ -238,7 +238,7 @@ pub fn add(shared: &SharedState, lat: f64, lon: f64, icon: &str, name: &str, now
     saved::save_markers(shared);
 }
 
-/// Keep `at` as a marker called `name` that isn't on the chart: a canceled man overboard's place
+/// Keep `at` as a marker called `name` that isn't on the chart: a canceled crew overboard's place
 /// (mob.rs), in Storage in case it was real. Kept past [`MOST`]: it's never one too many.
 pub fn keep_off_chart(shared: &SharedState, at: [f64; 2], name: &str, at_unix: f64) {
     lock(shared).saved.markers.push(Marker {

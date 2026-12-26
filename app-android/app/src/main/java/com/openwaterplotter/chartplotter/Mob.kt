@@ -1,6 +1,9 @@
 package com.openwaterplotter.chartplotter
 
 import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +65,7 @@ import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.tan
 
-// ---- Man overboard (FR-NAV-010, docs/09 principle 13), as the desktop's MobCard.qml and
+// ---- Crew overboard (FR-NAV-010, docs/09 principle 13), as the desktop's MobCard.qml and
 // ChartView.qml: the core marks the place and keeps it (mob.rs; state.alarm's `mob`); here are its
 // button, the way back in the Chart page's drawer, the line on the other pages that goes back to
 // it, the dashboard's tile, and the map keeping the boat and the mark in view. ----
@@ -104,11 +108,24 @@ internal fun mobPlaceWords(mob: JSONObject, units: Units): String {
     return "Went overboard near here, $at (position $old old)"
 }
 
-/** On the other pages: "Man overboard 0:42 · 59 m, 200° T". */
+/** Its alarm, while it sounds: whole seconds until it stops by itself, of how many in all. */
+internal data class MobQuiet(val seconds: Int, val of: Int) {
+    /** How full the Silence button is as this second begins, and when it's over. */
+    val from get() = 1f - seconds.toFloat() / of
+    val to get() = 1f - (seconds - 1f) / of
+}
+
+/** Null while it isn't sounding. */
+internal fun mobQuietIn(mob: JSONObject?): MobQuiet? {
+    if (mob?.optBoolean("sounding") != true) return null
+    return MobQuiet(mob.num("quiet_in_s")?.toInt() ?: return null, mob.num("sound_s")?.toInt()?.takeIf { it > 0 } ?: return null)
+}
+
+/** On the other pages: "Crew overboard 0:42 · 59 m, 200° T". */
 internal fun mobAwayWords(mob: JSONObject, units: Units): String {
     val back = listOfNotNull(mob.num("distance_m")?.let { mobDistance(it, units) }, mob.num("bearing_deg")?.let(units::bearing)).joinToString(", ")
     // (Broken before the distance if it must be, not inside it.)
-    return "Man overboard " + mobElapsed(mob) + if (back.isEmpty()) "" else " · " + back.replace(' ', '\u00a0')
+    return "Crew overboard " + mobElapsed(mob) + if (back.isEmpty()) "" else " · " + back.replace(' ', '\u00a0')
 }
 
 private val RingRed get() = tk(0xFFD3261B)
@@ -141,7 +158,7 @@ internal fun LifeRing(size: Dp, modifier: Modifier = Modifier) {
 /** The button on a chart, as its other buttons (MapButton): one press, marked at once. */
 @Composable
 internal fun MobButton(on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TouchArea(onClick, modifier.size(TouchSize), "Man overboard") { press ->
+    TouchArea(onClick, modifier.size(TouchSize), "Crew overboard") { press ->
         Box(
             Modifier.size(RoundSize).shadow(3.dp, CircleShape).clip(CircleShape)
                 .background(if (on) tc(0xFF1E2A33) else LookCard).then(press),
@@ -155,11 +172,19 @@ internal fun MobButton(on: Boolean, onClick: () -> Unit, modifier: Modifier = Mo
 private fun FitLine(text: String, most: TextUnit, color: Color, weight: FontWeight, modifier: Modifier = Modifier, center: Boolean = false) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // As Text draws it: the theme's letter spacing makes it wider.
+    val style = LocalTextStyle.current.merge(TextStyle(fontWeight = weight))
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = if (center) Alignment.Center else Alignment.CenterStart) {
         val wide = with(density) { maxWidth.toPx() }
-        val size = remember(text, most, weight, wide, density) {
-            val w = measurer.measure(text, TextStyle(fontSize = most, fontWeight = weight), softWrap = false, maxLines = 1).size.width
-            if (w <= wide) most else most * (wide / w * 0.98f)
+        val size = remember(text, most, style, wide, density) {
+            var s = most
+            // More than once: Android's large text sizes don't scale evenly, small text grows more.
+            repeat(4) {
+                val w = measurer.measure(text, style.copy(fontSize = s), softWrap = false, maxLines = 1).size.width
+                if (w <= wide) return@remember s
+                s *= wide / w * 0.98f
+            }
+            s
         }
         Text(text, fontSize = size, lineHeight = size * 1.15f, fontWeight = weight, color = color, maxLines = 1, softWrap = false)
     }
@@ -174,13 +199,15 @@ private fun FitLine(text: String, most: TextUnit, color: Color, weight: FontWeig
 internal fun MobPanel(mob: JSONObject, units: Units, onCancel: () -> Unit, onBack: (() -> Unit)?) {
     // A phone on its side: all of it still fits, with larger text too.
     val tight = LocalConfiguration.current.screenHeightDp < 480
+    // There, the place waits until the alarm's row over this is gone: Cancel stays on the screen.
+    val placed = !tight || mobQuietIn(mob) == null
     Column(Modifier.fillMaxWidth().background(LookCard).then(if (onBack != null) Modifier.clickable(onClick = onBack) else Modifier)) {
         Row(
             Modifier.fillMaxWidth().background(tk(0xFFC4231A)).heightIn(min = if (onBack != null || tight) 40.dp else 52.dp)
                 .padding(horizontal = 18.dp, vertical = if (tight) 0.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FitLine("Man overboard", 22.sp, LookWhite, FontWeight.Bold, Modifier.weight(1f))
+            FitLine("Crew overboard", 22.sp, LookWhite, FontWeight.Bold, Modifier.weight(1f))
             Text(mobElapsed(mob), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LookWhite, maxLines = 1)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (tight) 4.dp else 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,7 +225,7 @@ internal fun MobPanel(mob: JSONObject, units: Units, onCancel: () -> Unit, onBac
             Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = if (tight) 4.dp else 8.dp, bottom = if (tight) 6.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 10.dp),
         ) {
-            Column {
+            if (placed) Column {
                 Text(mobPlaceWords(mob, units), style = MaterialTheme.typography.bodyMedium, color = LookSoft)
                 mobAt(mob)?.let { FitLine(positionText(it.latitude, it.longitude), 20.sp, LookInk, FontWeight.Bold) }
             }
@@ -208,9 +235,31 @@ internal fun MobPanel(mob: JSONObject, units: Units, onCancel: () -> Unit, onBac
                     Modifier.fillMaxWidth().heightIn(min = if (tight) 48.dp else 52.dp).clip(CircleShape).background(tc(0xFF1E2A33)).then(press)
                         .padding(horizontal = 18.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Cancel MOB", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = tc(0xFFFFFFFF)) }
+                ) { Text("Cancel", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = tc(0xFFFFFFFF)) }
             }
         }
+    }
+}
+
+/**
+ * While its alarm sounds, on every page: Silence counts down and fills until it presses itself, so
+ * nobody has to look for how to stop it. It stops this alarm alone, not one that hasn't been seen
+ * behind it. Not `titled`, over [MobPanel], whose title is right under it.
+ */
+@Composable
+internal fun MobAlarmRow(quietIn: MobQuiet, titled: Boolean, onSilence: () -> Unit) {
+    val filled = remember { Animatable(quietIn.from) }
+    LaunchedEffect(quietIn) { filled.animateTo(quietIn.to, tween(1000, easing = LinearEasing)) }
+    Row(
+        Modifier.fillMaxWidth().background(LookRedFill).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RowIcon(AppIcons.Warn, LookAlarmInk, 28.dp)
+        Text(
+            if (titled) "Crew overboard" else "Alarm sounding", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (titled) FontWeight.Bold else null, color = LookAlarmInk,
+        )
+        DrawerButton("Silence (${quietIn.seconds})", ButtonLook.OnRed, onSilence, filled = { filled.value })
     }
 }
 
@@ -234,7 +283,7 @@ internal fun MobUndoChip(onUndo: () -> Unit, modifier: Modifier = Modifier) {
         modifier.shadow(6.dp, shape).clip(shape).background(tk(0xFF1E2A33)).padding(start = 18.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("MOB canceled", style = MaterialTheme.typography.titleMedium, color = LookWhite, maxLines = 1)
+        Text("Crew overboard canceled", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = LookWhite)
         TouchArea(onUndo) { press ->
             Text(
                 "Undo", Modifier.clip(RoundedCornerShape(20.dp)).then(press).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -254,7 +303,7 @@ internal fun MobTile(mob: JSONObject?, palette: String, editing: Boolean, onPres
     val density = LocalDensity.current
     BoxWithConstraints(
         Modifier.fillMaxSize().background(if (mob != null) tcIn(0xFF1E2A33, palette, keep = true) else Color.Transparent)
-            .clickable(enabled = !editing, onClickLabel = "Man overboard", role = Role.Button, onClick = onPress),
+            .clickable(enabled = !editing, onClickLabel = "Crew overboard", role = Role.Button, onClick = onPress),
         contentAlignment = Alignment.Center,
     ) {
         val h = maxHeight
