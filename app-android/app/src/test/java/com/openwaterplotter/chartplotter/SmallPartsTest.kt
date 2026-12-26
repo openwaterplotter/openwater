@@ -30,6 +30,21 @@ class SmallPartsTest {
         assertEquals(13.0001, followZoom(12.9975, centred = true), 1e-9)
     }
 
+    @Test fun a_small_move_of_the_map_asks_again_which_depths_it_shows() {
+        // A GPS fix's step while following the boat: not yet.
+        assertFalse(viewMoved(0.005f, -0.005f, 0.0, 0.0))
+        assertFalse(viewMoved(0f, 0f, 0.01, 0.5))
+        // A twentieth of the screen, any way: depths have come over the edge.
+        assertTrue(viewMoved(0.05f, 0f, 0.0, 0.0))
+        assertTrue(viewMoved(-0.05f, 0f, 0.0, 0.0))
+        assertTrue(viewMoved(0f, 0.05f, 0.0, 0.0))
+        assertTrue(viewMoved(0f, 0f, -0.05, 0.0))
+        assertTrue(viewMoved(0f, 0f, 0.0, 2.0))
+        // Across north, the short way round.
+        assertFalse(viewMoved(0f, 0f, 0.0, 359.5))
+        assertTrue(viewMoved(0f, 0f, 0.0, -358.0))
+    }
+
     @Test fun nmea_checksums() {
         val rmc = "\$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"
         assertTrue(nmeaChecksumOk(rmc))

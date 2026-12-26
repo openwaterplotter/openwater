@@ -1,6 +1,7 @@
 package com.openwaterplotter.chartplotter
 
 import android.content.Context
+import android.graphics.PointF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -103,15 +104,17 @@ internal class WindAsks {
 }
 
 /**
- * The box and zoom the tide was last asked with, for one view. The core's answer says whether
+ * The box and zoom the tide was last asked with, for one view. The box is the screen's own, not
+ * [drawBox]: purple depths past the edge would have the message say the tide is in the depths on
+ * the screen when they're as charted (FR-ENV-004). The core's answer says whether
  * purple depths are in the box (depths_shown), found by searching the chart file, and it keeps the
  * last answer for the same box and zoom. While the map follows the boat every fix moves it a
- * little, so the same box is sent again until the view has changed enough to change which
- * depths it holds: a tenth of a zoom level, a quarter of the map's width or height, 10° of turn
- * or a new size (as the desktop's ChartView.tideViewMoved). Plain fields, not Compose state.
+ * little, so the same box is sent again until the view has moved ([viewMoved]) or has a new size.
+ * Plain fields, not Compose state.
  */
 internal class TideAsks {
-    private var center: LatLng? = null
+    /** What was in the middle of the screen: not the camera's target, which the drawer and course-up shift. */
+    private var middle: LatLng? = null
     private var zoom = 0.0
     private var bearing = 0.0
     private var width = 0f
@@ -123,21 +126,29 @@ internal class TideAsks {
         val last = box
         if (last != null && !moved(m)) return zoom to last
         val c = m.cameraPosition
-        val now = viewBox(m)
-        center = c.target; zoom = c.zoom; bearing = c.bearing; width = m.width; height = m.height; box = now
+        val now = screenBox(m)
+        middle = m.projection.fromScreenLocation(PointF(m.width / 2, m.height / 2))
+        zoom = c.zoom; bearing = c.bearing; width = m.width; height = m.height; box = now
         return zoom to now
     }
 
     private fun moved(m: MapLibreMap): Boolean {
         val c = m.cameraPosition
-        val at = center ?: return true
-        if (abs(c.zoom - zoom) >= 0.1 || m.width != width || m.height != height) return true
-        val turned = abs(((c.bearing - bearing) % 360 + 540) % 360 - 180)
-        if (turned >= 10) return true
+        val at = middle ?: return true
+        if (m.width != width || m.height != height) return true
         val p = m.projection.toScreenLocation(at)
-        return abs(p.x - width / 2) > width / 4 || abs(p.y - height / 2) > height / 4
+        return viewMoved((p.x - width / 2) / width, (p.y - height / 2) / height, c.zoom - zoom, c.bearing - bearing)
     }
 }
+
+/**
+ * Whether a view has moved enough to ask again which depths it holds: `across` and `down` in
+ * parts of its width and height, `zoomed` in zoom levels, `turned` in degrees. Each limit moves
+ * the edges by about a fiftieth of the view, less than a depth's number is wide on a phone: with
+ * wider ones, depths come onto the screen that were never asked about.
+ */
+internal fun viewMoved(across: Float, down: Float, zoomed: Double, turned: Double): Boolean =
+    abs(across) > 0.02f || abs(down) > 0.02f || abs(zoomed) >= 0.03 || abs((turned % 360 + 540) % 360 - 180) >= 1
 
 /**
  * Asks the core for the chart's layers as `view`, for the map as it is now: the currents' arrows,
@@ -157,7 +168,7 @@ internal fun requestLayers(
     tideAsks: TideAsks,
 ) {
     val zoom = m.cameraPosition.zoom
-    val box = viewBox(m)
+    val box = drawBox(m)
     fun ask(cmd: String) = JSONObject().put("cmd", cmd).put("view", view)
     fun boxed(cmd: String) = ask(cmd)
         .put("west", box[0]).put("south", box[1]).put("east", box[2]).put("north", box[3])

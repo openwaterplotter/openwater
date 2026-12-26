@@ -807,10 +807,19 @@ internal fun showBoatGhost(style: Style, ghost: JSONObject?) {
     )
 }
 
-/** The box a chart asks about: the view, a fifth more each way so a pan shows things at once. */
-internal fun viewBox(map: MapLibreMap): DoubleArray {
+/**
+ * The north-up box around the screen's corners: [west, south, east, north]. With the map turned
+ * it reaches past the screen, to about twice its area at 45°.
+ */
+internal fun screenBox(map: MapLibreMap): DoubleArray {
     val b = map.projection.visibleRegion.latLngBounds
-    val padLat = (b.latitudeNorth - b.latitudeSouth) * 0.2
-    val padLon = (b.longitudeEast - b.longitudeWest) * 0.2
-    return doubleArrayOf(b.longitudeWest - padLon, b.latitudeSouth - padLat, b.longitudeEast + padLon, b.latitudeNorth + padLat)
+    return doubleArrayOf(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth)
+}
+
+/** The box to ask for things to draw in: [screenBox], a fifth more each way so a pan shows them at once. */
+internal fun drawBox(map: MapLibreMap): DoubleArray {
+    val (west, south, east, north) = screenBox(map)
+    val padLat = (north - south) * 0.2
+    val padLon = (east - west) * 0.2
+    return doubleArrayOf(west - padLon, south - padLat, east + padLon, north + padLat)
 }
