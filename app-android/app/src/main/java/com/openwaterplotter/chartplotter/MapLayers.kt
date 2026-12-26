@@ -807,7 +807,10 @@ internal fun showBoatGhost(style: Style, ghost: JSONObject?) {
     )
 }
 
-/** The box around what the map shows, no more: [west, south, east, north]. */
+/**
+ * The north-up box around the screen's corners: [west, south, east, north]. With the map turned
+ * it reaches past the screen, to about twice its area at 45°.
+ */
 internal fun screenBox(map: MapLibreMap): DoubleArray {
     val b = map.projection.visibleRegion.latLngBounds
     return doubleArrayOf(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth)
