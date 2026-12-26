@@ -524,7 +524,7 @@ impl Ship {
             kind: match (aton, beacon(mmsi)) {
                 (Some(t), _) => Some(aton_kind(t)),
                 (_, Some(Beacon::Sart)) => Some("Rescue beacon (AIS-SART)"),
-                (_, Some(Beacon::Mob)) => Some("Man overboard beacon"),
+                (_, Some(Beacon::Mob)) => Some("Crew overboard beacon"),
                 (_, Some(Beacon::Epirb)) => Some("Distress beacon (EPIRB)"),
                 (None, None) => self
                     .field(&Path::AisShipType, "id")
@@ -1950,7 +1950,7 @@ mod tests {
             [
                 (None, None),
                 (Some(Beacon::Sart), Some("Rescue beacon (AIS-SART)")),
-                (Some(Beacon::Mob), Some("Man overboard beacon")),
+                (Some(Beacon::Mob), Some("Crew overboard beacon")),
             ]
         );
     }

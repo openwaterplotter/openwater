@@ -1131,6 +1131,9 @@ Window {
         room: topLane.width - 24
     }
 
+    // What the crew overboard button takes at the chart's left edge and top.
+    readonly property real mobButtonRoom: shownChart.mobButtonShown ? 68 : 0
+
     // How far the cards along the top start down: below the route bar while it's shown.
     readonly property real routeBarShift: !routeBar.visible ? stripShift
                                          : routeBar.beside ? Math.max(stripShift, routeBar.height + 12)
@@ -1145,13 +1148,18 @@ Window {
     Item {
         id: topLane
         // (The ship card sits in the same place.)
-        readonly property var leftCard: explainPanel.visible ? explainPanel : watchList.visible ? watchList : null
-        readonly property real leftEdge: leftCard && leftCard.side ? leftCard.x + leftCard.width : chartArea.x
+        readonly property var leftCard: explainPanel.visible ? explainPanel : mobCard.visible ? mobCard
+                                        : watchList.visible ? watchList : null
+        // Clear of the crew overboard button, top left; as far from the right too where there's room,
+        // so what's in the middle stays there.
+        readonly property bool roomy: chartArea.width >= 700
+        readonly property real leftEdge: leftCard && leftCard.side ? leftCard.x + leftCard.width
+                                         : chartArea.x + window.mobButtonRoom
         // (The strip, at the top middle, has them start below it: routeBarShift.)
         // On a dashboard's chart, clear of the buttons down its right (Layers, zoom), which a card
         // as wide as a small chart covered.
         readonly property real rightEdge: window.page === "dashboard" ? chartArea.x + chartArea.width - 68
-                                        : chartArea.x + chartArea.width
+                                        : chartArea.x + chartArea.width - (roomy && !(leftCard && leftCard.side) ? window.mobButtonRoom : 0)
         x: leftEdge
         y: chartArea.y
         width: rightEdge - leftEdge
@@ -1188,6 +1196,10 @@ Window {
         return Math.floor(t / 60) + ":" + (s < 10 ? "0" : "") + s
     }
 
+    // Where the alarms' cards start, under what's at the top of the page.
+    readonly property real alarmsTop: cardsOnPage ? 12
+        : 12 + routeBarShift + (bannerShown ? 90 : 0) + (offerShown ? 80 : 0)
+
     // The nearest danger ahead (AheadCard.qml).
     AheadCard {
         id: aheadCard
@@ -1195,10 +1207,53 @@ Window {
         visible: window.aheadAlert && !!window.ahead.warning
         z: 4
         anchors { top: stage.top; horizontalCenter: pageLane.horizontalCenter
-                  topMargin: window.cardsOnPage ? 12
-                             : 12 + window.routeBarShift + (window.bannerShown ? 90 : 0) + (window.offerShown ? 80 : 0) }
+                  topMargin: window.alarmsTop }
         width: Math.min(560, pageLane.width - 24)
     }
+
+    // ---- Crew overboard (FR-NAV-010, mob.rs): the core marks and keeps it. Pressed on any chart or
+    // dashboard tile, it opens the Chart page with its card (MobCard) and the boat and the mark in
+    // view. Pressed again, that's all it does: the mark never moves. ----
+    readonly property var mob: alarm.mob || null
+    readonly property bool mobOn: mob !== null
+    // Pressed here, or on again after a restart or an undo.
+    onMobOnChanged: mobOn ? showMob() : chartView.endMobFit()
+    function pressMob() {
+        core.mobMark()
+        if (mobOn) showMob()
+    }
+    function showMob() {
+        page = "chart"
+        layersOpen = false
+        windStyleOpen = false
+        tapAt = null
+        backToNow()
+        // Once the card is there: the map makes room for it.
+        if (chartView.startDone) Qt.callLater(() => { if (window.mobOn) chartView.startMobFit() })
+    }
+    // Active as the app starts: once the chart has its starting view.
+    Connections {
+        target: chartView
+        function onStartDoneChanged() { if (window.mobOn && window.page === "chart") window.showMob() }
+    }
+    // "0:42", "1:02:05".
+    function mobElapsed(s) {
+        const t = Math.max(0, Math.floor(s || 0)), two = n => (n < 10 ? "0" : "") + n
+        const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60
+        return h > 0 ? h + ":" + two(m) + ":" + two(t % 60) : m + ":" + two(t % 60)
+    }
+    // Close by in feet or meters, as the anchor's distance: "0.1 nm" is too coarse to steer back by.
+    function mobDistance(m) {
+        if (typeof m !== "number") return "—"
+        return m < 1000 ? unitText("whole_height", m) : nmText(m)
+    }
+    function mobAge(s) { return s < 120 ? Math.round(s) + " s" : durationText(s) }
+    // While its alarm sounds, on every page; else "". (On the Chart page its card has the rest.)
+    readonly property string mobAlarmText: mobOn && mob.sounding ? "Crew overboard" : ""
+    // After that, on the other pages, a line that goes back to it; "" on the Chart page.
+    readonly property string mobAwayText: !mobOn || mob.sounding || page === "chart" ? ""
+        : "Crew overboard " + mobElapsed(mob.elapsed_s)
+          + (typeof mob.distance_m === "number" ? " · " + mobDistance(mob.distance_m) + ", " + bearingText(mob.bearing_deg) : "")
 
     // ---- Ships passing close and rescue beacons (FR-DAT-010, ADR-0008 §6; alarms.rs): the core
     // decides, this card says which and how close, and sounds until silenced (core_bridge). The
@@ -1208,7 +1263,7 @@ Window {
         const first = (alarm.ships || [])[0]
         return first === undefined ? null : (core.shipList || []).find(s => s.mmsi === first) || null
     }
-    // What the card says: "TEST FERRY will pass 0.3 nm away in 4 min", "Man overboard beacon,
+    // What the card says: "TEST FERRY will pass 0.3 nm away in 4 min", "Crew overboard beacon,
     // 0.4 nm away, 072° T".
     function alarmText(s) {
         if (!s) return ""
@@ -1240,6 +1295,7 @@ Window {
     // another window. Windows shows a notification with what it is, Silence and Show
     // (alarm_notice.cpp), and the taskbar button flashes until the window is brought back.
     readonly property string alarmNoticeText: !alarm.sounding ? ""
+        : mobOn && mob.sounding ? "Crew overboard"
         // The limit it's past, not how far: the distance changes with every position, and the
         // app's own card has it. As the anchor tile says it: feet by 5.
         : anchorAlarmText !== "" ? (alarm.anchor.alarm === "no_position" ? anchorAlarmText
@@ -1252,6 +1308,7 @@ Window {
     // were then. The anchor's distance, new with each position, would otherwise put up a new
     // notification each time, gone before it could be tapped.
     readonly property string alarmNoticeKind: !alarm.sounding ? ""
+        : mobOn && mob.sounding ? "mob"
         : anchorAlarmText !== "" ? "anchor:" + alarm.anchor.alarm
         : alarmShip ? "ship:" + alarmShip.mmsi
         : aheadAlert && !!ahead.warning ? "ahead"
@@ -1265,19 +1322,31 @@ Window {
     }
     // The test alarm from Settings, Alarms (test_alarm.rs): last, as on Android.
     readonly property string testAlarmText: alarm.test ? "Test alarm: this is how an alarm sounds" : ""
+    // Crew overboard, over any other alarm (MobBanner.qml).
+    MobBanner {
+        id: mobBanner
+        app: window
+        visible: !window.bench && (window.mobAlarmText !== "" || window.mobAwayText !== "")
+        z: 4
+        anchors { top: aheadCard.visible ? aheadCard.bottom : stage.top; horizontalCenter: pageLane.horizontalCenter
+                  topMargin: aheadCard.visible ? 8 : window.alarmsTop }
+        // While it sounds, its few words beside its own card: narrow enough to leave the chart's buttons clear.
+        width: Math.min(sounding ? 350 : 560, pageLane.width - 24)
+    }
     // A sounding alarm (AlarmCard.qml).
     AlarmCard {
         id: shipAlarmCard
         app: window
-        visible: !!window.alarm.sounding && (!!window.alarmShip || window.anchorAlarmText !== "" || window.timerAlarmText !== ""
-                                             || window.testAlarmText !== "")
+        visible: !window.bench && !!window.alarm.sounding
+                 && (!!window.alarmShip || window.anchorAlarmText !== "" || window.timerAlarmText !== ""
+                     || window.testAlarmText !== "")
                  // The test's on any page too: it's started from Settings, and is there to be seen
                  // (its look, in each palette) as well as heard.
-                 && (window.page === "chart" || window.page === "dashboard" || window.testAlarmText !== "") && !window.bench
+                 && (window.page === "chart" || window.page === "dashboard" || window.testAlarmText !== "")
         z: 4
-        anchors { top: aheadCard.visible ? aheadCard.bottom : stage.top; horizontalCenter: pageLane.horizontalCenter
-                  topMargin: aheadCard.visible ? 8 : window.cardsOnPage ? 12
-                             : 12 + window.routeBarShift + (window.bannerShown ? 90 : 0) + (window.offerShown ? 80 : 0) }
+        readonly property Item over: mobBanner.visible ? mobBanner : aheadCard.visible ? aheadCard : null
+        anchors { top: over ? over.bottom : stage.top; horizontalCenter: pageLane.horizontalCenter
+                  topMargin: over ? 8 : window.alarmsTop }
         width: Math.min(560, pageLane.width - 24)
     }
 
@@ -1305,7 +1374,8 @@ Window {
     readonly property string bannerKey: (chartsState.action || "") + "|" + (chartsState.indicator_text || "")
     // Waits while the tap panel leaves it too little room on a small screen, where its words and
     // buttons would overlap; it's back as soon as the panel closes.
-    readonly property bool bannerShown: !bench && chartRoomy && !!chartsState.action
+    // Nor over the way back to somebody overboard.
+    readonly property bool bannerShown: !bench && !mobOn && chartRoomy && !!chartsState.action
                                         && !chartsState.job && bannerKey !== bannerDismissed
                                         && topLane.width >= 380
     function bannerAction() {
@@ -1344,7 +1414,7 @@ Window {
         function onZoomLevelChanged() { mapViewTimer.restart() }
     }
     readonly property var offer: chartsState.offer || null
-    readonly property bool offerShown: !!offer && !bench && shownChart.startDone && chartRoomy && !bannerShown
+    readonly property bool offerShown: !!offer && !bench && !mobOn && shownChart.startDone && chartRoomy && !bannerShown
     // "Yes" downloads at once, the progress in the chip top left: the
     // charts around the spot, as the chart manager would offer them for this view (what's on
     // the screen, at most 100 × 100 nm), centred on the spot (the boat may be off screen).
@@ -1377,7 +1447,7 @@ Window {
         id: chartStatus
         text: charts.jobText(window.chartsState.job)
         visible: !window.bench && window.chartRoomy && !!window.chartsState.job
-        anchors { left: chartArea.left; top: chartArea.top; margins: 12 }
+        anchors { left: chartArea.left; top: chartArea.top; margins: 12; leftMargin: 12 + window.mobButtonRoom }
         onClicked: charts.open()
     }
 
@@ -1598,9 +1668,9 @@ Window {
         id: watchList
         app: window
         readonly property bool side: chartArea.width >= chartArea.height
-        visible: window.watchedViews.length > 0 && window.chartShown && !window.bench
+        visible: window.watchedViews.length > 0 && window.chartShown && !window.bench && !(mobCard.visible && mobCard.side)
         x: chartArea.x + 12
-        y: chartArea.y + 12
+        y: chartArea.y + 12 + window.mobButtonRoom
         width: side ? Math.min(400, chartArea.width * 0.45) : chartArea.width - 24
     }
 
@@ -1613,8 +1683,8 @@ Window {
         visible: window.explainShown && window.chartShown && !window.bench
         // Beside the spot on a wide chart; along the bottom on a tall or narrow one (a chart tile).
         side: chartArea.width >= chartArea.height && (window.page === "chart" || chartArea.width * 0.45 >= minWidth)
-        // Below the watched ships, in landscape.
-        readonly property real below: side && watchList.visible ? watchList.height + 8 : 0
+        // Below the crew overboard button and the watched ships, in landscape.
+        readonly property real below: side ? window.mobButtonRoom + (watchList.visible ? watchList.height + 8 : 0) : 0
         x: Math.max(stage.x + 12, Math.min(chartArea.x + 12, stage.x + stage.width - width - 12))
         y: side ? chartArea.y + 12 + below : Math.max(stage.y + 12, chartArea.y + chartArea.height - height - 12)
         width: side ? Math.min(400, chartArea.width * 0.45) : Math.min(stage.width - 24, Math.max(minWidth, chartArea.width - 24))
@@ -1623,6 +1693,66 @@ Window {
         readonly property real keyRoom: side && windKey.visible ? chartArea.y + chartArea.height - windKey.y + 8 - 12 : 0
         height: Math.min(side ? chartArea.height - 24 - below - keyRoom : Math.max(chartArea.height * 0.5, Math.min(240, stage.height - 24)),
                          fullHeight)
+    }
+
+    // Somebody overboard: the way back (MobCard.qml), in the tap card's place, below its button.
+    // A spot tapped meanwhile shows its card instead, until it's closed or the button is pressed.
+    MobCard {
+        id: mobCard
+        app: window
+        mob: window.mob
+        z: 4
+        visible: window.mobOn && window.page === "chart" && !window.explainShown && !window.bench
+        readonly property bool side: chartArea.width >= chartArea.height
+        room: chartArea.height - 24 - window.mobButtonRoom
+        x: chartArea.x + 12
+        y: side ? chartArea.y + 12 + window.mobButtonRoom : chartArea.y + chartArea.height - height - 12
+        width: side ? Math.min(415, chartArea.width * 0.45) : chartArea.width - 24
+    }
+    // What the card and the buttons leave free of the chart, for the boat and the mark.
+    Binding {
+        target: chartView
+        property: "mobRoom"
+        when: mobCard.visible
+        value: mobCard.side ? Qt.rect(mobCard.x - chartArea.x + mobCard.width, 0,
+                                      chartArea.width - (mobCard.x - chartArea.x) - mobCard.width - 68, chartArea.height)
+                            : Qt.rect(0, 68, chartArea.width - 68, mobCard.y - chartArea.y - 68)
+    }
+
+    // Canceled, for a while: undo it (mob.rs says how long). On every page, as it may be a real one.
+    Rectangle {
+        id: mobUndo
+        visible: !!window.alarm.mob_canceled && !window.bench
+        z: 10
+        anchors { bottom: stage.bottom; bottomMargin: window.recording && window.page === "chart" ? 88 : 20
+                  horizontalCenter: stage.horizontalCenter }
+        width: mobUndoRow.implicitWidth + 32
+        height: 60
+        radius: 30
+        color: Theme.keep("#1e2a33")
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
+        Row {
+            id: mobUndoRow
+            anchors.centerIn: parent
+            spacing: 14
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Crew overboard canceled"
+                font.pixelSize: 18
+                color: Theme.keep("#ffffff")
+            }
+            AppButton {
+                height: 44
+                radius: 22
+                frame: 0
+                fill: Theme.keep("#ffffff")
+                textColor: Theme.keep("#1b1f24")
+                font.pixelSize: 18
+                font.bold: true
+                text: "Undo"
+                onClicked: window.core.mobUndo()
+            }
+        }
     }
 
 

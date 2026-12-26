@@ -229,8 +229,8 @@ const AID_TYPES = [
   [21, "East cardinal"], [22, "South cardinal"], [23, "West cardinal"], [24, "Port hand (green)"],
   [25, "Starboard hand (red)"], [5, "Light"],
 ];
-// Rescue beacons (AIS-SART, man overboard, EPIRB): told apart by their MMSI's first digits.
-const BEACON_KINDS = [["mob", "Man overboard beacon"], ["sart", "Life raft beacon (AIS-SART)"],
+// Rescue beacons (AIS-SART, crew overboard, EPIRB): told apart by their MMSI's first digits.
+const BEACON_KINDS = [["mob", "Crew overboard beacon"], ["sart", "Life raft beacon (AIS-SART)"],
                       ["epirb", "Distress beacon (EPIRB)"]];
 // MMSI → { marker, card, dragging }
 const shipViews = new Map();

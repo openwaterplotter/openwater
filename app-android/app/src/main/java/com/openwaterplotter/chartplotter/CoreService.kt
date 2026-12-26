@@ -151,8 +151,7 @@ class CoreService : Service() {
         if (chimes >= 0 && c > chimes) sound?.chime()
         chimes = c
         val notice = if (!sounding || AppVisible.shown) null else {
-            ahead?.takeIf { it.optBoolean("sounding") }?.optString("warning")?.takeIf { it.isNotEmpty() }?.let { "ahead" to it }
-                ?: alarmNotice(alarm, state.optJSONArray("ships"), state.optJSONObject("timer"), Units(values, this), live = false)
+            alarmNotice(alarm, state.optJSONArray("ships"), state.optJSONObject("timer"), Units(values, this), live = false, ahead = ahead)
                 ?: ("alarm" to "An alarm is sounding")
         }
         // Posted again only when which alarm it is changes, with the words as they were then.
@@ -497,6 +496,7 @@ class CoreService : Service() {
         private const val IDLE_STOP_MS = 5_000L
         /** The core's reasons (state.background), in words, lower case: joined after the first. */
         private val ReasonWords = mapOf(
+            "mob" to "crew overboard",
             "anchor" to "anchor alarm", "timer" to "timer", "track" to "recording a track", "test" to "test alarm",
             "ships" to "ships passing close", "beacons" to "rescue beacons", "dangers" to "dangers ahead",
         )

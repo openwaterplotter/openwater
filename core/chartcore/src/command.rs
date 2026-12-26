@@ -95,13 +95,24 @@ pub enum Command {
     /// The sailor acknowledged the dangers-ahead warning (FR-NAV-012): those that may be
     /// (not close and straight ahead) stay ringed but aren't warned about.
     AheadAck,
-    /// Silence the alarms sounding now (ships passing close, beacons, the anchor): they stay
-    /// shown, and a ship alarms again only after it has been clear (alarms.rs, anchor.rs).
+    /// Silence the alarms sounding now (ships passing close, beacons, the anchor, crew
+    /// overboard): they stay shown, and a ship alarms again only after it has been clear (alarms.rs,
+    /// anchor.rs).
     AlarmsSilence,
     /// Sound the test alarm in a few seconds (test_alarm.rs); silenced like any alarm.
     AlarmTest,
     /// End the test alarm, counting down or sounding, and nothing else.
     AlarmTestStop,
+    /// Crew overboard (FR-NAV-010, mob.rs): mark where the boat is, or last was, and sound the
+    /// alarm. Nothing while one is already marked.
+    MobMark,
+    /// Stop its alarm before it stops by itself, and nothing else: another alarm sounding, behind
+    /// this one's card until now, hasn't been seen yet.
+    MobSilence,
+    /// Cancel it. The mark is kept as a marker, off the chart.
+    MobCancel,
+    /// Bring back the one just canceled (`alarm.mob_canceled`).
+    MobUndo,
     /// Drop the anchor (FR-NAV-011): watch the boat's distance from `lat`, `lon`, or with
     /// neither, from where the boat is now (nothing happens without a fresh position). A new
     /// drop replaces the last.

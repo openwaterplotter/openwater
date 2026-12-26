@@ -27,7 +27,7 @@ Item {
                                     "battery": [200, 200], "anchor": [220, 240], "clock": [200, 120], "sun": [240, 150],
                                     "moon": [240, 150], "sunpath": [240, 150], "daylight": [260, 120], "chart": [240, 160], "timeline": [300, 80], "plotter": [260, 170], "text": [220, 130], "image": [200, 160],
                                     "tidetimes": [230, 190], "current": [230, 170], "tidedepth": [200, 120],
-                                    "eta": [210, 140], "timer": [200, 200], "follow": [200, 100], "gauge": [200, 120] })
+                                    "eta": [210, 140], "timer": [200, 200], "follow": [200, 100], "mob": [150, 150], "gauge": [200, 120] })
     // Some looks are wider or squarer than their kind's usual.
     readonly property var shapeSizes: ({ "wind/boat": [200, 210], "wind/half": [270, 180], "wind/strip": [320, 110], "wind/big": [200, 150], "wind/compass": [200, 240],
                                          "direction/big": [200, 150], "direction/tape": [320, 110], "percent/ring": [170, 170],
@@ -48,7 +48,7 @@ Item {
                             "anchor": anchorPic, "clock": clockPic, "sun": sunPic, "moon": moonPic, "sunpath": sunPathPic, "daylight": dayNightPic, "chart": chartPic,
                             "timeline": timelinePic, "plotter": plotterPic, "text": textPic, "image": imagePic,
                             "tidetimes": tideTimesPic, "current": currentPic, "tidedepth": tideDepthPic,
-                            "eta": etaPic, "timer": timerPic, "follow": followPic,
+                            "eta": etaPic, "timer": timerPic, "follow": followPic, "mob": mobPic,
                             "gauge": preview.shape === "graph" ? graphPic : preview.shape ? gaugePic : voltsPic })[preview.type] || numberPic
     }
 
@@ -275,6 +275,10 @@ Item {
         id: followPic
         FollowTile { radius: 10; palette: preview.palette; hasRoute: true
                      followColor: preview.window ? preview.window.routeColour : Theme.keep("#2563eb") }
+    }
+    Component {
+        id: mobPic
+        MobTile { radius: 10; palette: preview.palette }
     }
     Component {
         id: timerPic

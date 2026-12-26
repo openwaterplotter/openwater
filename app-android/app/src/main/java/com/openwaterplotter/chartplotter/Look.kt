@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -160,6 +162,9 @@ internal fun DrawerButton(
     text: String, look: ButtonLook, onClick: () -> Unit, modifier: Modifier = Modifier, fill: Boolean = false, enabled: Boolean = true,
     // A small mark before the words (the tap card's "+ Route point", "Marker").
     icon: ImageVector? = null,
+    // How full it is, 0 to 1, for one that presses itself when it's full. (Read as it's drawn: it
+    // changes with every frame.)
+    filled: (() -> Float)? = null,
 ) {
     val shape = RoundedCornerShape(22.dp)
     val ground: Color
@@ -176,6 +181,7 @@ internal fun DrawerButton(
     TouchArea(onClick, if (enabled) modifier else modifier.alpha(0.4f), enabled = enabled) { press ->
         Box(
             (if (fill) Modifier.fillMaxWidth() else Modifier).heightIn(min = 44.dp).clip(shape).background(ground)
+                .then(if (filled != null) Modifier.drawBehind { drawRect(ink, size = Size(size.width * filled(), size.height), alpha = 0.25f) } else Modifier)
                 .then(if (line != null) Modifier.border(1.dp, line, shape) else Modifier).then(press)
                 .padding(horizontal = 18.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,

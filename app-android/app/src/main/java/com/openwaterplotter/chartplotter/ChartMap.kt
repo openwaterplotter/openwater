@@ -56,6 +56,7 @@ internal fun addAppLayers(style: Style, context: Context): GeoJsonSource {
     addOverLayers(style, context)
     addWatchLayers(style, context)
     val tap = addTapRing(style)
+    addMobLayers(style, context)
     addBoatLayers(style, context)
     addAheadLabels(style, context)
     return tap

@@ -133,11 +133,11 @@ pub fn from_setting(
 }
 
 /// A GPX file's waypoints as markers: the icon from our `type`, else from a symbol other apps
-/// write that we know, else plain.
+/// write that we know, else plain. All of them, past [`MOST`] too: any left out as our own file is
+/// read would be gone from it at the next save ([`keep_off_chart`] can go past it).
 pub fn from_gpx(g: &gpx::Gpx) -> Vec<Marker> {
     g.waypoints
         .iter()
-        .take(MOST)
         .map(|w| {
             let icon = icon_of(w);
             Marker {
@@ -150,6 +150,13 @@ pub fn from_gpx(g: &gpx::Gpx) -> Vec<Marker> {
             }
         })
         .collect()
+}
+
+/// The same for a file to import: its first [`MOST`].
+pub(crate) fn from_import(g: &gpx::Gpx) -> Vec<Marker> {
+    let mut list = from_gpx(g);
+    list.truncate(MOST);
+    list
 }
 
 fn icon_of(w: &gpx::Point) -> String {
@@ -234,6 +241,32 @@ pub fn add(shared: &SharedState, lat: f64, lon: f64, icon: &str, name: &str, now
             icon,
             shown: true,
         });
+    }
+    saved::save_markers(shared);
+}
+
+/// Keep `at` as a marker called `name` that isn't on the chart: a canceled crew overboard's place
+/// (mob.rs), in Storage in case it was real. Kept past [`MOST`]: it's never one too many.
+pub fn keep_off_chart(shared: &SharedState, at: [f64; 2], name: &str, at_unix: f64) {
+    lock(shared).saved.markers.push(Marker {
+        lat: at[0],
+        lon: at[1],
+        at_unix: at_unix.round(),
+        name: name.to_string(),
+        icon: plain(),
+        shown: false,
+    });
+    saved::save_markers(shared);
+}
+
+/// Delete the one [`keep_off_chart`] kept.
+pub fn delete_kept(shared: &SharedState, name: &str, at_unix: f64) {
+    {
+        let mut s = lock(shared);
+        let at = at_unix.round();
+        s.saved
+            .markers
+            .retain(|m| m.at_unix != at || m.name != name);
     }
     saved::save_markers(shared);
 }

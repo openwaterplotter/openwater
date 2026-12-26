@@ -1,7 +1,8 @@
 // The alarm card (FR-DAT-010, ADR-0008 §6; alarms.rs): a ship passing close or a rescue beacon,
 // the anchor alarm, the countdown timer at zero, or the test alarm, sounding until silenced
 // (core_bridge). The core decides; this says which and how close. A tap on a ship's words opens its
-// card. Main.qml places it at the top of the page, under the dangers-ahead card.
+// card. Main.qml places it at the top of the page, under the dangers-ahead card and
+// the crew overboard banner (MobBanner).
 import QtQuick
 
 Rectangle {

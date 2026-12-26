@@ -85,6 +85,7 @@ mod tests {
                 json!("C:\\Users\\someone\\Documents\\OpenWater"),
             ),
             ("anchor.watch", json!("{\"lat\":47.68,\"lon\":-122.41}")),
+            ("mob.mark", json!("{\"at\":[47.68,-122.41],\"since\":1.0}")),
             (
                 "connections.list",
                 json!([

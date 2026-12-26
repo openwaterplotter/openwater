@@ -46,6 +46,7 @@ internal fun ChartSetupSheet(tile: JSONObject, mainLayers: JSONObject, phone: Bo
         if (own != null) add("layers_button" to "Layers")
         add("zoom_buttons" to "Zoom")
         add("follow_buttons" to "Back to boat")
+        add("mob_button" to "MOB button")
     }
     DashDrawer(onClose) {
         DrawerTitle("Chart", onClose = onClose)
