@@ -63,7 +63,11 @@ class MobTest {
         val alarm = JSONObject().put("sounding", true).put("test", true).put("mob", mob().put("sounding", true))
         assertEquals("mob" to "Crew overboard", alarmNotice(alarm, null, null, metres, live = false))
         assertEquals("test", alarmNotice(alarm, null, null, metres, live = true)?.first)
+        val ahead = JSONObject().put("sounding", true).put("warning", "Rock ahead, 0.2 nm")
+        assertEquals("mob", alarmNotice(alarm, null, null, metres, live = false, ahead = ahead)?.first)
         alarm.getJSONObject("mob").put("sounding", false)
+        assertEquals("ahead" to "Rock ahead, 0.2 nm", alarmNotice(alarm, null, null, metres, live = false, ahead = ahead))
+        assertEquals("test", alarmNotice(alarm, null, null, metres, live = false, ahead = ahead.put("sounding", false))?.first)
         assertEquals("test", alarmNotice(alarm, null, null, metres, live = false)?.first)
     }
 

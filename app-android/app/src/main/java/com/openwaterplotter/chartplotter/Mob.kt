@@ -349,7 +349,7 @@ internal fun mobView(boat: LatLng, mark: LatLng, bearing: Double, wide: Float, h
     return MobView(LatLng(lat, mark.longitude + dLon / 2), zoom)
 }
 
-/** Starts keeping them in view; where the map was is kept for when it's canceled. */
+/** Starts keeping them in view, for a mark with a position; where the map was is kept for when it's canceled. */
 internal fun ChartMapState.startMobFit() {
     // (With no map moved to the boat yet, there's nowhere to go back to but the boat.)
     if (beforeMob == null) beforeMob = BeforeMob(map?.cameraPosition?.takeIf { centred }, following)

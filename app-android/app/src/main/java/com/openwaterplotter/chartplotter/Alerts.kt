@@ -60,14 +60,16 @@ internal fun alarmWords(alarm: JSONObject?, ships: JSONArray?, timer: JSONObject
  * null. The notification is put up again only when which alarm it is changes, as the desktop's
  * alarmNoticeKind: words that change with every position would post it again every second.
  * Not [live], the anchor's words say the limit it's past instead of how far it is (as the anchor
- * tile says the limit: feet by 5).
+ * tile says the limit: feet by 5). [ahead] is given for the notification only, which has room for
+ * one alarm ("ahead", after crew overboard); in the app the dangers ahead have their own card.
  */
 internal fun alarmNotice(
-    alarm: JSONObject?, ships: JSONArray?, timer: JSONObject?, units: Units, live: Boolean,
+    alarm: JSONObject?, ships: JSONArray?, timer: JSONObject?, units: Units, live: Boolean, ahead: JSONObject? = null,
 ): Pair<String, String>? {
     if (alarm == null || !alarm.optBoolean("sounding")) return null
     // (In the app it has its own panel: Mob.kt.)
     if (!live && alarm.optJSONObject("mob")?.optBoolean("sounding") == true) return "mob" to "Crew overboard"
+    ahead?.takeIf { it.optBoolean("sounding") }?.text("warning")?.let { return "ahead" to it }
     alarm.optJSONObject("anchor")?.let { a ->
         val why = a.text("alarm")
         if (why != null && !a.optBoolean("silenced")) {

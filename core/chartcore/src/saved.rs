@@ -573,6 +573,38 @@ mod tests {
     }
 
     #[test]
+    fn the_place_of_a_canceled_crew_overboard_is_there_after_a_restart_with_the_markers_full() {
+        let dir = std::env::temp_dir().join(format!("chartcore-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = || {
+            let shared = SharedState::default();
+            user_settings::open(&shared, &dir.join("settings.db"));
+            open(&shared);
+            shared
+        };
+        let shared = start();
+        lock(&shared).saved.markers = (0..markers::MOST)
+            .map(|i| Marker {
+                lat: 47.0,
+                lon: -122.0,
+                at_unix: 1.0 + i as f64,
+                icon: "marker".into(),
+                name: "Marker".into(),
+                shown: true,
+            })
+            .collect();
+        markers::keep_off_chart(&shared, [47.7, -122.4], "Crew overboard", 1_794_075_900.0);
+        let again = start();
+        let list = lock(&again).saved.markers.clone();
+        assert_eq!(list.len(), markers::MOST + 1);
+        let kept = list.last().unwrap();
+        assert_eq!((kept.name.as_str(), kept.shown), ("Crew overboard", false));
+        drop((shared, again));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_route_is_saved_renamed_reopened_and_deleted() {
         let dir = std::env::temp_dir().join(format!("chartcore-routes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

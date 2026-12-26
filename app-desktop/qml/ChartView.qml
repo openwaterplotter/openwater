@@ -738,6 +738,8 @@ Item {
     // Close enough for the boat's own length to show; no closer, as a GPS position is a few metres off.
     readonly property real mobClosest: 16.5
     function startMobFit() {
+        // No position marked: nothing to keep in view but the boat, so following it goes on.
+        if (!window.mob || typeof window.mob.lat !== "number") return
         if (!beforeMob) beforeMob = { "at": [map.coordinate[0], map.coordinate[1]], "zoom": map.zoomLevel, "followed": following }
         movedFrom = null
         following = false

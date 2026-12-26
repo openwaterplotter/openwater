@@ -133,11 +133,11 @@ pub fn from_setting(
 }
 
 /// A GPX file's waypoints as markers: the icon from our `type`, else from a symbol other apps
-/// write that we know, else plain.
+/// write that we know, else plain. All of them, past [`MOST`] too: any left out as our own file is
+/// read would be gone from it at the next save ([`keep_off_chart`] can go past it).
 pub fn from_gpx(g: &gpx::Gpx) -> Vec<Marker> {
     g.waypoints
         .iter()
-        .take(MOST)
         .map(|w| {
             let icon = icon_of(w);
             Marker {
@@ -150,6 +150,13 @@ pub fn from_gpx(g: &gpx::Gpx) -> Vec<Marker> {
             }
         })
         .collect()
+}
+
+/// The same for a file to import: its first [`MOST`].
+pub(crate) fn from_import(g: &gpx::Gpx) -> Vec<Marker> {
+    let mut list = from_gpx(g);
+    list.truncate(MOST);
+    list
 }
 
 fn icon_of(w: &gpx::Point) -> String {

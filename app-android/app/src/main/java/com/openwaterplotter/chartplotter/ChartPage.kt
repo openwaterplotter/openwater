@@ -427,11 +427,13 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
             stripOpen = false
             stripChoosing = false
             drawerOpen = false
-            // (The map isn't moved back for the card: it goes to the mark.)
-            moved = null
+            // The map goes to the mark instead of back from the card. With no position marked there's
+            // nowhere to go: it goes back, and keeps following the boat if it was.
+            val marked = mobAt(mob) != null
+            if (marked) moved = null
             if (tapped != null) closeCard()
             timeline.close(::send)
-            mapState.startMobFit()
+            if (marked) mapState.startMobFit()
         }
         fun pressMob() {
             send(JSONObject().put("cmd", "mob_mark"))

@@ -151,8 +151,7 @@ class CoreService : Service() {
         if (chimes >= 0 && c > chimes) sound?.chime()
         chimes = c
         val notice = if (!sounding || AppVisible.shown) null else {
-            ahead?.takeIf { it.optBoolean("sounding") }?.optString("warning")?.takeIf { it.isNotEmpty() }?.let { "ahead" to it }
-                ?: alarmNotice(alarm, state.optJSONArray("ships"), state.optJSONObject("timer"), Units(values, this), live = false)
+            alarmNotice(alarm, state.optJSONArray("ships"), state.optJSONObject("timer"), Units(values, this), live = false, ahead = ahead)
                 ?: ("alarm" to "An alarm is sounding")
         }
         // Posted again only when which alarm it is changes, with the words as they were then.

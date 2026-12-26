@@ -127,7 +127,7 @@ fn is_new(m: &Marker, have: &[Marker]) -> bool {
 }
 
 fn view_of(g: &gpx::Gpx, file_name: String, have: &[Marker]) -> ImportView {
-    let waypoints = markers::from_gpx(g);
+    let waypoints = markers::from_import(g);
     ImportView {
         file_name,
         routes: g
@@ -349,7 +349,7 @@ pub fn add(
     }
 
     if !marker_indexes.is_empty() {
-        let waypoints = markers::from_gpx(g);
+        let waypoints = markers::from_import(g);
         let mut s = lock(shared);
         for &i in marker_indexes {
             let Some(mut m) = waypoints.get(i).cloned() else {
