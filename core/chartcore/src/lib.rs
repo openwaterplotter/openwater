@@ -30,6 +30,7 @@
 mod ahead;
 mod alarms;
 mod anchor;
+mod averages;
 mod background;
 pub mod boat_net;
 mod boat_wifi;
@@ -177,6 +178,8 @@ struct Shared {
     ranges: ranges::Ranges,
     /// The values the dashboards graph, in memory (graphs.rs).
     graphs: graphs::Graphs,
+    /// The values the tiles show averaged, in memory (averages.rs).
+    averages: averages::Averages,
     sky: sky::Cache,
     ahead_speed: f64,
     ahead_safety: f64,
@@ -441,16 +444,15 @@ fn advance(s: &mut Shared, now: Instant) {
     let sky_at = clock::now_unix(s);
     let last_known = vessel.position.as_ref().map(|p| [p.value.lat, p.value.lon]);
     s.sky.update(sky_at, last_known);
-    // The values as shown, the route point's with them, for their lowest and highest.
+    // The values as shown, the route point's with them, for their lowest and highest, the graphs
+    // and the averages.
     let route = route_now::route_view(s, boat, sog, cog);
     let mut values = s.vessel.boat_values(now);
     route::add_values(&mut values, &route, sog, cog);
     s.ranges.note(&values);
-    s.graphs.note(
-        s.settings.view.values.get(keys::DASHBOARDS_LIST),
-        &values,
-        now,
-    );
+    let dashboards = s.settings.view.values.get(keys::DASHBOARDS_LIST);
+    s.graphs.note(dashboards, &values, now);
+    s.averages.note(dashboards, &values, now);
 }
 
 /// How long quitting waits for background jobs told to stop.

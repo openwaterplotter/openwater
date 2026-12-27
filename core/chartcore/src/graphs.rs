@@ -159,25 +159,28 @@ impl Graphs {
     }
 }
 
+/// Every tile of every layout of the dashboards (the setting "dashboards.list").
+pub fn tiles(dashboards: Option<&serde_json::Value>) -> impl Iterator<Item = &serde_json::Value> {
+    fn list(v: Option<&serde_json::Value>) -> impl Iterator<Item = &serde_json::Value> {
+        v.and_then(|l| l.as_array()).into_iter().flatten()
+    }
+    list(dashboards)
+        .flat_map(|d| list(d.get("layouts")))
+        .flat_map(|l| list(l.get("tiles")))
+}
+
 /// The paths of the number tiles drawn as graphs in any of the dashboards.
 fn graphed(dashboards: Option<&serde_json::Value>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let list = dashboards.and_then(|d| d.as_array());
-    for d in list.into_iter().flatten() {
-        let layouts = d.get("layouts").and_then(|l| l.as_array());
-        for l in layouts.into_iter().flatten() {
-            let tiles = l.get("tiles").and_then(|t| t.as_array());
-            for t in tiles.into_iter().flatten() {
-                let is = |k: &str, v: &str| t.get(k).and_then(|x| x.as_str()) == Some(v);
-                let path = t.get("path").and_then(|p| p.as_str()).unwrap_or("");
-                if is("type", "number")
-                    && is("shape", "graph")
-                    && !path.is_empty()
-                    && !out.iter().any(|p| p == path)
-                {
-                    out.push(path.to_string());
-                }
-            }
+    for t in tiles(dashboards) {
+        let is = |k: &str, v: &str| t.get(k).and_then(|x| x.as_str()) == Some(v);
+        let path = t.get("path").and_then(|p| p.as_str()).unwrap_or("");
+        if is("type", "number")
+            && is("shape", "graph")
+            && !path.is_empty()
+            && !out.iter().any(|p| p == path)
+        {
+            out.push(path.to_string());
         }
     }
     out
@@ -199,6 +202,7 @@ mod tests {
             stale: false,
             low: None,
             high: None,
+            averages: BTreeMap::new(),
         }
     }
 

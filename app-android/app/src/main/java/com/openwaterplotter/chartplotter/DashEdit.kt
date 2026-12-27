@@ -69,6 +69,8 @@ internal data class TileDraft(
     val level: Int = 25,
     /** The lowest and highest shown: "", "low", "high" or "both". */
     val minmax: String = "",
+    /** Seconds a number, a direction or the wind is averaged over; 0: not. */
+    val average: Int = 0,
     /**
      * The anchor tile's: the alarm distance in the unit shown (whole metres, or feet by 5), and
      * the chart behind its circle.
@@ -124,6 +126,21 @@ internal data class TileDraft(
  * which Android reads as the word "null"; it was saved in tiles that way, too.)
  */
 internal fun JSONObject.shortName(): String = if (isNull("short")) "" else optString("short").takeUnless { it == "null" } ?: ""
+
+/** The seconds a tile may average its value over (the core's, averages.rs). */
+internal val AVERAGES = listOf(5, 10, 30)
+
+/** The seconds this tile averages its value over; 0: it doesn't. */
+internal fun JSONObject.averageSeconds(): Int = optInt("average", 0).takeIf { it in AVERAGES } ?: 0
+
+/**
+ * A value (one of the core's `boat_values`) as a tile averaging over `seconds` shows it; 0, or no
+ * average yet, is the value itself. Its lowest and highest stay the value's own.
+ */
+internal fun averaged(v: JSONObject?, seconds: Int): JSONObject? {
+    val average = v?.optJSONObject("averages")?.opt(seconds.toString()) as? Number ?: return v
+    return JSONObject().also { to -> v.keys().forEach { k -> to.put(k, v.get(k)) } }.put("value", average)
+}
 
 /**
  * A direction tile's usual look and second direction for a value (the core's, as the desktop's):
@@ -293,7 +310,22 @@ internal fun TileSetupDialog(
                 SheetNote("Since the app started.")
             }
         }
+        if (!percent && draft.path.isNotEmpty() && kind != "text" && draft.shape != "graph") AverageChoice(draft, onChange)
         SheetField("Label", draft.label, draft.name, 40, onSave) { onChange(draft.copy(label = it)) }
+    }
+}
+
+/**
+ * The average over the last seconds, for a value that waves swing about (FR-DAT-014). Not for a
+ * graph, whose points are averages already.
+ */
+@Composable
+private fun AverageChoice(draft: TileDraft, onChange: (TileDraft) -> Unit) {
+    Column {
+        WordChoices("Average over", listOf("0" to "Off") + AVERAGES.map { "$it" to "$it seconds" }, draft.average.toString()) {
+            onChange(draft.copy(average = it.toInt()))
+        }
+        if (draft.average > 0) SheetNote("Waves swing it less. Changes show a little later.")
     }
 }
 
@@ -413,6 +445,7 @@ internal fun DirectionSetupDialog(
             { onChange(draft.copy(shape = it)) },
         ) { id, m -> LookPicture("direction/$id", m) }
         WordChoices("Also show", alsoChoices, draft.also) { onChange(draft.copy(also = it)) }
+        AverageChoice(draft, onChange)
         SheetField("Label", draft.label, draft.name, 40, onSave) { onChange(draft.copy(label = it)) }
     }
 }
@@ -531,6 +564,7 @@ internal fun WindSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, on
         if (!compass) WordChoices("Wind", listOf("apparent" to "Apparent", "true" to "True", "both" to "Both"), draft.source) {
             onChange(draft.copy(source = it))
         }
+        AverageChoice(draft, onChange)
         SheetField(
             "Label", draft.label,
             if (compass || draft.source == "both") "Wind" else if (draft.source == "true") "True wind" else "Apparent wind", 40, onSave,

@@ -488,7 +488,7 @@ internal fun DashboardPage(
                 draft = TileDraft(
                     type = "wind", mode = "edit", id = c.id, path = "wind", name = "Wind",
                     label = t.optString("label"), shape = t.optString("shape").ifEmpty { "dial" },
-                    source = t.optString("source").ifEmpty { "apparent" },
+                    source = t.optString("source").ifEmpty { "apparent" }, average = t.averageSeconds(),
                 )
                 return
             }
@@ -504,6 +504,7 @@ internal fun DashboardPage(
                     type = type, mode = "edit", id = c.id, path = t.optString("path"),
                     name = t.optString("name").ifEmpty { DashLayout.nameFromPath(t.optString("path")) }, short = t.shortName(),
                     label = t.optString("label"), shape = t.optString("shape").ifEmpty { "rose" }, also = t.optString("also"),
+                    average = t.averageSeconds(),
                 )
                 return
             }
@@ -525,6 +526,7 @@ internal fun DashboardPage(
                 label = t.optString("label"), shape = t.optString("shape").ifEmpty { if (type == "percent") "bar" else "" },
                 side = warn?.optString("side") ?: "", level = warn?.optInt("level", 25) ?: 25,
                 minmax = when (val m = t.opt("minmax")) { true -> "both"; "low", "high", "both" -> m as String; else -> "" },
+                average = t.averageSeconds(),
             )
         }
         // A value chosen for the tile being set up: its name, and what it was set up with before.
@@ -549,6 +551,7 @@ internal fun DashboardPage(
                     path = path, name = v.optString("name"), short = v.shortName(), label = r?.optString("label") ?: "",
                     shape = r?.optString("dirShape")?.takeIf { it.isNotEmpty() } ?: directionShape(path),
                     also = if (r != null && r.has("also")) r.optString("also") else directionAlso(path),
+                    average = r?.averageSeconds() ?: 0,
                 )
                 return
             }
@@ -559,6 +562,7 @@ internal fun DashboardPage(
                 shape = if (d.type == "percent") r?.optString("shape")?.takeIf { it.isNotEmpty() } ?: "bar" else d.shape,
                 side = if (r != null && r.has("side")) r.optString("side") else s?.first ?: "",
                 level = if (r != null && r.has("level")) r.optInt("level", 25) else s?.second ?: 25,
+                average = if (d.type == "number") r?.averageSeconds() ?: 0 else 0,
             )
         }
         // A needle's scale being set up, in the user's units: the draft's, else the kind's start.
@@ -676,7 +680,7 @@ internal fun DashboardPage(
             }
             if (d.type == "wind") {
                 val shape = d.shape.ifEmpty { "dial" }
-                val extra = JSONObject().put("label", label).put("shape", shape).put("source", d.source)
+                val extra = JSONObject().put("label", label).put("shape", shape).put("source", d.source).put("average", d.average)
                 rememberAnswers("wind", JSONObject(extra.toString()))
                 if (d.mode == "add") addTile("wind", d.x, d.y, extra)
                 else changeTile(d.id) { t -> extra.keys().forEach { k -> t.put(k, extra.get(k)) } }
@@ -698,18 +702,20 @@ internal fun DashboardPage(
             if (d.type == "direction") {
                 val shape = d.shape.ifEmpty { "rose" }
                 // Its own key for the look: a percentage's is remembered under "shape".
-                rememberAnswers(d.path, JSONObject().put("label", label).put("dirShape", shape).put("also", d.also))
-                extra.put("shape", shape).put("also", d.also).remove("minmax")
+                rememberAnswers(d.path, JSONObject().put("label", label).put("dirShape", shape).put("also", d.also).put("average", d.average))
+                extra.put("shape", shape).put("also", d.also).put("average", d.average).remove("minmax")
             } else if (d.type == "percent") {
                 val level = d.level.coerceIn(0, 100)
                 val shape = d.shape.ifEmpty { "bar" }
                 rememberAnswers(d.path, JSONObject().put("label", label).put("shape", shape).put("side", d.side).put("level", level))
                 extra.put("shape", shape).put("warn", if (d.side.isNotEmpty()) JSONObject().put("side", d.side).put("level", level) else JSONObject.NULL)
             } else {
-                rememberAnswers(d.path, JSONObject().put("label", label))
                 val shape = if (d.shape in listOf("half", "dial", "graph")) d.shape else ""
                 val kind = values[d.path]?.optString("kind")?.takeIf { it.isNotEmpty() } ?: d.kind
-                extra.put("shape", shape)
+                val average = if (shape == "graph" || kind == "text") 0 else d.average
+                // A graph asks nothing about averaging: what was answered before stays remembered.
+                rememberAnswers(d.path, JSONObject().put("label", label).apply { if (shape != "graph") put("average", average) })
+                extra.put("shape", shape).put("average", average)
                 if (shape == "graph") {
                     extra.put("minmax", "").put("every", d.every).put("points", d.points).put("number", d.number).put("kind", kind)
                 }
@@ -1268,6 +1274,8 @@ internal fun DashboardPage(
                                 type = "wind", mode = "add", x = at.first, y = at.second, path = "wind", name = "Wind",
                                 label = r?.optString("label") ?: "", shape = r?.optString("shape")?.takeIf { it.isNotEmpty() } ?: "dial",
                                 source = r?.optString("source")?.takeIf { it.isNotEmpty() } ?: "apparent",
+                                // A masthead sensor swings with every wave.
+                                average = if (r != null && r.has("average")) r.averageSeconds() else 5,
                             )
                         } else if (at != null && type == "tide") {
                             val r = remembered.optJSONObject("tide")
@@ -1445,7 +1453,7 @@ private fun TileContent(
     when (type) {
         "number", "percent" -> {
             val path = t.optString("path")
-            val v = values[path]
+            val v = averaged(values[path], t.averageSeconds())
             val fullName = v?.optString("name")?.takeIf { it.isNotEmpty() }
                 ?: t.optString("name").ifEmpty { DashLayout.nameFromPath(path) }
             val shortName = v?.shortName()?.takeIf { it.isNotEmpty() }
@@ -1504,9 +1512,9 @@ private fun TileContent(
         }
         "direction" -> {
             val path = t.optString("path")
-            val v = values[path]
+            val v = averaged(values[path], t.averageSeconds())
             val alsoPath = t.optString("also")
-            val second = if (alsoPath.isNotEmpty()) values[alsoPath] else null
+            val second = if (alsoPath.isNotEmpty()) averaged(values[alsoPath], t.averageSeconds()) else null
             fun deg(x: JSONObject?) = (x?.opt("value") as? Number)?.toDouble()?.let { Math.toDegrees(it) } ?: Double.NaN
             val fullName = v?.optString("name")?.takeIf { it.isNotEmpty() } ?: t.optString("name").ifEmpty { DashLayout.nameFromPath(path) }
             val shortName = v?.shortName()?.takeIf { it.isNotEmpty() } ?: t.shortName().ifEmpty { DashLayout.usualShort(path) ?: "" }
