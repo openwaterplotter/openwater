@@ -125,8 +125,9 @@ internal fun ChartManager(
         }
     }
     LaunchedEffect(style, charts.optLong("coverage_version")) {
-        val s = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         val json = withContext(Dispatchers.Default) { coverage() }
+        // Looked at after reading: it may have been replaced meanwhile.
+        val s = style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>("chart-coverage")?.setGeoJson(json)
     }
 
