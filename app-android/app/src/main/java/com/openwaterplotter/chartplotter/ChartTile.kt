@@ -297,8 +297,10 @@ internal fun ChartTile(
     // downloaded, the other kind chosen); closed when the tile goes. ----
     val core = feed.core
     LaunchedEffect(loaded, tidesOn, plain) {
+        // Read before the style is looked at, as on the Chart page: it may be replaced meanwhile.
+        val stations = if (tidesOn && !plain) core?.let { TideStations.get(it) } else null
         val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        showTideStations(style, if (tidesOn && !plain) core?.let { TideStations.get(it) } else null)
+        showTideStations(style, stations)
     }
     var minute by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(60_000); minute++ } }
@@ -319,9 +321,9 @@ internal fun ChartTile(
     DisposableEffect(view) { onDispose { core?.let { sendToCore(it, JSONObject().put("cmd", "view_close").put("view", view)) } } }
     val arrowsSeq = feed.currentArrows?.optJSONObject(view)?.optLong("seq")
     LaunchedEffect(loaded, arrowsSeq, currentsOn, plain) {
-        val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         val json = if (currentsOn && !plain && arrowsSeq != null) withContext(Dispatchers.IO) { core?.currentArrowsJson(view) } else null
+        val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         showCurrentArrows(style, m, json, with(density) { 34.dp.toPx() })
     }
     val barbs = feed.weatherBarbs?.optJSONObject(view)

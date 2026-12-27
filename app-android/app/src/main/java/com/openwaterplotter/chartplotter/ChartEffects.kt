@@ -200,8 +200,12 @@ internal fun ChartLayerEffects(
     val windStyle = windStyleOf(settings)
     val plain = windShow.plain
     LaunchedEffect(chartStyleLoaded, tidesOn, plain) {
+        // Read before the style is looked at, here and wherever reading takes a moment: the chart may
+        // be loaded again meanwhile (in its night colors, at start), and drawing on the one it
+        // replaced closes the app.
+        val stations = if (tidesOn && !plain) TideStations.get(core) else null
         val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        showTideStations(style, if (tidesOn && !plain) TideStations.get(core) else null)
+        showTideStations(style, stations)
     }
     LaunchedEffect(chartStyleLoaded, aisOn, shipsMap) {
         val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
@@ -285,11 +289,11 @@ internal fun ChartLayerEffects(
         }
     }
     LaunchedEffect(chartStyleLoaded, currents, currentsOn, plain) {
-        val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         val json = if (currentsOn && !plain && currents != null) {
             withContext(Dispatchers.Default) { runCatching { core.currentArrowsJson(HomeView) }.getOrNull() }
         } else null
+        val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
         showCurrentArrows(style, m, json, with(density) { 34.dp.toPx() })
     }
     val bandKn = Units(settings, context).windBandKn
