@@ -49,7 +49,7 @@ QtObject {
             property var tile
             readonly property string tilePath: tile ? tile.path : ""
             path: tilePath
-            value: page.boatValues.find(v => v.path === tilePath)
+            value: L.averaged(page.boatValues.find(v => v.path === tilePath), tile ? tile.taverage : 0)
             readonly property string fullName: value ? value.name : tile && tile.tname ? tile.tname : page.nameOf(tilePath)
             readonly property string shortName: value && value.short ? value.short : tile && tile.tshort ? tile.tshort
                                               : page.usualShort(tilePath)
@@ -122,7 +122,7 @@ QtObject {
         GaugeTile {
             property var tile
             readonly property string tilePath: tile ? tile.path : ""
-            readonly property var v: page.boatValues.find(x => x.path === tilePath)
+            readonly property var v: L.averaged(page.boatValues.find(x => x.path === tilePath), tile ? tile.taverage : 0)
             readonly property string kind: v ? v.kind : "number"
             readonly property var gscale: tile ? JSON.parse(tile.tscale) : null
             readonly property var start: page.gaugeStart(tilePath, kind, NaN)
@@ -158,7 +158,7 @@ QtObject {
             // Apparent wind, or true (the other is the marker and the small line), or both at once.
             readonly property bool useTrue: !!tile && tile.tsource === "true"
             readonly property bool useBoth: !!tile && tile.tsource === "both"
-            function val(path) { return page.boatValues.find(v => v.path === path) }
+            function val(path) { return L.averaged(page.boatValues.find(v => v.path === path), tile ? tile.taverage : 0) }
             function deg(v) { return v && typeof v.value === "number" ? v.value * 180 / Math.PI : NaN }
             function speed(v) {
                 const s = page.valueText(v)
@@ -200,6 +200,8 @@ QtObject {
         CompassTile {
             property var tile
             function val(path) { return page.boatValues.find(v => v.path === path) }
+            // The winds alone are averaged: the card turns with the boat.
+            function wind(path) { return L.averaged(val(path), tile ? tile.taverage : 0) }
             function deg(v) { return v && typeof v.value === "number" ? v.value * 180 / Math.PI : NaN }
             function speed(v) {
                 const s = page.valueText(v)
@@ -207,10 +209,10 @@ QtObject {
             }
             readonly property var headingValue: val("navigation.headingTrue")
             readonly property var courseValue: val("navigation.courseOverGroundTrue")
-            readonly property var apparentAngleValue: val("environment.wind.angleApparent")
-            readonly property var trueAngleValue: val("environment.wind.angleTrueWater") || val("environment.wind.angleTrueGround")
-            readonly property var apparentSpeedValue: val("environment.wind.speedApparent")
-            readonly property var trueSpeedValue: val("environment.wind.speedTrue")
+            readonly property var apparentAngleValue: wind("environment.wind.angleApparent")
+            readonly property var trueAngleValue: wind("environment.wind.angleTrueWater") || wind("environment.wind.angleTrueGround")
+            readonly property var apparentSpeedValue: wind("environment.wind.speedApparent")
+            readonly property var trueSpeedValue: wind("environment.wind.speedTrue")
             // Following a route: the point headed for (none at another time on the timeline).
             readonly property var route: page.window && !page.notNow ? page.window.route : ({})
             readonly property var toNext: route && route.following && route.to_next ? route.to_next : null
@@ -240,8 +242,9 @@ QtObject {
         DirectionTile {
             property var tile
             readonly property string tilePath: tile ? tile.path : ""
-            readonly property var value: page.boatValues.find(v => v.path === tilePath)
-            readonly property var second: tile && tile.talso ? page.boatValues.find(v => v.path === tile.talso) : undefined
+            readonly property var value: L.averaged(page.boatValues.find(v => v.path === tilePath), tile ? tile.taverage : 0)
+            readonly property var second: tile && tile.talso
+                                          ? L.averaged(page.boatValues.find(v => v.path === tile.talso), tile.taverage) : undefined
             function deg(v) { return v && typeof v.value === "number" ? v.value * 180 / Math.PI : NaN }
             readonly property string fullName: value ? value.name : tile && tile.tname ? tile.tname : page.nameOf(tilePath)
             readonly property string shortName: value && value.short ? value.short : tile && tile.tshort ? tile.tshort

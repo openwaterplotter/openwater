@@ -330,6 +330,7 @@ impl Store {
                     stale,
                     low: None,
                     high: None,
+                    averages: BTreeMap::new(),
                 })
             })
             .collect();
@@ -1124,6 +1125,10 @@ pub struct BoatValue {
     pub low: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub high: Option<f64>,
+    /// The value averaged over the last so many seconds, for the seconds a tile asks for
+    /// (chartcore's averages); in the units of `value`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub averages: BTreeMap<u32, f64>,
 }
 
 impl BoatValue {
@@ -1143,6 +1148,7 @@ impl BoatValue {
             stale: false,
             low: None,
             high: None,
+            averages: BTreeMap::new(),
         }
     }
 }

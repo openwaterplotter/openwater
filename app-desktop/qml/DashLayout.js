@@ -84,6 +84,16 @@ function copyTile(t) {
     return c
 }
 
+// The seconds a tile may average its value over (the core's, averages.rs).
+var AVERAGES = [5, 10, 30]
+
+// A value (one of the core's `boatValues`) as a tile averaging over `seconds` shows it; 0, or no
+// average yet, is the value itself. Its lowest and highest stay the value's own.
+function averaged(v, seconds) {
+    var a = v && v.averages && seconds ? v.averages[seconds] : undefined
+    return typeof a === "number" ? Object.assign({}, v, { "value": a }) : v
+}
+
 // The usual values a number tile's list offers while the boat doesn't send them: speed, course
 // and depth, which most boats have. A tile shows "--" until its value comes.
 var FALLBACK_VALUES = ["navigation.speedOverGround", "navigation.courseOverGroundTrue",

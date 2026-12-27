@@ -78,6 +78,7 @@ mod tests {
             stale,
             low: None,
             high: None,
+            averages: BTreeMap::new(),
         }
     }
 

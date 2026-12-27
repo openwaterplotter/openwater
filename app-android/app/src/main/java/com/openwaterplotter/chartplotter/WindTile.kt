@@ -78,11 +78,13 @@ internal fun WindTileFor(
     fun deg(x: JSONObject?) = (x?.opt("value") as? Number)?.toDouble()?.let { Math.toDegrees(it) } ?: Double.NaN
     fun speed(x: JSONObject?): String { val s = units.shown(x); return if (s.text == "--") "--" else s.text + " " + s.unit }
     fun stale(vararg xs: JSONObject?) = xs.any { it?.optBoolean("stale") == true }
-    val apparentAngle = values["environment.wind.angleApparent"]
+    // The winds alone are averaged: a compass card turns with the boat.
+    fun wind(path: String) = averaged(values["environment.wind.$path"], t.averageSeconds())
+    val apparentAngle = wind("angleApparent")
     // True wind through the water, else over the ground.
-    val trueAngle = values["environment.wind.angleTrueWater"] ?: values["environment.wind.angleTrueGround"]
-    val apparentSpeed = values["environment.wind.speedApparent"]
-    val trueSpeed = values["environment.wind.speedTrue"]
+    val trueAngle = wind("angleTrueWater") ?: wind("angleTrueGround")
+    val apparentSpeed = wind("speedApparent")
+    val trueSpeed = wind("speedTrue")
     val shape = t.optString("shape").ifEmpty { "dial" }
     if (shape == "compass") {
         val heading = values["navigation.headingTrue"]

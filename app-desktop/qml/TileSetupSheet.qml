@@ -2,6 +2,7 @@
 // Save and Cancel (Save puts it on the dashboard; closing it discards the changes). Bars tiles
 // and the chart have their own (BarsSheet, ChartTileSheet).
 import QtQuick
+import "DashLayout.js" as L
 
 SheetDialog {
     id: root
@@ -346,21 +347,6 @@ SheetDialog {
             chosen: page.tileDraft && page.tileDraft.source ? page.tileDraft.source : "apparent"
             onPicked: (id) => page.setDraft("source", id)
         }
-        SignalKPath {
-            visible: page.draftWind
-            width: parent.width
-            // What the wind tile reads (its component, windTile): true wind through the water,
-            // else over the ground.
-            paths: {
-                const a = ["environment.wind.angleApparent", "environment.wind.speedApparent"]
-                const t = ["environment.wind.angleTrueWater (or angleTrueGround)", "environment.wind.speedTrue"]
-                const src = page.tileDraft && page.tileDraft.source ? page.tileDraft.source : "apparent"
-                // The compass also reads the heading (else the course) to turn its card.
-                if (page.tileDraft && page.tileDraft.shape === "compass")
-                    return a.concat(t, ["navigation.headingTrue", "navigation.courseOverGroundTrue"])
-                return src === "both" ? a.concat(t) : src === "true" ? t.concat(a) : a.concat(t)
-            }
-        }
         StyleChoice {
             page: root.page
             visible: page.draftEngine || page.draftBattery
@@ -585,6 +571,33 @@ SheetDialog {
             title: "Limit"
             value: page.tileDraft && typeof page.tileDraft.level === "number" ? page.tileDraft.level : 25
             onEdited: (v) => page.setDraft("level", v)
+        }
+        // The average over the last seconds, for a value that waves swing about (FR-DAT-014). A
+        // graph's points are averages already.
+        StyleChoice {
+            page: root.page
+            visible: page.draftAverages
+            width: parent.width
+            title: "Average over"
+            note: page.draftAverages && page.tileDraft.average ? "Waves swing it less. Changes show a little later." : ""
+            choices: [0].concat(L.AVERAGES).map(s => ({ "id": String(s), "text": s ? s + " seconds" : "Off" }))
+            chosen: String(page.tileDraft && page.tileDraft.average ? page.tileDraft.average : 0)
+            onPicked: (id) => page.setDraft("average", Number(id))
+        }
+        SignalKPath {
+            visible: page.draftWind
+            width: parent.width
+            // What the wind tile reads (its component, windTile): true wind through the water,
+            // else over the ground.
+            paths: {
+                const a = ["environment.wind.angleApparent", "environment.wind.speedApparent"]
+                const t = ["environment.wind.angleTrueWater (or angleTrueGround)", "environment.wind.speedTrue"]
+                const src = page.tileDraft && page.tileDraft.source ? page.tileDraft.source : "apparent"
+                // The compass also reads the heading (else the course) to turn its card.
+                if (page.tileDraft && page.tileDraft.shape === "compass")
+                    return a.concat(t, ["navigation.headingTrue", "navigation.courseOverGroundTrue"])
+                return src === "both" ? a.concat(t) : src === "true" ? t.concat(a) : a.concat(t)
+            }
         }
         // A note only where it says something the picture doesn't ("remembered for next time"
         // is noticed in use, not understood from reading it).

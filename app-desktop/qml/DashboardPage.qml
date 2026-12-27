@@ -243,6 +243,7 @@ Item {
                           "tscale": JSON.stringify(t.scale || null), "tbands": JSON.stringify(t.bands || []), "tevery": [1, 10, 30, 60].indexOf(t.every) >= 0 ? t.every : 10,
                           "tpoints": [60, 120, 360, 720].indexOf(t.points) >= 0 ? t.points : 0,
                           "tnumber": ["above", "over", "none"].indexOf(t.number) >= 0 ? t.number : "above", "tsize": t.size > 0 ? t.size : 0, "tbox": t.box !== false,
+                          "taverage": L.AVERAGES.indexOf(t.average) >= 0 ? t.average : 0,
                           "tkind": t.kind || "", "tminmax": t.minmax === true ? "both" : ["low", "high", "both"].indexOf(t.minmax) >= 0 ? t.minmax : "",
                           "troute": t.route !== false, "troutebar": t.route_bar !== false, "tspeed": t.speed !== false,
                           "ttimeline": t.timeline_button !== false,
@@ -1033,6 +1034,8 @@ Item {
         required property string tscale
         required property string tbands
         required property string tminmax
+        // Seconds the value is averaged over; 0: not.
+        required property int taverage
         // A graph: seconds between its points, and its value's kind (for its units before it's sent).
         required property int tevery
         required property int tpoints
@@ -1582,6 +1585,10 @@ Item {
     //: not a direction (no lowest round a circle) or words.
     readonly property bool draftRangeable: tileDraft !== null && (tileDraft.type === "number" || tileDraft.type === "percent")
                                            && tileDraft.path !== "" && draftKind !== "text" && draftKind !== "bearing"
+    // A value a tile can average: not a percentage's level, which doesn't swing.
+    readonly property bool draftAverages: draftWind || (draftDirection && tileDraft.path !== "")
+                                          || (tileDraft !== null && tileDraft.type === "number" && tileDraft.path !== ""
+                                              && draftKind !== "text" && tileDraft.shape !== "graph")
     readonly property bool draftGaugeable: draftRangeable && tileDraft.type === "number"
     readonly property bool draftNeedle: draftGaugeable && (tileDraft.shape === "half" || tileDraft.shape === "dial")
     // The needle's scale being set up, in the user's units: the draft's, else the kind's start.
@@ -1822,7 +1829,9 @@ Item {
             // No value to choose: the wind is the boat's wind. Its look and which wind are asked.
             const r = remembered.wind || {}
             tileDraft = Object.assign(base, { "path": "wind", "name": "Wind", "label": r.label || "",
-                                              "shape": r.shape || "dial", "source": r.source || "apparent" })
+                                              "shape": r.shape || "dial", "source": r.source || "apparent",
+                                              // A masthead sensor swings with every wave.
+                                              "average": r.average ?? 5 })
             return
         }
         if (type === "engine" || type === "battery") {
@@ -1989,6 +1998,7 @@ Item {
                       "label": r && r.label ? r.label : "",
                       "shape": dir ? (r && r.dirShape ? r.dirShape : rule("direction_shape", { "path": row.path })) : r && r.shape ? r.shape : "bar",
                       "also": dir ? (r && r.also !== undefined ? r.also : rule("direction_also", { "path": row.path })) : "",
+                      "average": d.type !== "percent" && r && r.average ? r.average : 0,
                       "side": r && r.side !== undefined ? r.side : (s ? s.side : ""),
                       "level": r && typeof r.level === "number" ? r.level : (s ? s.level : 25) }
     }
@@ -2038,6 +2048,7 @@ Item {
                           "side": t.warn && t.warn.side ? t.warn.side : "",
                           "level": t.warn && typeof t.warn.level === "number" ? t.warn.level : 25,
                           "minmax": t.minmax === true ? "both" : ["low", "high", "both"].indexOf(t.minmax) >= 0 ? t.minmax : "",
+                          "average": t.average || 0,
                           "every": t.every || 10, "points": t.points || 0, "number": t.number || "above" }
             // A needle's scale and bands, back in the user's units.
             if (t.type === "number" && t.scale) {
@@ -2120,14 +2131,16 @@ Item {
         } else if (d.type === "wind") {
             const shape = d.shape || "dial"
             const source = d.source || "apparent"
-            remember("wind", { "label": label, "shape": shape, "source": source })
-            extra = { "label": label, "shape": shape, "source": source }
+            const average = d.average || 0
+            remember("wind", { "label": label, "shape": shape, "source": source, "average": average })
+            extra = { "label": label, "shape": shape, "source": source, "average": average }
         } else if (d.type === "direction") {
             const shape = d.shape || "rose"
             const also = d.also || ""
             // Its own key for the look: a percentage's is remembered under "shape".
-            remember(d.path, { "label": label, "dirShape": shape, "also": also })
-            extra = Object.assign(extra, { "shape": shape, "also": also })
+            const average = d.average || 0
+            remember(d.path, { "label": label, "dirShape": shape, "also": also, "average": average })
+            extra = Object.assign(extra, { "shape": shape, "also": also, "average": average })
         } else if (d.type === "percent") {
             const level = Math.max(0, Math.min(100, Math.round(d.level)))
             const shape = d.shape || "bar"
@@ -2135,9 +2148,11 @@ Item {
             extra = Object.assign(extra, { "shape": shape, "warn": d.side ? { "side": d.side, "level": level } : null,
                                            "minmax": d.minmax || "" })
         } else if (d.type === "number") {
-            remember(d.path, { "label": label })
+            const average = draftAverages ? d.average || 0 : 0
+            // A graph asks nothing about averaging: what was answered before stays remembered.
+            remember(d.path, d.shape === "graph" ? { "label": label } : { "label": label, "average": average })
             const shape = d.shape === "half" || d.shape === "dial" || d.shape === "graph" ? d.shape : ""
-            extra = Object.assign(extra, { "shape": shape, "minmax": draftRangeable && shape !== "graph" ? d.minmax || "" : "" })
+            extra = Object.assign(extra, { "shape": shape, "average": average, "minmax": draftRangeable && shape !== "graph" ? d.minmax || "" : "" })
             if (shape === "graph") {
                 extra.every = [1, 10, 30, 60].indexOf(d.every) >= 0 ? d.every : 10
                 extra.points = [60, 120, 360, 720].indexOf(d.points) >= 0 ? d.points : 0

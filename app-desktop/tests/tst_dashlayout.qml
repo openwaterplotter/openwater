@@ -54,6 +54,22 @@ TestCase {
         verify(!L.stretches(screen, { "tiles": [] }))
     }
 
+    // As the core sends it (averages.rs), for the seconds the tiles ask for.
+    function test_a_value_averaged_for_its_tile() {
+        const v = { "path": "environment.wind.speedApparent", "kind": "speed", "value": 7.2, "stale": true,
+                    "low": 1, "high": 9, "averages": { "5": 6.1, "30": 0 } }
+        compare(L.averaged(v, 5).value, 6.1)
+        compare(L.averaged(v, 30).value, 0)
+        // The rest is the value's own.
+        compare([L.averaged(v, 5).stale, L.averaged(v, 5).low, L.averaged(v, 5).high], [true, 1, 9])
+        compare(v.value, 7.2)
+        // Not averaged, or no average yet: the value itself.
+        compare(L.averaged(v, 0), v)
+        compare(L.averaged(v, 10), v)
+        compare(L.averaged({ "value": 3 }, 5).value, 3)
+        compare(L.averaged(undefined, 5), undefined)
+    }
+
     function test_wind_text_and_places() {
         compare(W.sideText(-51), "51° port")
         compare(W.sideText(48.4), "48° starboard")

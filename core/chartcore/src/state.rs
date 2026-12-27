@@ -75,10 +75,12 @@ pub(crate) fn json(shared: &Shared) -> String {
     }
     let (sog, cog) = (vessel.fresh_sog(), vessel.fresh_cog());
     let route = route_now::route_view(shared, boat, sog, cog);
-    // The values, with the route point's, and their lowest and highest (ranges.rs).
+    // The values, with the route point's, their lowest and highest (ranges.rs), and the averages
+    // the tiles ask for (averages.rs).
     let mut boat_values = shared.vessel.boat_values(now);
     route::add_values(&mut boat_values, &route, sog, cog);
     shared.ranges.fill(&mut boat_values);
+    shared.averages.fill(&mut boat_values);
     // In priority order (the list's, ADR-0008 §2).
     let mut connections: Vec<&ConnectionStatus> = shared.connections.values().collect();
     connections.sort_by_key(|c| c.source.rank);

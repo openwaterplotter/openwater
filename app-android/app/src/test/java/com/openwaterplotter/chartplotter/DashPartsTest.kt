@@ -43,6 +43,27 @@ class DashPartsTest {
         assertTrue(parseCoord("47 N", false).isNaN())
     }
 
+    /** As the core sends it (averages.rs), for the seconds the tiles ask for. */
+    @Test fun a_value_averaged_for_its_tile() {
+        val v = JSONObject("""{"kind":"speed","value":7.2,"stale":true,"low":1,"high":9,"averages":{"5":6.1,"30":0}}""")
+        assertEquals(6.1, averaged(v, 5)!!.getDouble("value"), 0.0)
+        assertEquals(0.0, averaged(v, 30)!!.getDouble("value"), 0.0)
+        // The rest is the value's own.
+        assertTrue(averaged(v, 5)!!.getBoolean("stale"))
+        assertEquals(9.0, averaged(v, 5)!!.getDouble("high"), 0.0)
+        assertEquals(7.2, v.getDouble("value"), 0.0)
+        // Not averaged, or no average yet: the value itself.
+        assertEquals(v, averaged(v, 0))
+        assertEquals(v, averaged(v, 10))
+        assertNull(averaged(null, 5))
+    }
+
+    @Test fun a_tile_averages_over_seconds_the_core_knows() {
+        assertEquals(0, JSONObject("{}").averageSeconds())
+        assertEquals(10, JSONObject("""{"average":10}""").averageSeconds())
+        assertEquals(0, JSONObject("""{"average":7}""").averageSeconds())
+    }
+
     @Test fun a_needles_bands_there_and_back() {
         val bands = listOf(Band("red", 0.0, 11.8), Band("yellow", 11.8, 12.2), Band("green", 12.2, 14.8))
         assertEquals(bands, bandsOf(bandsJson(bands)))

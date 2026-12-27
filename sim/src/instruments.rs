@@ -143,6 +143,8 @@ const fn choice(s: Spec, choices: &'static [&'static str]) -> Spec {
 }
 
 const DEG: f64 = PI / 180.0;
+/// The wind sensor's height above the point the boat rolls about, metres.
+const MASTHEAD: f64 = 14.0;
 use Quantity as Q;
 
 /// Every slider.
@@ -161,6 +163,7 @@ pub const SPECS: &[Spec] = &[
     // Motion and steering (speed through the water, log, rudder: worked out).
     input(spec("heel", "motion", "Heel (starboard side down +)", Q::Angle, (-45.0 * DEG, 45.0 * DEG, DEG), 0.0, 2.0 * DEG)),
     input(spec("pitch", "motion", "Pitch (bow up +)", Q::Angle, (-20.0 * DEG, 20.0 * DEG, DEG), 0.0, 1.0 * DEG)),
+    input(spec("roll", "motion", "Rolling in waves (each way)", Q::Angle, (0.0, 20.0 * DEG, DEG), 0.0, 0.0)),
     choice(spec("steering.autopilot.state", "motion", "Autopilot", Q::Choice, (0.0, 3.0, 1.0), 0.0, 0.0), &["standby", "auto", "wind", "route"]),
     // Engine "main".
     spec("propulsion.main.revolutions", "engine", "Engine speed", Q::Rpm, (0.0, 4000.0 / 60.0, 10.0 / 60.0), 0.0, 15.0 / 60.0),
@@ -891,6 +894,18 @@ impl Instruments {
         }
     }
 
+    /// The boat rolling in waves: the roll now (starboard side down +), and the masthead's speed
+    /// to starboard with it (m/s), which the wind sensor up there feels as wind. Mostly one
+    /// period, 4 seconds, and a slower one, so no two rolls are the same.
+    fn rolling(&self) -> (f64, f64) {
+        let swing = self.value("roll");
+        let (fast, slow) = (TAU / 4.0, TAU / 6.7);
+        let t = self.clock;
+        let roll = swing * (0.75 * (fast * t).sin() + 0.25 * (slow * t).sin());
+        let rate = swing * (0.75 * fast * (fast * t).cos() + 0.25 * slow * (slow * t).cos());
+        (roll, rate * MASTHEAD)
+    }
+
     /// Whether the main engine runs (its alarms only count then).
     fn running(&self) -> bool {
         self.engine_running("main")
@@ -980,9 +995,11 @@ impl Instruments {
             let air = vector(from + PI, speed);
             let (ge, gn) = vector(heading, v.sog_knots * KNOT);
             let (ce, cn) = self.current();
+            // The sensor swings with the masthead; so does the true wind, worked out from it.
+            let (me, mn) = vector(heading + PI / 2.0, self.rolling().1);
             // Apparent: the air as the moving boat feels it; true (water): as the water does.
-            let (a_to, a_speed) = polar((air.0 - ge, air.1 - gn));
-            let (t_to, t_speed) = polar((air.0 - ce, air.1 - cn));
+            let (a_to, a_speed) = polar((air.0 - ge - me, air.1 - gn - mn));
+            let (t_to, t_speed) = polar((air.0 - ce - me, air.1 - cn - mn));
             put("environment.wind.directionTrue", json!(from));
             put(
                 "environment.wind.directionMagnetic",
@@ -1031,7 +1048,7 @@ impl Instruments {
             put("navigation.trip.log", json!(self.trip_m));
             put(
                 "navigation.attitude",
-                json!({"roll": self.value("heel"), "pitch": self.value("pitch"), "yaw": heading}),
+                json!({"roll": self.value("heel") + self.rolling().0, "pitch": self.value("pitch"), "yaw": heading}),
             );
             // The rudder follows the rate of turn: 4° of rudder per °/s of turn, up to 35° either way.
             let rudder = (v.rate_of_turn_dps * 4.0).clamp(-35.0, 35.0).to_radians();
@@ -1422,6 +1439,33 @@ mod tests {
         assert!((number(&out, "environment.wind.angleTrueWater") - PI / 2.0).abs() < 1e-9);
         let awa = number(&out, "environment.wind.angleApparent");
         assert!(awa > 0.0 && awa < PI / 2.0, "{awa}");
+    }
+
+    #[test]
+    fn rolling_swings_the_wind_at_the_masthead() {
+        let mut i = still();
+        for (id, value) in [
+            ("wind.directionTrue", PI / 2.0),
+            ("wind.speed", 12.0 * KNOT),
+            ("roll", 5.0 * DEG),
+        ] {
+            i.apply(Command::SetInstrument {
+                id: id.into(),
+                value: Some(value),
+                wobble: None,
+            });
+        }
+        // Wind from abeam, the boat still: the masthead rolling into it feels more, and away less.
+        let (mut low, mut high, mut sum) = (f64::MAX, f64::MIN, 0.0);
+        for _ in 0..1000 {
+            i.step(0.1, &boat(0.0, 0.0));
+            let out = i.values(&boat(0.0, 0.0));
+            let speed = number(&out, "environment.wind.speedApparent") / KNOT;
+            (low, high, sum) = (low.min(speed), high.max(speed), sum + speed);
+        }
+        assert!((8.0..9.5).contains(&low), "{low}");
+        assert!((14.5..16.0).contains(&high), "{high}");
+        assert!((sum / 1000.0 - 12.0).abs() < 0.1);
     }
 
     #[test]
