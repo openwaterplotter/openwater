@@ -1131,7 +1131,8 @@ Window {
         readonly property real besideSpare: Math.min(chartMid - topLane.x, topLane.x + topLane.width - chartMid) - 12 - pairWidth / 2
         property bool besideFits: false
         onBesideSpareChanged: besideFits = besideSpare >= (besideFits ? 0 : 30)
-        readonly property bool beside: !!window.speedChip && window.speedChip.visible && besideFits
+        // (Nor while why there's no position is below the strip, in the middle.)
+        readonly property bool beside: !!window.speedChip && window.speedChip.visible && besideFits && !status.visible
         room: topLane.width - 24
     }
 
@@ -1201,16 +1202,26 @@ Window {
         return Math.floor(t / 60) + ":" + (s < 10 ? "0" : "") + s
     }
 
-    // On a dashboard, below the buttons in the top corners of its chart where a card would cover one:
-    // crew overboard is there to press whatever sounds (FR-NAV-010).
+    // On a dashboard, below the buttons in the top corners of its charts where a card would cover one:
+    // crew overboard is there to press whatever sounds (FR-NAV-010), on a chart too small for the
+    // other buttons too.
     readonly property real dashButtonsShift: {
-        const top = chartArea.y - stage.y
-        if (page !== "dashboard" || !chartShown || top >= 68) return 0
+        if (page !== "dashboard" || dashboardPage.editing) return 0
         const wide = Math.min(560, pageLane.width - 24), left = pageLane.x + (pageLane.width - wide) / 2
-        const covers = b => left < chartArea.x + b + 56 && left + wide > chartArea.x + b
-        // (The clock is in the corner where the tile has no Layers button.)
-        return (shownChart.mobButtonShown && covers(12))
-               || ((layersButton.visible || timeButton.visible) && covers(layersButton.x)) ? top + 68 : 0
+        const covers = x => left < x + 56 && left + wide > x
+        let shift = 0
+        // From the top down, as a card moved below one chart's buttons may reach the next one's.
+        const charts = dashboardPage.dashChartBoxes.filter(b => !!b.chart)
+            .map(b => ({ chart: b.chart, at: dashboardPage.chartRectOf(b) })).sort((a, b) => a.at.y - b.at.y)
+        for (const { chart, at } of charts) {
+            const top = at.y - stage.y
+            // (A card is about as high as a button. The clock is in the corner where there's no Layers button.)
+            if (top < shift + 68 && top + 68 > shift
+                && ((chart.mobButtonShown && covers(at.x + 12))
+                    || ((chart.layersButton.visible || chart.timeButton.visible) && covers(at.x + chart.layersButton.x))))
+                shift = top + 68
+        }
+        return shift
     }
     // Where the alarms' cards start, under what's at the top of the page.
     readonly property real alarmsTop: cardsOnPage ? 12 + dashButtonsShift
@@ -1474,7 +1485,7 @@ Window {
         onClicked: charts.open()
     }
     // The room it takes from the messages below it.
-    readonly property real jobShift: chartStatus.visible ? chartStatus.height + 8 : 0
+    readonly property real jobShift: chartStatus.visible ? chartStatus.anchors.topMargin + chartStatus.height + 8 - messagesTop : 0
 
     // The chart manager, over the map. Opening it stops following the boat, so the area
     // stays put while it's edited.
