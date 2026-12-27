@@ -379,9 +379,10 @@ Item {
     function chartBoxOf(tid) { return dashChartBoxes.find(b => b.tile.tid === tid) || null }
     readonly property int chartCount: tiles.filter(t => t.type === "chart").length
     readonly property var chartView: chartBox ? chartBox.chart : null
-    readonly property rect chartRect: {
-        const v = chartView, b = chartBox
-        if (!v || !b || !b.tile) return Qt.rect(0, 0, 0, 0)
+    readonly property rect chartRect: chartRectOf(chartBox)
+    function chartRectOf(b) {
+        const v = b ? b.chart : null
+        if (!v || !b.tile) return Qt.rect(0, 0, 0, 0)
         // What moves it: the tile's place and size, the board's slide and scale, the page's place.
         // (The map's own height too: its timeline opening pushes it up.)
         const moves = [b.tile.x, b.tile.y, b.tile.width, b.tile.height, board.x, board.y, page.boardScale, page.editShift,

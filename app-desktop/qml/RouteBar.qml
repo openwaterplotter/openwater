@@ -14,7 +14,11 @@ Rectangle {
     // What the wide layout needs decides between it and the narrow one (the small screens, or
     // the tap panel open beside it), where the text wraps above the buttons.
     // The wide row keeps its size while hidden (opacity, not visible) to measure that.
-    readonly property bool narrow: routeBarRow.implicitWidth + 40 > room
+    // Back to the wide one only with room to spare: a digit more in its times doesn't switch it
+    // to and fro.
+    readonly property real spare: room - routeBarRow.implicitWidth - 40
+    property bool narrow: false
+    onSpareChanged: narrow = spare < (narrow ? 30 : 0)
     width: narrow ? room : Math.min(room, wideWidth)
     height: narrow ? narrowPlan.implicitHeight + 24 : routeBarRow.implicitHeight + 28
     radius: 12

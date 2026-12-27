@@ -103,7 +103,9 @@ navigation bar for everything else.**
   rare. It lives in Settings → Charts, and a **banner** on the Chart page asks when something needs doing
   (no charts yet, updates, not checked lately, withdrawn charts), with one action and "Later".
   When all is well nothing shows on the chart; Settings → Charts has the status (FR-CUR-003).
-  While charts download or update, a small progress chip shows. Settings
+  While charts download or update, a small progress chip shows (a warning takes its place
+  meanwhile). Messages have a row of their own under the corner buttons and the speed, so they
+  don't move as their words or the speed change (FR-CHT-019). Settings
   → Charts opens the chart manager itself (status, Check now, Update all, the area's charts),
   no page in between; and where the map or the boat has no detailed charts that NOAA offers, a
   card asks "No charts here. Download charts?" (Not now / Yes; FR-ACQ-008).
@@ -112,18 +114,18 @@ navigation bar for everything else.**
   place that fixes it.
 - **The position**: no chip while all is well; tapping the boat opens its
   card (where it is by GPS, speed and heading, GPS signal and source, Drop marker). With no good
-  position, why ("Not connected", "Position lost", "No connections on …") shows top right in
-  the speed box's place, with no link; the bottom left stays clear.
+  position, why ("Not connected", "Position lost", "No connections on …") shows at the top
+  middle in the speed's place, with no link; the bottom left stays clear.
 - **Buttons over the chart**: one scheme for every round map button
   (zoom, orientation, follow): light, every icon in the same dark ink; the selected one inverted
   (dark, white icon), as the chosen option looks in Settings. No orange on them: orange is the
   boat's colour and marks calls to action. The boat needn't match the buttons.
   switches that are on are orange too, everywhere (Settings and Layers
   alike, not each layer's own colour); a choice of colour schemes may come later.
-- **Map tools, right edge:** zoom +/−; bottom right, following and orientation (while
+- **Map tools, right edge:** in the top corner, level with crew overboard on the left, Layers with
+  the clock under it (FR-CHT-019); zoom +/−; bottom right, following and orientation (while
   following, Course up and North up buttons, the active one highlighted; not following, a
-  sight button to go back to the boat; head-up later), layers,
-  measure, follow boat.
+  sight button to go back to the boat; head-up later); later, measure.
 - **Android, edge to edge** (FR-UI-002; what differs under *Phones* below).
   - **The chart reaches every edge of the screen** but the one the places are on. Nothing over
     it changes the map's size.

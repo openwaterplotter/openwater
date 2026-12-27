@@ -16,6 +16,7 @@ Item {
         property var trackStopped: ({})
         property var trackRecording: ({})
         property var renamed: null
+        property var routePlan: ({})
         property var meteredAsk: ({})
         property var network: ({})
         property var weather: ({})
@@ -53,6 +54,10 @@ Item {
         function watching(mmsi) { return watched.includes(mmsi) }
         function setWatching(mmsi, on) { watched = on ? watched.concat([mmsi]) : watched.filter(m => m !== mmsi) }
         property var core: fakeCore
+        property var wps: [[47.6, -122.4], [47.7, -122.4]]
+        property var route: ({ legs: [{ distance_m: 11112 }] })
+        property bool timeBarOpen: false
+        property color routeColour: "#8e24aa"
         property var ahead: ({})
         property var alarmShip: null
         property string anchorAlarmText: ""
@@ -105,10 +110,19 @@ Item {
     AheadCard { id: aheadCard; y: 150; width: 500; app: fakeApp }
     WatchList { id: watchList; y: 300; width: 500; app: fakeApp }
     NoPosition { id: noPosition; y: 420; core: fakeCore }
+    WordsAndButtons {
+        id: wordsAndButtons
+        width: 500
+        height: implicitHeight
+        visible: false
+        text: "Charts: 3 charts have updates."
+        Rectangle { id: wordsButton; width: 110; height: 44 }
+    }
     MobCard { id: mobCard; width: 400; app: fakeApp; visible: false }
     MobTile { id: mobTile; width: 160; height: 160; visible: false }
     SignalSpy { id: mobTileSpy; target: mobTile; signalName: "pressed" }
     ChartJobChip { id: jobChip; x: 520; y: 420; text: "Downloading US5WA22M (2 of 9)" }
+    RouteBar { id: routeBar; y: 500; app: fakeApp; room: 1000 }
     SignalSpy { id: jobChipSpy; target: jobChip; signalName: "clicked" }
     ShipSection {
         id: shipSection
@@ -414,8 +428,57 @@ Item {
     }
 
     TestCase {
+        name: "WordsAndButtons"
+        when: windowShown
+
+        function test_the_buttons_go_under_the_words_where_it_is_narrow() {
+            const words = wordsAndButtons.children[0]
+            const buttonAt = () => wordsButton.mapToItem(wordsAndButtons, 0, 0)
+            verify(!wordsAndButtons.narrow)
+            verify(words.x + words.width < buttonAt().x)
+            compare(wordsAndButtons.height, 44)
+            wordsAndButtons.width = 230
+            verify(wordsAndButtons.narrow)
+            compare(words.width, 230)
+            tryVerify(() => buttonAt().y >= words.y + words.height)
+            compare(buttonAt().x + wordsButton.width, 230)
+        }
+    }
+
+    TestCase {
+        name: "RouteBar"
+        when: windowShown
+
+        // Its times get a digit longer or shorter every so often.
+        function test_a_digit_more_or_less_does_not_switch_it_to_and_fro() {
+            waitForRendering(routeBar)
+            verify(!routeBar.narrow)
+            const needs = 1000 - routeBar.spare
+            routeBar.room = needs
+            verify(!routeBar.narrow)
+            routeBar.room = needs - 8
+            verify(routeBar.narrow)
+            routeBar.room = needs + 8
+            verify(routeBar.narrow)
+            routeBar.room = needs + 40
+            verify(!routeBar.narrow)
+            routeBar.room = needs + 8
+            verify(!routeBar.narrow)
+        }
+    }
+
+    TestCase {
         name: "ChartJobChip"
         when: windowShown
+
+        function test_words_too_long_for_it_wrap() {
+            const height = jobChip.height
+            jobChip.maxWidth = 150
+            tryVerify(() => jobChip.width <= 150)
+            tryVerify(() => jobChip.height > height)
+            jobChip.maxWidth = 400
+            tryCompare(jobChip, "height", height)
+        }
 
         function test_a_tap_asks_for_the_chart_manager() {
             waitForRendering(jobChip)

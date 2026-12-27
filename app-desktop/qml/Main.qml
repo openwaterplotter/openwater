@@ -1117,7 +1117,7 @@ Window {
                  && !window.bench
         z: 3
         // At the top, wider and roomier than it was at the bottom; the cards
-        // along the top (banner, warnings, notices) start below it (window.routeBarShift).
+        // along the top (banner, warnings, notices) start below it (window.messagesTop).
         anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter
                   topMargin: beside ? 12 : 12 + window.stripShift
                   horizontalCenterOffset: beside ? chartMid + stripWidth / 2 + 6 - (topLane.x + topLane.width / 2) : 0 }
@@ -1126,22 +1126,33 @@ Window {
         readonly property real stripWidth: window.speedChip ? window.speedChip.width : 0
         readonly property real chartMid: chartArea.x + chartArea.width / 2
         readonly property real pairWidth: stripWidth + 12 + wideWidth
-        readonly property bool beside: window.stripShift > 0 && chartMid - pairWidth / 2 >= topLane.x + 12
-                                       && chartMid + pairWidth / 2 <= topLane.x + topLane.width - 12
+        // What the two leave free on the side with less. Once below, it's beside again only with
+        // room to spare: a digit more in the speed or the ETA doesn't move it to and fro.
+        readonly property real besideSpare: Math.min(chartMid - topLane.x, topLane.x + topLane.width - chartMid) - 12 - pairWidth / 2
+        property bool besideFits: false
+        onBesideSpareChanged: besideFits = besideSpare >= (besideFits ? 0 : 30)
+        // (Nor while why there's no position is below the strip, in the middle.)
+        readonly property bool beside: !!window.speedChip && window.speedChip.visible && besideFits && !status.visible
         room: topLane.width - 24
     }
 
     // What the crew overboard button takes at the chart's left edge and top.
     readonly property real mobButtonRoom: shownChart.mobButtonShown ? 68 : 0
 
-    // How far the cards along the top start down: below the route bar while it's shown.
+    // How far down what's at the top middle reaches: the speed, or why there's no position, and the
+    // route bar while it's shown.
     readonly property real routeBarShift: !routeBar.visible ? stripShift
                                          : routeBar.beside ? Math.max(stripShift, routeBar.height + 12)
                                          : stripShift + routeBar.height + 12
+    // Where the messages start (charts, notices, warnings): the second row, below the corner buttons
+    // and the speed, also while there's no speed to show, so they don't move as it comes and goes.
+    readonly property real messagesTop: 12 + Math.max(68, routeBarShift)
     // The strip moves left to make room for the route bar beside it.
     readonly property real stripNudge: routeBar.visible && routeBar.beside ? -(routeBar.wideWidth + 12) / 2 : 0
     // The strip at the top middle of the chart shown: what's below it starts lower.
-    readonly property real stripShift: window.speedChip && window.speedChip.visible ? window.speedChip.height + 12 : 0
+    readonly property real speedShift: window.speedChip && window.speedChip.visible ? window.speedChip.height + 12 : 0
+    // (And what's in its place with no position: why.)
+    readonly property real stripShift: speedShift + (status.visible ? status.height + 12 : 0)
     // Where the cards along the top go (the chart banner, "Download charts?", the dangers-ahead
     // warning, notices) and the route bar: the stage, less the tap panel while it's open on the
     // left, so they never cover it or its close button.
@@ -1150,16 +1161,11 @@ Window {
         // (The ship card sits in the same place.)
         readonly property var leftCard: explainPanel.visible ? explainPanel : mobCard.visible ? mobCard
                                         : watchList.visible ? watchList : null
-        // Clear of the crew overboard button, top left; as far from the right too where there's room,
-        // so what's in the middle stays there.
-        readonly property bool roomy: chartArea.width >= 700
+        // Clear of the buttons in the top corners: crew overboard, and Layers with the clock under it.
         readonly property real leftEdge: leftCard && leftCard.side ? leftCard.x + leftCard.width
                                          : chartArea.x + window.mobButtonRoom
-        // (The strip, at the top middle, has them start below it: routeBarShift.)
-        // On a dashboard's chart, clear of the buttons down its right (Layers, zoom), which a card
-        // as wide as a small chart covered.
-        readonly property real rightEdge: window.page === "dashboard" ? chartArea.x + chartArea.width - 68
-                                        : chartArea.x + chartArea.width - (roomy && !(leftCard && leftCard.side) ? window.mobButtonRoom : 0)
+        // (The strip, at the top middle, has them start below it: messagesTop.)
+        readonly property real rightEdge: chartArea.x + chartArea.width - 68
         x: leftEdge
         y: chartArea.y
         width: rightEdge - leftEdge
@@ -1196,9 +1202,30 @@ Window {
         return Math.floor(t / 60) + ":" + (s < 10 ? "0" : "") + s
     }
 
+    // On a dashboard, below the buttons in the top corners of its charts where a card would cover one:
+    // crew overboard is there to press whatever sounds (FR-NAV-010), on a chart too small for the
+    // other buttons too.
+    readonly property real dashButtonsShift: {
+        if (page !== "dashboard" || dashboardPage.editing) return 0
+        const wide = Math.min(560, pageLane.width - 24), left = pageLane.x + (pageLane.width - wide) / 2
+        const covers = x => left < x + 56 && left + wide > x
+        let shift = 0
+        // From the top down, as a card moved below one chart's buttons may reach the next one's.
+        const charts = dashboardPage.dashChartBoxes.filter(b => !!b.chart)
+            .map(b => ({ chart: b.chart, at: dashboardPage.chartRectOf(b) })).sort((a, b) => a.at.y - b.at.y)
+        for (const { chart, at } of charts) {
+            const top = at.y - stage.y
+            // (A card is about as high as a button. The clock is in the corner where there's no Layers button.)
+            if (top < shift + 68 && top + 68 > shift
+                && ((chart.mobButtonShown && covers(at.x + 12))
+                    || ((chart.layersButton.visible || chart.timeButton.visible) && covers(at.x + chart.layersButton.x))))
+                shift = top + 68
+        }
+        return shift
+    }
     // Where the alarms' cards start, under what's at the top of the page.
-    readonly property real alarmsTop: cardsOnPage ? 12
-        : 12 + routeBarShift + (bannerShown ? 90 : 0) + (offerShown ? 80 : 0)
+    readonly property real alarmsTop: cardsOnPage ? 12 + dashButtonsShift
+        : messagesTop + (bannerShown ? banner.height + 12 : 0) + (offerShown ? offerCard.height + 12 : 0)
 
     // The nearest danger ahead (AheadCard.qml).
     AheadCard {
@@ -1351,17 +1378,17 @@ Window {
     }
 
 
-    // ---- No position: why, in plain words (hard rule 6), in the speed box's place top right
-    // (the bottom left stays clear; with a position, where it comes from is on
-    // the boat's card, FR-GPS-010). No link to Connections; kept as short as
-    // the speed box, clear of the buttons below it. ----
+    // ---- No position: why, in plain words (hard rule 6), in the speed's place at the top middle, or
+    // under it (following a route, the strip stays). With a position, where it comes from is on the
+    // boat's card (FR-GPS-010). No link to Connections. ----
     NoPosition {
         id: status
         core: window.core
         visible: !window.bench && window.chartRoomy
                  && !(window.core.hasPosition && !window.core.positionStale)
         z: 3
-        anchors { top: chartArea.top; right: chartArea.right; topMargin: 12; rightMargin: 12 }
+        most: chartArea.width - 176
+        anchors { top: chartArea.top; horizontalCenter: chartArea.horizontalCenter; topMargin: 12 + window.speedShift }
     }
 
     // ---- Chart status (FR-CUR-003, FR-CUR-004). All well: nothing. Something to do
@@ -1377,7 +1404,7 @@ Window {
     // Nor over the way back to somebody overboard.
     readonly property bool bannerShown: !bench && !mobOn && chartRoomy && !!chartsState.action
                                         && !chartsState.job && bannerKey !== bannerDismissed
-                                        && topLane.width >= 380
+                                        && topLane.width >= (page === "chart" && !(topLane.leftCard && topLane.leftCard.side) ? 240 : 380)
     function bannerAction() {
         const a = chartsState.action
         if (a === "update") core.chartsUpdateAll()
@@ -1390,7 +1417,7 @@ Window {
         id: banner
         app: window
         visible: window.bannerShown
-        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter; topMargin: 12 + window.routeBarShift }
+        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter; topMargin: window.messagesTop }
         width: Math.min(640, topLane.width - 24)
     }
 
@@ -1415,7 +1442,7 @@ Window {
     }
     readonly property var offer: chartsState.offer || null
     readonly property bool offerShown: !!offer && !bench && !mobOn && shownChart.startDone && chartRoomy && !bannerShown
-    // "Yes" downloads at once, the progress in the chip top left: the
+    // "Yes" downloads at once, the progress in the chip at the top: the
     // charts around the spot, as the chart manager would offer them for this view (what's on
     // the screen, at most 100 × 100 nm), centred on the spot (the boat may be off screen).
     function answerOffer(yes) {
@@ -1438,7 +1465,7 @@ Window {
         app: window
         visible: window.offerShown
         z: 5
-        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter; topMargin: 12 + window.routeBarShift }
+        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter; topMargin: window.messagesTop + window.jobShift }
         width: Math.min(560, topLane.width - 24)
     }
 
@@ -1446,10 +1473,19 @@ Window {
     ChartJobChip {
         id: chartStatus
         text: charts.jobText(window.chartsState.job)
+        // A warning takes its place meanwhile.
         visible: !window.bench && window.chartRoomy && !!window.chartsState.job
-        anchors { left: chartArea.left; top: chartArea.top; margins: 12; leftMargin: 12 + window.mobButtonRoom }
+                 && !aheadCard.visible && !mobBanner.visible && !shipAlarmCard.visible
+        // On the messages' row whatever its width, which changes with its words. Below the suggested
+        // route's card, and the watched ships' where that runs across the chart.
+        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter
+                  topMargin: window.messagesTop + (suggestCard.visible ? suggestCard.height + 8 : 0)
+                             + (watchList.visible && !watchList.side ? watchList.height + 8 : 0) }
+        maxWidth: topLane.width - 24
         onClicked: charts.open()
     }
+    // The room it takes from the messages below it.
+    readonly property real jobShift: chartStatus.visible ? chartStatus.anchors.topMargin + chartStatus.height + 8 - messagesTop : 0
 
     // The chart manager, over the map. Opening it stops following the boat, so the area
     // stays put while it's edited.
@@ -1564,7 +1600,17 @@ Window {
         z: window.page === "dashboard" ? 6 : 3
         // Beside the layers button, which is the chart's (ChartView): its place there, plus the chart's.
         x: Math.max(stage.x + 12, chartArea.x + (timeButton.visible ? timeButton.x : layersButton.x) - width - 10)
-        y: chartArea.y + layersButton.y
+        // Below what's on the top row (the speed, or why there's no position; the route bar beside
+        // it), where it would reach that.
+        readonly property real topRowEnd: Math.max(window.speedShift > 0 ? chartArea.x + window.speedChip.x + window.speedChip.width : 0,
+                                                   status.visible ? status.x + status.width : 0,
+                                                   routeBar.visible && routeBar.beside ? routeBar.x + routeBar.width : 0)
+        readonly property bool reaches: x < topRowEnd + 8
+        // Settled as it opens; if it's reached while open it moves down, and stays there.
+        property bool below: false
+        onReachesChanged: if (reaches) below = true
+        onVisibleChanged: below = visible && reaches
+        y: chartArea.y + layersButton.y + (below ? Math.max(window.stripShift, routeBar.beside ? window.routeBarShift : 0) : 0)
         width: Math.min(300, stage.width - 100)
         // Scrolls on a small screen rather than running off its bottom.
         height: Math.min(fullHeight, stage.y + stage.height - y - 12)
@@ -2055,7 +2101,7 @@ Window {
         visible: text !== "" && !window.bench
         z: 10
         anchors { top: stage.top; horizontalCenter: pageLane.horizontalCenter
-                  topMargin: window.cardsOnPage ? 12 : window.routeBarShift + (window.bannerShown ? 90 : 12) }
+                  topMargin: window.cardsOnPage ? 12 : window.messagesTop + window.jobShift + (window.bannerShown ? banner.height + 12 : 0) }
         maxWidth: pageLane.width - 24
     }
 

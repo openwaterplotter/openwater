@@ -3059,7 +3059,7 @@ Item {
         id: layersButton
         accessibleName: "Layers"
         visible: chart.active && !window.bench && chart.showLayersButton
-        anchors { right: chart.right; top: chart.top; rightMargin: 12; topMargin: 80 }
+        anchors { right: chart.right; top: chart.top; margins: 12 }
         selected: window.layersOpen
         onTapped: window.layersOpen = !window.layersOpen
         // Two sheets, one on the other.
@@ -3081,14 +3081,13 @@ Item {
         }
     }
 
-    // Beside it (or in its place), the timeline's clock: the Chart page's always; a chart tile's
+    // Under it (or in its place), the timeline's clock: the Chart page's always; a chart tile's
     // when set up with it, and never on a chart too small for the overlays.
     MapButton {
         id: timeButton
         accessibleName: "Timeline"
         visible: chart.active && !window.bench && chart.timelineAvailable
-        anchors { right: layersButton.visible ? layersButton.left : chart.right; top: chart.top
-                  rightMargin: 12; topMargin: 80 }
+        anchors { right: chart.right; top: layersButton.visible ? layersButton.bottom : chart.top; margins: 12 }
         selected: chart.timelineOpen
         onTapped: {
             if (chart.timelineOpen) window.closeTimeBar()
@@ -3300,8 +3299,8 @@ Item {
         z: 3
         anchors { top: chart.top; horizontalCenter: chart.horizontalCenter; topMargin: 12
                   horizontalCenterOffset: chart === window.shownChart ? window.stripNudge : 0 }
-        // Clear of the crew overboard button, and as far from the other side, as it's in the middle.
-        readonly property real most: chart.width - (chart.mobButtonShown ? 152 : 24)
+        // Clear of the buttons in the top corners, as far from both sides, as it's in the middle.
+        readonly property real most: chart.width - (chart.mobButtonShown || layersButton.visible || timeButton.visible ? 152 : 24)
         readonly property real fit: Math.min(1, (most - 8) / Math.max(1, speedRow.implicitWidth))
         width: speedRow.implicitWidth * fit + 8
         height: 56

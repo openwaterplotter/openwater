@@ -8,29 +8,22 @@ Rectangle {
     // Main.qml: the offer (chartsState.offer) and answerOffer.
     required property var app
 
-    height: offerRow.implicitHeight + 24
+    height: offerWords.implicitHeight + 24
     radius: 12
     color: Theme.c("#ffffff")
     border.color: Theme.c("#33000000")
     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; onWheel: wheel => wheel.accepted = true }
-    Row {
-        id: offerRow
+    WordsAndButtons {
+        id: offerWords
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14 }
-        spacing: 12
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            width: offerRow.width - notNow.width - yes.width - 2 * offerRow.spacing
-            wrapMode: Text.WordWrap
-            font.pixelSize: 16
-            color: Theme.c("#1b1f24")
-            text: {
-                const o = offerCard.app.offer, boat = o && o.at === "boat"
-                if (o && o.some_installed)
-                    return (boat ? "More detailed charts available where your boat is." : "More detailed charts available here.")
-                           + " Download them?"
-                return (boat ? "No charts where your boat is." : "No charts here.") + " Download charts?"
-            }
+        height: implicitHeight
+        text: {
+            const o = offerCard.app.offer, boat = o && o.at === "boat"
+            if (o && o.some_installed)
+                return (boat ? "More detailed charts available where your boat is." : "More detailed charts available here.")
+                       + " Download them?"
+            return (boat ? "No charts where your boat is." : "No charts here.") + " Download charts?"
         }
         Text {
             id: notNow
