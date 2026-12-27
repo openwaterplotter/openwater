@@ -9,38 +9,33 @@ Rectangle {
     // Main.qml: the charts' state (chartsState) and what each action opens.
     required property var app
 
-    height: Math.max(64, bannerRow.implicitHeight + 20)
+    height: Math.max(64, bannerWords.implicitHeight + 20)
     radius: 12
     readonly property bool red: banner.app.chartsState.indicator === "red"
     color: red ? Theme.c("#fdecea") : Theme.c("#fff6dd")
     border.color: red ? Theme.c("#d92d20") : Theme.c("#e0a100")
     border.width: 2
 
-    Row {
-        id: bannerRow
+    Rectangle {
+        x: 14
+        y: bannerWords.y + bannerWords.wordsMiddle - 8
+        width: 16; height: 16; radius: 8
+        color: banner.app.chartsItem.indicatorColour(banner.app.chartsState.indicator)
+    }
+    WordsAndButtons {
+        id: bannerWords
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14 }
-        spacing: 12
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; radius: 8
-            color: banner.app.chartsItem.indicatorColour(banner.app.chartsState.indicator)
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            width: bannerRow.width - 16 - bannerButton.width - laterText.width - 3 * bannerRow.spacing
-            wrapMode: Text.WordWrap
-            font.pixelSize: 16
-            color: Theme.c("#1b1f24")
-            text: {
-                const a = banner.app.chartsState.action
-                if (a === "get") return "No charts on this device yet."
-                if (a === "review") return banner.app.chartsState.indicator_text + ". Don't rely on them."
-                // After Update all failed (so the banner doesn't come back with no
-                // word of why), the reason.
-                const failed = !banner.app.chartsState.job && banner.app.chartsState.last_error
-                    ? " " + banner.app.chartsState.last_error : ""
-                return "Charts: " + banner.app.chartsState.indicator_text + "." + failed
-            }
+        height: implicitHeight
+        indent: 28
+        text: {
+            const a = banner.app.chartsState.action
+            if (a === "get") return "No charts on this device yet."
+            if (a === "review") return banner.app.chartsState.indicator_text + ". Don't rely on them."
+            // After Update all failed (so the banner doesn't come back with no
+            // word of why), the reason.
+            const failed = !banner.app.chartsState.job && banner.app.chartsState.last_error
+                ? " " + banner.app.chartsState.last_error : ""
+            return "Charts: " + banner.app.chartsState.indicator_text + "." + failed
         }
         Rectangle {
             id: bannerButton

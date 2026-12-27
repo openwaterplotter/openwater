@@ -1,12 +1,14 @@
 // No position: why, in plain words (hard rule 6), and a GPS's signal while it's still looking.
-// Main.qml puts it in the speed box's place top right.
+// Main.qml puts it in the speed's place at the top middle.
 import QtQuick
 
 Rectangle {
     id: status
     required property var core
+    // The widest its words may be, to stay clear of the buttons in the corners.
+    property real most: 360
 
-    width: Math.min(statusColumn.implicitWidth, 360) + 24
+    width: Math.min(statusColumn.implicitWidth, 360, most) + 24
     height: statusColumn.implicitHeight + 16
     radius: 12
     color: Theme.c("#ffffff")
@@ -18,7 +20,7 @@ Rectangle {
         spacing: 4
 
         Text {
-            width: Math.min(implicitWidth, 360)
+            width: Math.min(implicitWidth, 360, status.most)
             wrapMode: Text.WordWrap
             font.pixelSize: 16
             font.bold: true
