@@ -2856,7 +2856,7 @@ Item {
         // bottom (the position box, the orientation buttons). From the middle, the nearest side
         // of that rectangle in north's direction.
         readonly property real reach: {
-            const left = size, top = size + window.routeBarShift
+            const left = size, top = size + window.northShift
             const right = map.width - 80 - size / 2, bottom = map.height - 100 - size / 2
             const cx = map.width / 2, cy = map.height / 2
             const tx = dx > 1e-6 ? (right - cx) / dx : dx < -1e-6 ? (left - cx) / dx : 1e9

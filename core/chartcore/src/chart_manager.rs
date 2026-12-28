@@ -1076,6 +1076,24 @@ fn still_quiet(spot: Pos, view: Option<Pos>, boat: Option<Pos>) -> bool {
     (view.is_none() && boat.is_none()) || near(view) || near(boat)
 }
 
+/// The first of these positions where the catalogue has a more detailed chart than this device.
+/// Whatever was answered to the offer: "Not now" is about being asked (FR-NAV-012, #48).
+pub fn less_detailed_at<const N: usize>(s: &ChartsState, at: [Pos; N]) -> Option<Pos> {
+    let here = charts::charts_at(&s.catalogue, &installed_cells(s), at);
+    at.into_iter()
+        .zip(here)
+        .find(|(_, h)| h.more_available())
+        .map(|(p, _)| p)
+}
+
+/// The installed charts the catalogue knows.
+fn installed_cells(s: &ChartsState) -> Vec<InstalledCell> {
+    s.installed_status
+        .iter()
+        .filter_map(|a| a.installed.clone())
+        .collect()
+}
+
 /// Work out the offer again (from the map view and the boat's position).
 pub fn check_offer(s: &mut crate::Shared) {
     let snap = s.vessel.snapshot(std::time::Instant::now());
@@ -1105,13 +1123,10 @@ pub fn check_offer(s: &mut crate::Shared) {
     let c = &s.charts;
     let quiet =
         c.dir.is_none() || c.catalogue.is_empty() || c.installed_count == 0 || c.job.is_some();
-    let installed: Vec<charts::InstalledCell> = if quiet {
+    let installed = if quiet {
         Vec::new()
     } else {
-        c.installed_status
-            .iter()
-            .filter_map(|a| a.installed.clone())
-            .collect()
+        installed_cells(c)
     };
     let near = nm_apart;
     // Where there's more detail to get, and whether there's any chart at all (the words).
@@ -1280,6 +1295,27 @@ mod tests {
             look(&mut shared, 47.27, -122.44, 12.0).unwrap().area,
             back.area
         );
+    }
+
+    #[test]
+    fn a_more_detailed_chart_along_the_way_whatever_was_answered() {
+        let (ed, up) = edition_of("US5SEAGK");
+        let mut s = state(&[("US5SEAGK", ed, up)], Some(0));
+        s.catalogue = Arc::new(catalogue::parse_noaa(SAMPLE).unwrap());
+        let shilshole = Pos {
+            lon: -122.41,
+            lat: 47.684,
+        };
+        let tacoma = Pos {
+            lon: -122.44,
+            lat: 47.27,
+        };
+        // On the harbor chart all the way, then off its edge.
+        assert_eq!(less_detailed_at(&s, [shilshole, shilshole]), None);
+        assert_eq!(less_detailed_at(&s, [shilshole, tacoma]), Some(tacoma));
+        // "Not now" there: still so.
+        s.offer.dismissed.push(tacoma);
+        assert_eq!(less_detailed_at(&s, [shilshole, tacoma]), Some(tacoma));
     }
 
     #[test]

@@ -122,6 +122,8 @@ Item {
     MobTile { id: mobTile; width: 160; height: 160; visible: false }
     SignalSpy { id: mobTileSpy; target: mobTile; signalName: "pressed" }
     ChartJobChip { id: jobChip; x: 520; y: 420; text: "Downloading US5WA22M (2 of 9)" }
+    AheadCharts { id: aheadCharts; y: 360; z: 1; visible: false }
+    SignalSpy { id: aheadChartsSpy; target: aheadCharts; signalName: "download" }
     RouteBar { id: routeBar; y: 500; app: fakeApp; room: 1000 }
     SignalSpy { id: jobChipSpy; target: jobChip; signalName: "clicked" }
     ShipSection {
@@ -390,6 +392,45 @@ Item {
             mouseClick(aheadCard, aheadCard.width - 40, aheadCard.height / 2)
             compare(fakeCore.silenced, 1)
             compare(fakeCore.acked, 1)
+        }
+
+        function test_a_less_detailed_chart_is_said_under_the_warning() {
+            fakeApp.ahead = { warning: "Rock ahead", can_ack: true, charts: null }
+            verify(!words(aheadCard).some(w => w.startsWith("Less detailed")))
+            fakeApp.ahead = { warning: "Rock ahead", can_ack: true, charts: { detail: "less", download: [47.6, -122.4] } }
+            verify(words(aheadCard).some(w => w.startsWith("Less detailed")))
+            fakeApp.ahead = {}
+        }
+    }
+
+    TestCase {
+        name: "AheadCharts"
+        when: windowShown
+        function init() { aheadCharts.visible = true }
+        function cleanup() { aheadCharts.visible = false; aheadCharts.maxWidth = 400; aheadChartsSpy.clear() }
+
+        function test_download_gives_the_spot() {
+            aheadCharts.charts = { detail: "less", download: [47.6, -122.4] }
+            waitForRendering(aheadCharts)
+            verify(words(aheadCharts).includes("Dangers ahead: less detailed chart here"))
+            mouseClick(aheadCharts, aheadCharts.width - 30, aheadCharts.height / 2)
+            compare(aheadChartsSpy.count, 1)
+            compare(aheadChartsSpy.signalArguments[0][0], 47.6)
+            compare(aheadChartsSpy.signalArguments[0][1], -122.4)
+        }
+
+        function test_no_button_with_nothing_to_download() {
+            aheadCharts.charts = { detail: "none", download: null }
+            waitForRendering(aheadCharts)
+            compare(words(aheadCharts), ["Dangers ahead: no chart here"])
+        }
+
+        function test_long_words_wrap_beside_the_button() {
+            aheadCharts.charts = { detail: "less", download: [47.6, -122.4] }
+            const height = aheadCharts.height
+            aheadCharts.maxWidth = 280
+            tryVerify(() => aheadCharts.width <= 280)
+            tryVerify(() => aheadCharts.height > height)
         }
     }
 

@@ -1094,9 +1094,14 @@ Rectangle {
                     : "AIS not detected. This feature requires an AIS receiver on one of your connections."
                 readonly property string noCharts: ((page.core.charts || {}).installed_count || 0) > 0 ? ""
                     : "There are no charts on this device yet, so this can't warn you."
+                readonly property string aheadCharts: {
+                    const detail = ((page.core.ahead || {}).charts || {}).detail
+                    return detail === "less" ? "The chart where you are is less detailed than others you can download, so this may miss small dangers."
+                         : detail === "none" ? "There's no chart where you are, so this can't warn you." : ""
+                }
                 AlarmSetting {
                     key: "boat.look_ahead"
-                    note: alarmsPage.noCharts
+                    note: alarmsPage.noCharts || alarmsPage.aheadCharts
                     values: page.valueText("boat.look_ahead_minutes") + " ahead, "
                             + page.valueText("boat.look_ahead_width") + " either side"
                     adjust: ["boat.look_ahead_minutes", "boat.look_ahead_width"]

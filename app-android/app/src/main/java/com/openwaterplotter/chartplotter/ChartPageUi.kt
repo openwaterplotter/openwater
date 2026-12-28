@@ -43,7 +43,8 @@ internal fun ChartPageUi(
     helm: (@Composable (Modifier, Boolean) -> Unit)?, askedCard: (@Composable () -> Unit)?,
     timeBar: @Composable (Boolean, Boolean) -> Unit, alarms: (@Composable () -> Unit)?,
     send: (JSONObject) -> Unit, onMapTap: (LatLng, Int, Int) -> Unit, closeCard: () -> Unit,
-    bannerAction: () -> Unit, answerOffer: (Boolean) -> Unit, windUsed: (() -> JSONObject?) -> Unit,
+    bannerAction: () -> Unit, answerOffer: (Boolean) -> Unit, chartsAround: (Double, Double) -> Unit,
+    windUsed: (() -> JSONObject?) -> Unit,
     openCharts: () -> Unit, pressMob: () -> Unit,
 ) {
     val settings by feed::settings
@@ -56,6 +57,7 @@ internal fun ChartPageUi(
     val route by feed::route
     val plan by feed::plan
     val boat by feed::boat
+    val ahead by feed::ahead
     val map by mapState::map
     var following by mapState::following
     var coveredNow by mapState::coveredNow
@@ -120,6 +122,13 @@ internal fun ChartPageUi(
             // A new area is an offer for another place (not each mile on through the same one).
             val id = "offer:" + offer.optLong("area")
             add(DrawerMessage("offer", id, listOf(id)) { ChartOfferRow(offer, answerOffer) })
+        }
+        // Not under the offer, which says the same, nor while charts download.
+        aheadChartsWords(ahead)?.takeIf { mob == null && offer == null && charts.isNull("job") }?.let { words ->
+            val at = ahead?.optJSONObject("charts")?.optJSONArray("download")
+            add(DrawerMessage("ahead-charts", words) {
+                AheadChartsRow(words, at?.let { { chartsAround(it.optDouble(0), it.optDouble(1)) } })
+            })
         }
         charts.optJSONObject("job")?.let { job ->
             add(DrawerMessage("charts", "charts:" + job.optString("kind")) {

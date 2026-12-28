@@ -1442,21 +1442,23 @@ Window {
     }
     readonly property var offer: chartsState.offer || null
     readonly property bool offerShown: !!offer && !bench && !mobOn && shownChart.startDone && chartRoomy && !bannerShown
-    // "Yes" downloads at once, the progress in the chip at the top: the
-    // charts around the spot, as the chart manager would offer them for this view (what's on
-    // the screen, at most 100 × 100 nm), centred on the spot (the boat may be off screen).
     function answerOffer(yes) {
         const o = offer
         core.chartsOfferDismiss()
-        if (!yes || !o) return
+        if (yes && o) downloadChartsAround(o.lat, o.lon)
+    }
+    // Downloads at once, the progress in the chip at the top: the
+    // charts around the spot, as the chart manager would offer them for this view (what's on
+    // the screen, at most 100 × 100 nm), centred on the spot (the boat may be off screen).
+    function downloadChartsAround(lat, lon) {
         const corners = [[0, 0], [map.width, 0], [0, map.height], [map.width, map.height]]
             .map(c => shownChart.screenToLatLon(c[0], c[1]))
         const lats = corners.map(c => c[0]), lons = corners.map(c => c[1])
-        const cos = Math.cos(o.lat * Math.PI / 180)
+        const cos = Math.cos(lat * Math.PI / 180)
         const ns = Math.min(100, (Math.max(...lats) - Math.min(...lats)) * 60)
         const ew = Math.min(100, (Math.max(...lons) - Math.min(...lons)) * 60 * cos)
         const halfLat = ns / 2 / 60, halfLon = ew / 2 / 60 / Math.max(0.01, cos)
-        core.chartsSetArea(o.lon - halfLon, o.lat - halfLat, o.lon + halfLon, o.lat + halfLat)
+        core.chartsSetArea(lon - halfLon, lat - halfLat, lon + halfLon, lat + halfLat)
         core.chartsGet()
     }
     // More detailed charts here (ChartOffer.qml).
@@ -1484,8 +1486,28 @@ Window {
         maxWidth: topLane.width - 24
         onClicked: charts.open()
     }
-    // The room it takes from the messages below it.
-    readonly property real jobShift: chartStatus.visible ? chartStatus.anchors.topMargin + chartStatus.height + 8 - messagesTop : 0
+    // Dangers ahead on a less detailed chart than there is, or none (AheadCharts.qml), in the same
+    // place: not while charts download, nor under a message that asks for them. A warning says it
+    // on its own card.
+    AheadCharts {
+        id: aheadCharts
+        charts: window.ahead.charts || null
+        visible: window.aheadShown && window.chartRoomy && !!charts && !window.chartsState.job
+                 && !window.bannerShown && !window.offerShown && !window.mobOn
+                 && !aheadCard.visible && !mobBanner.visible && !shipAlarmCard.visible
+        z: 3
+        anchors { top: chartArea.top; horizontalCenter: topLane.horizontalCenter; topMargin: chartStatus.anchors.topMargin }
+        maxWidth: topLane.width - 24
+        onDownload: (lat, lon) => window.downloadChartsAround(lat, lon)
+    }
+    // The room these take from the messages below them.
+    readonly property real jobShift: {
+        const chip = chartStatus.visible ? chartStatus : aheadCharts.visible ? aheadCharts : null
+        return chip ? chip.anchors.topMargin + chip.height + 8 - messagesTop : 0
+    }
+    // How far down the chart's north marker keeps clear of what's at the top middle. The other
+    // messages pass over it, but this one may stay for hours.
+    readonly property real northShift: aheadCharts.visible ? aheadCharts.anchors.topMargin + aheadCharts.height : routeBarShift
 
     // The chart manager, over the map. Opening it stops following the boat, so the area
     // stays put while it's edited.

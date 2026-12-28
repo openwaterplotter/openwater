@@ -38,6 +38,12 @@ impl Corridor {
         Frame::new(self.boat).pos((x, y))
     }
 
+    /// Points along its middle, from the boat to the far end, evenly spaced.
+    pub fn middle<const N: usize>(&self) -> [Pos; N] {
+        let steps = N.saturating_sub(1).max(1) as f64;
+        std::array::from_fn(|i| self.position(self.length_m * i as f64 / steps, 0.0))
+    }
+
     /// Its four corners: near port, far port, far starboard, near starboard.
     pub fn corners(&self) -> [Pos; 4] {
         let (l, w) = (self.length_m, self.half_width_m);
@@ -1005,6 +1011,11 @@ mod tests {
         let h = hazards(&objects, &east, DEEP);
         assert_eq!(h.len(), 1);
         assert!((h[0].along_m - 300.0).abs() < 1.0 && h[0].across_m.abs() < 1.0);
+        // Its middle: from the boat, due east, to the far end.
+        let [near, half, far] = east.middle();
+        let along = |p| east.local(p);
+        assert!(along(near).0.abs() < 0.1 && (along(far).0 - 1000.0).abs() < 1.0);
+        assert!((along(half).0 - 500.0).abs() < 1.0 && along(half).1.abs() < 1.0);
         let b = east.bounds();
         assert!(b[0] <= BOAT.lon + 1e-12 && b[2] > at(0.0, 999.0).lon);
     }

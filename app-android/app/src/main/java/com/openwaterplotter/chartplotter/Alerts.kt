@@ -103,6 +103,19 @@ internal fun alarmNotice(
 internal fun aheadWords(ahead: JSONObject?): String? =
     ahead?.takeIf { it.optBoolean("active") && it.optBoolean("alert") }?.text("warning")
 
+/** Under the warning, where the chart shows less than another to be had, or null. */
+internal fun aheadLess(ahead: JSONObject?): String? =
+    "Less detailed chart here: there may be more".takeIf { ahead?.optJSONObject("charts")?.optString("detail") == "less" }
+
+/**
+ * What the drawer says while the dangers ahead are looked for on a less detailed chart than there
+ * is, or where nothing is charted, or null. On the red card while there's a warning.
+ */
+internal fun aheadChartsWords(ahead: JSONObject?): String? =
+    ahead?.takeIf { it.optBoolean("active") && aheadWords(it) == null }?.optJSONObject("charts")?.let {
+        if (it.optString("detail") == "none") "Dangers ahead: no chart here" else "Dangers ahead: less detailed chart here"
+    }
+
 /**
  * The alarms on the Chart page: red, at the top of the drawer, until dealt
  * with, whatever else the drawer shows under them. Show: what it is, on the chart.
@@ -118,7 +131,7 @@ internal fun AlarmPanel(
 ) {
     Column(Modifier.fillMaxWidth().background(LookRedFill)) {
         aheadWords(ahead)?.let { words ->
-            AlarmBlock(words) {
+            AlarmBlock(words, aheadLess(ahead)) {
                 if (onAheadShow != null) DrawerButton("Show", ButtonLook.OutlineOnRed, onAheadShow, Modifier.weight(1f), fill = true)
                 if (ahead?.optBoolean("sounding") == true) DrawerButton("Silence", ButtonLook.OnRed, onSilence, Modifier.weight(1f), fill = true)
                 if (ahead?.optBoolean("can_ack") == true) DrawerButton("OK", ButtonLook.OnRed, onAheadAck, Modifier.weight(1f), fill = true)
@@ -132,11 +145,14 @@ internal fun AlarmPanel(
 }
 
 @Composable
-private fun AlarmBlock(words: String, buttons: @Composable RowScope.() -> Unit) {
+private fun AlarmBlock(words: String, sub: String? = null, buttons: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             RowIcon(AppIcons.Warn, LookAlarmInk, 32.dp)
-            Text(words, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LookAlarmInk)
+            Column {
+                Text(words, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LookAlarmInk)
+                if (sub != null) Text(sub, style = MaterialTheme.typography.bodyMedium, color = LookAlarmInk)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
     }
@@ -191,6 +207,19 @@ internal fun ChartOfferRow(offer: JSONObject, onAnswer: (Boolean) -> Unit) {
     ) {
         DrawerButton("Download", ButtonLook.Tonal, { onAnswer(true) })
     }
+}
+
+/**
+ * [aheadChartsWords], with Download where there's a better chart to be had. No way to close it:
+ * with no warning on the screen, nothing else says that small dangers may be missing.
+ */
+@Composable
+internal fun AheadChartsRow(words: String, onDownload: (() -> Unit)?) {
+    DrawerRow(
+        words,
+        icon = { RowIcon(AppIcons.Chart, tc(0xFFEA580C)) },
+        actions = onDownload?.let { { DrawerButton("Download", ButtonLook.Tonal, it) } },
+    )
 }
 
 // ---- Watched ships: ticked on their card, they're bracketed on the chart

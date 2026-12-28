@@ -146,23 +146,41 @@ impl Here {
 
 /// See [`Here`].
 pub fn charts_here(catalogue: &[CatalogueCell], installed: &[InstalledCell], p: Pos) -> Here {
-    let mut here = Here {
-        installed_band: 0,
-        available_band: 0,
-    };
+    let [here] = charts_at(catalogue, installed, [p]);
+    here
+}
+
+/// [`charts_here`] for several positions, in one walk through the catalogue.
+pub fn charts_at<const N: usize>(
+    catalogue: &[CatalogueCell],
+    installed: &[InstalledCell],
+    at: [Pos; N],
+) -> [Here; N] {
+    let mut spots = at.map(|p| {
+        let none = Here {
+            installed_band: 0,
+            available_band: 0,
+        };
+        (p, none)
+    });
     let by_name = installed_by_name(installed);
-    for c in catalogue
-        .iter()
-        .filter(|c| c.status == CellStatus::Active)
-        .filter(|c| c.covers(p))
-    {
-        if by_name.contains_key(&(c.source, c.name.as_str())) {
-            here.installed_band = here.installed_band.max(c.band);
-        } else {
-            here.available_band = here.available_band.max(c.band);
+    for c in catalogue.iter().filter(|c| c.status == CellStatus::Active) {
+        let mut is_installed = None;
+        for (p, here) in &mut spots {
+            if !c.covers(*p) {
+                continue;
+            }
+            let installed = *is_installed
+                .get_or_insert_with(|| by_name.contains_key(&(c.source, c.name.as_str())));
+            let band = if installed {
+                &mut here.installed_band
+            } else {
+                &mut here.available_band
+            };
+            *band = (*band).max(c.band);
         }
     }
-    here
+    spots.map(|(_, here)| here)
 }
 
 #[cfg(test)]
@@ -200,6 +218,15 @@ mod tests {
         // The harbour chart: nothing more detailed to get.
         let harbour = [installed("US5SEAGK", 1, 0)];
         assert!(!charts_here(&catalogue, &harbour, shilshole).more_available());
+        // Several spots at once, each its own answer.
+        let open_coast = Pos {
+            lon: -124.9,
+            lat: 48.2,
+        };
+        assert_eq!(
+            charts_at(&catalogue, &coastal, [shilshole, open_coast]),
+            [here, charts_here(&catalogue, &coastal, open_coast)]
+        );
         // Kansas: no charts, none to get.
         let kansas = Pos {
             lon: -98.0,

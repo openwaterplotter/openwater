@@ -1,6 +1,7 @@
 // Dangers ahead (FR-NAV-012): the nearest one not acknowledged, in plain words, with a countdown
 // and OK when it may be acknowledged (not close and straight ahead: the core says). A tap on the
-// words shows what it is (the tap card). Main.qml places it at the top of the page.
+// words shows what it is (the tap card). Under them, where the chart shows less than another to be
+// had, a line that there may be more. Main.qml places it at the top of the page.
 import QtQuick
 
 Rectangle {
@@ -8,7 +9,7 @@ Rectangle {
     // Main.qml: the core's ahead state (ahead, aheadNow, countdown) and explainSpot.
     required property var app
 
-    height: Math.max(56, aheadText.implicitHeight + 20)
+    height: Math.max(56, aheadWords.height + 20)
     radius: 12
     color: Theme.alarmFill
     Text {
@@ -18,15 +19,27 @@ Rectangle {
         font.pixelSize: 20
         color: Theme.alarmInk
     }
-    Text {
-        id: aheadText
+    Column {
+        id: aheadWords
         anchors { left: aheadIcon.right; leftMargin: 10; right: aheadButtons.left; rightMargin: 10
                   verticalCenter: parent.verticalCenter }
-        wrapMode: Text.WordWrap
-        text: aheadCard.app.ahead.warning || ""
-        font.pixelSize: 17
-        font.bold: true
-        color: Theme.alarmInk
+        spacing: 2
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: aheadCard.app.ahead.warning || ""
+            font.pixelSize: 17
+            font.bold: true
+            color: Theme.alarmInk
+        }
+        Text {
+            width: parent.width
+            visible: (aheadCard.app.ahead.charts || {}).detail === "less"
+            wrapMode: Text.WordWrap
+            text: "Less detailed chart here: there may be more"
+            font.pixelSize: 14
+            color: Theme.alarmInk
+        }
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: {
