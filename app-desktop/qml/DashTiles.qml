@@ -158,6 +158,7 @@ QtObject {
     readonly property Component windTile: Component {
         WindTile {
             property var tile
+            markRoom: tile ? tile.markRoom : 0
             // Apparent wind, or true (the other is the marker and the small line), or both at once.
             readonly property bool useTrue: !!tile && tile.tsource === "true"
             readonly property bool useBoth: !!tile && tile.tsource === "both"
@@ -250,6 +251,7 @@ QtObject {
     readonly property Component directionTile: Component {
         DirectionTile {
             property var tile
+            markRoom: tile ? tile.markRoom : 0
             readonly property string tilePath: tile ? tile.path : ""
             readonly property var value: L.averaged(page.boatValues.find(v => v.path === tilePath), tile ? tile.taverage : 0)
             readonly property var second: tile && tile.talso

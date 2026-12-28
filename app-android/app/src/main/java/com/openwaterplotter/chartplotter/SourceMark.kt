@@ -56,6 +56,26 @@ internal fun markOf(values: List<JSONObject?>): String {
 /** Room (dp) a tile keeps free at the right of its bottom line, for the mark in its corner. */
 internal val LocalMarkRoom = compositionLocalOf { 0f }
 
+/** Where a drawing goes in its tile: its scale, and its top left corner. */
+internal data class ArtPlace(val k: Float, val x: Float, val y: Float)
+
+/**
+ * The place of a drawing of `size` in a w x h area: as large as fits, centered. The area's bottom
+ * right corner may have the mark in it, `room` square: a drawing with one of its `ends` (the right
+ * and bottom of its texts) there is fitted beside the mark or above it, whichever leaves it larger.
+ */
+internal fun artPlace(size: Pair<Float, Float>, ends: List<Pair<Float, Float>>, w: Float, h: Float, room: Float): ArtPlace {
+    fun into(aw: Float, ah: Float): ArtPlace {
+        val k = minOf(aw / size.first, ah / size.second)
+        return ArtPlace(k, (aw - size.first * k) / 2, (ah - size.second * k) / 2)
+    }
+    val at = into(w, h)
+    if (room <= 0f || ends.none { (right, bottom) -> at.x + right * at.k > w - room && at.y + bottom * at.k > h - room }) return at
+    val above = into(w, h - room)
+    val beside = into(w - room, h)
+    return if (above.k >= beside.k) above else beside
+}
+
 internal fun sourceIcon(origin: String): ImageVector = when (origin) {
     "openwater" -> AppIcons.Calculator
     "signalk" -> AppIcons.Server

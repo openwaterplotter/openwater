@@ -274,6 +274,28 @@ TestCase {
         compare(E.timeLeft(-5), "")
     }
 
+    function test_a_wind_drawing_keeps_clear_of_the_mark_in_its_corner() {
+        const room = 24
+        for (const art of [[W.SIZES, W.ENDS], [D.SIZES, D.ENDS], [{ "rose": D.SIZES.rose }, { "rose": D.ROSE_ALSO_ENDS }]]) {
+            for (const look in art[0]) {
+                const size = art[0][look], ends = art[1][look]
+                // Tiles of every shape, from tall to wide.
+                for (let w = 80; w <= 600; w += 20) for (let h = 60; h <= 400; h += 20) {
+                    const f = W.fit(size, ends, w, h, room)
+                    for (const e of ends)
+                        verify(f.x + e[0] * f.k <= w - room + 0.01 || f.y + e[1] * f.k <= h - room + 0.01, `${look} ${w}x${h}`)
+                    verify(f.x >= -0.01 && f.y >= -0.01 && f.x + size[0] * f.k <= w + 0.01 && f.y + size[1] * f.k <= h + 0.01)
+                }
+            }
+        }
+        // Clear of it already, or no mark: as large as fits, in the middle.
+        compare(W.fit([100, 100], [[90, 90]], 300, 100, room), { "k": 1, "x": 100, "y": 0 })
+        compare(W.fit([100, 100], [[90, 90]], 100, 100, 0), { "k": 1, "x": 0, "y": 0 })
+        // In the way: above it where the tile is tall, beside it where it's wide.
+        compare(W.fit([100, 100], [[90, 90]], 100, 110, room).k, 0.86)
+        compare(W.fit([100, 100], [[90, 90]], 110, 100, room).x, 0)
+    }
+
     // The sun path and day-and-night tiles.
     function test_sun_path_for_the_day_and_its_light() {
         // A made-up day: the sun every hour from midnight, up from 06:00 to 18:00, 60° at noon.

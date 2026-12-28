@@ -149,26 +149,33 @@ internal fun WindTile(name: String, shape: String, d: WindData, palette: String,
             note, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
             fontSize = with(density) { (nameSize * 0.75f).coerceAtLeast(12f).dp.toSp() }, color = tcIn(0xFF5B6670, palette),
         )
-        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { WindArt(this, measurer, d).paint(shape) }
+        val markRoom = LocalMarkRoom.current
+        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { WindArt(this, measurer, d, markRoom.dp.toPx()).paint(shape) }
     }
 }
 
 /** The drawings, in the mockups' coordinates (the desktop's WindArt.js), scaled to fit. */
-private class WindArt(val g: DrawScope, val measurer: TextMeasurer, val d: WindData) {
+private class WindArt(val g: DrawScope, val measurer: TextMeasurer, val d: WindData, val markRoom: Float) {
     fun paint(shape: String) {
         val sizes = mapOf(
             "dial" to (260f to 260f), "boat" to (260f to 270f), "half" to (400f to 210f), "strip" to (520f to 130f),
             "big" to (260f to 260f), "mini" to (130f to 130f),
         )
+        // Where each look comes nearest its bottom right corner: the right and bottom ends of its
+        // texts and rings (artPlace).
+        val ends = mapOf(
+            "dial" to listOf(208f to 208f), "boat" to listOf(244f to 256f, 190f to 267f),
+            "half" to listOf(380f to 66f, 342f to 207f), "strip" to listOf(490f to 56f, 470f to 130f),
+            "big" to listOf(212f to 212f), "mini" to listOf(122f to 120f),
+        )
         var s = if (shape in sizes) shape else "dial"
         // A dial in a small area is the mini.
         if (s == "dial" && min(g.size.width, g.size.height) / g.density < 120) s = "mini"
-        val (w, h) = sizes.getValue(s)
-        val k = min(g.size.width / w, g.size.height / h)
-        if (k <= 0f) return
+        val at = artPlace(sizes.getValue(s), ends.getValue(s), g.size.width, g.size.height, markRoom)
+        if (at.k <= 0f) return
         g.withTransform({
-            translate((g.size.width - w * k) / 2, (g.size.height - h * k) / 2)
-            scale(k, k, Offset.Zero)
+            translate(at.x, at.y)
+            scale(at.k, at.k, Offset.Zero)
         }) {
             when (s) {
                 "boat" -> boat()

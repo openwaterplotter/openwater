@@ -405,19 +405,20 @@ impl Store {
             .collect();
         for (path, n) in wind::work_out(&self.own.wind_inputs(now)) {
             // One of its inputs has stopped: the others would go on moving a wind marked as not
-            // updating.
+            // updating. The last one stands, unless one sent since then does.
             let x = if n.fresh {
-                Some(n.x)
+                n.x
             } else {
-                self.own.last_wind.get(path).copied()
+                let sent = self.own.number(&Path::from(path.to_string()));
+                match self.own.last_wind.get(path) {
+                    Some(&(x, at)) if sent.is_none_or(|s| s.at <= at) => x,
+                    _ => continue,
+                }
             };
-            if x.is_none() {
-                continue;
-            }
             out.retain(|v| v.path != path);
             out.push(BoatValue {
                 stale: !n.fresh,
-                ..BoatValue::worked_out(path, x, n.how)
+                ..BoatValue::worked_out(path, Some(x), n.how)
             });
         }
         wind::mark_true_wind(&mut out);
@@ -660,8 +661,9 @@ struct Vessel {
     paths: BTreeMap<Path, Reading<signalk::Value>>,
     /// Each one's `Update::label`; empty for a value worked out here.
     labels: BTreeMap<Path, String>,
-    /// Each wind worked out here (wind.rs) as it last was with all it needs fresh, by path.
-    last_wind: BTreeMap<&'static str, f64>,
+    /// Each wind worked out here (wind.rs) as it last was with all it needs fresh, and when that
+    /// was, by path. Not kept up while the wind is sent.
+    last_wind: BTreeMap<&'static str, (f64, Instant)>,
     /// The last course seen while moving (FR-GPS-011), radians: used to orient the boat when
     /// it stops.
     last_good_cog: Option<Reading<f64>>,
@@ -1021,7 +1023,7 @@ impl Vessel {
     fn keep_wind(&mut self, now: Instant) {
         for (path, n) in wind::work_out(&self.wind_inputs(now)) {
             if n.fresh {
-                self.last_wind.insert(path, n.x);
+                self.last_wind.insert(path, (n.x, n.at));
             }
         }
     }
@@ -2226,6 +2228,24 @@ mod tests {
         send(&mut v, FIRST, "c1.VW", &[(STW, 3.0)], start);
         send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 8.0)], after(60));
         assert!(v.boat_values(after(60)).iter().all(|b| b.path != TWS));
+    }
+
+    #[test]
+    fn a_wind_sent_after_ours_isnt_replaced_by_an_old_one_of_ours() {
+        let start = Instant::now();
+        let after = |s: u64| start + Duration::from_secs(s);
+        let mut v = Store::default();
+        // Ours for a moment, until the instrument's true wind comes, and goes on for an hour.
+        send(&mut v, FIRST, "c1.VW", &[(STW, 3.0)], start);
+        send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 8.0)], start);
+        assert!(close(value_at(&v, TWS, start).value.as_f64().unwrap(), 5.0));
+        send(&mut v, FIRST, "c1.WI", &[(TWS, 9.0)], after(3600));
+        // Everything stops, the true wind first.
+        let felt = [(AWA, 0.0), (AWS, 12.0), (STW, 3.0)];
+        send(&mut v, FIRST, "c1.II", &felt, after(3601));
+        let last = value_at(&v, TWS, after(3700));
+        assert_eq!((last.value.as_f64(), last.stale), (Some(9.0), true));
+        assert_eq!(last.origin, Origin::Instruments);
     }
 
     #[test]

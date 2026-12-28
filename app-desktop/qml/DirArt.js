@@ -38,18 +38,23 @@ function alsoText(d) {
 
 var SIZES = { "card": [260, 260], "rose": [260, 260], "big": [260, 240], "tape": [520, 110], "mini": [130, 130] }
 
-// Draws `shape` in a w x h area: scaled to fit and centered. A card or rose in a small area (under
-// about 2.5 cm) is the mini.
-function paint(ctx, w, h, shape, d) {
+// Where each look comes nearest its bottom right corner, as WindArt.js's.
+var ENDS = { "card": [[208, 212]], "rose": [[175, 256]], "big": [[215, 219]], "tape": [[500, 40], [520, 102]],
+             "mini": [[105, 125]] }
+// The rose's with a second direction, written in that corner.
+var ROSE_ALSO_ENDS = [[230, 255]]
+
+// Draws `shape` in a w x h area, clear of a mark in its corner (WindArt.js's `fit`). A card or rose
+// in a small area (under about 2.5 cm) is the mini.
+function paint(ctx, w, h, shape, d, room) {
     ctx.reset()
     var s = SIZES[shape] ? shape : "rose"
     if ((s === "card" || s === "rose") && Math.min(w, h) < 90) s = "mini"
-    var size = SIZES[s]
-    var k = Math.min(w / size[0], h / size[1])
-    if (!(k > 0)) return
+    var f = W.fit(SIZES[s], s === "rose" && alsoText(d) ? ROSE_ALSO_ENDS : ENDS[s], w, h, room || 0)
+    if (!(f.k > 0)) return
     ctx.save()
-    ctx.translate((w - size[0] * k) / 2, (h - size[1] * k) / 2)
-    ctx.scale(k, k)
+    ctx.translate(f.x, f.y)
+    ctx.scale(f.k, f.k)
     DRAW[s](ctx, d)
     ctx.restore()
 }
