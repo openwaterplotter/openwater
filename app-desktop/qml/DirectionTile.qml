@@ -21,6 +21,8 @@ Rectangle {
     property string palette: "day"
     property string layout: "standard"
     property string labelAlign: "center"
+    // Room for the mark in its bottom right corner, which says who gave the value; 0: none.
+    property real markRoom: 0
 
     readonly property bool far: layout === "far"
     function c(day) { return Theme.at(day, palette, false) }
@@ -62,8 +64,8 @@ Rectangle {
                      "line": String(tile.c("#d5dbe0")), "accent": String(tile.k("#ea580c")),
                      "water": String(tile.c("#0b6fa4")), "tile": String(tile.c("#ffffff")) }
         })
-        readonly property string key: JSON.stringify([data, tile.shape, width, height])
+        readonly property string key: JSON.stringify([data, tile.shape, width, height, tile.markRoom])
         onKeyChanged: requestPaint()
-        onPaint: Art.paint(getContext("2d"), width, height, tile.shape, data)
+        onPaint: Art.paint(getContext("2d"), width, height, tile.shape, data, tile.markRoom)
     }
 }

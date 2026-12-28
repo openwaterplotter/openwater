@@ -224,6 +224,18 @@ pub fn about(path: &str) -> Option<&'static str> {
     })
 }
 
+/// What a value of the store's own making was worked out from (`Vessel::apply`; the wind's say
+/// it themselves). None: nothing to add.
+pub fn how(path: &str) -> Option<&'static str> {
+    match path {
+        "navigation.headingTrue" => Some("from the magnetic heading and variation"),
+        "navigation.speedOverGround" | "navigation.courseOverGroundTrue" => {
+            Some("from GPS positions")
+        }
+        _ => None,
+    }
+}
+
 /// Paths from the Signal K specification we name ourselves.
 fn known(path: &str) -> Option<(&'static str, Kind)> {
     use Kind::*;

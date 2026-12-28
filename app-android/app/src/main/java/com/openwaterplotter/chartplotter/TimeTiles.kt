@@ -209,7 +209,7 @@ internal fun SunPathTile(t: JSONObject, feed: DashFeed, palette: String, far: Bo
         TileLabel(t.optString("label").ifEmpty { "Sun path" }, palette, far, labelAlign,
             if (far) (h * 0.14f).coerceIn(16f, 40f) else (h * 0.1f).coerceIn(13f, 20f))
         if (day.sky == null || s.size < 2) {
-            CenterNote(if (day.sky == null) "Waiting for the boat's position" else "Working out the sun's path…", palette, h)
+            CenterNote(if (day.sky == null) "Waiting for the boat's position" else "Calculating the sun's path…", palette, h)
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(top = 4.dp)) {
@@ -289,7 +289,7 @@ internal fun DayNightTile(t: JSONObject, feed: DashFeed, palette: String, far: B
         TileLabel(t.optString("label").ifEmpty { "Day and night" }, palette, far, labelAlign,
             if (far) (h * 0.14f).coerceIn(16f, 40f) else (h * 0.1f).coerceIn(13f, 20f))
         if (day.sky == null || stretches.isEmpty() || !(day.end > day.start)) {
-            CenterNote(if (day.sky == null) "Waiting for the boat's position" else "Working out the day…", palette, h)
+            CenterNote(if (day.sky == null) "Waiting for the boat's position" else "Calculating the day…", palette, h)
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(top = 2.dp)) {

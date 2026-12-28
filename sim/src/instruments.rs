@@ -147,6 +147,18 @@ const DEG: f64 = PI / 180.0;
 const MASTHEAD: f64 = 14.0;
 use Quantity as Q;
 
+/// Who sends the true wind (FR-DAT-015): the instruments; the Signal K server, which works it
+/// out, so none over NMEA; or nobody, and the plotter is left to work it out from the apparent.
+const TRUE_WIND: &str = "wind.trueSource";
+const TRUE_WIND_PATHS: [&str; 6] = [
+    "environment.wind.directionTrue",
+    "environment.wind.directionMagnetic",
+    "environment.wind.speedOverGround",
+    "environment.wind.angleTrueGround",
+    "environment.wind.speedTrue",
+    "environment.wind.angleTrueWater",
+];
+
 /// Every slider.
 #[rustfmt::skip]
 pub const SPECS: &[Spec] = &[
@@ -242,6 +254,8 @@ pub const SPECS: &[Spec] = &[
     spec("environment.inside.engineRoom.temperature", "weather", "Engine room temperature", Q::Temperature, (C0 - 10.0, C0 + 80.0, 0.5), C0 + 30.0, 0.1),
     spec("environment.inside.refrigerator.temperature", "weather", "Fridge", Q::Temperature, (C0 - 20.0, C0 + 25.0, 0.5), C0 + 4.0, 0.1),
     spec("environment.inside.freezer.temperature", "weather", "Freezer", Q::Temperature, (C0 - 30.0, C0 + 10.0, 0.5), C0 - 18.0, 0.1),
+    // Last, though it's shown with the wind: each slider's wobble comes from its place here.
+    choice(input(spec(TRUE_WIND, "wind", "True wind", Q::Choice, (0.0, 2.0, 1.0), 0.0, 0.0)), &["From instruments", "From Signal K", "Not sent"]),
 ];
 
 /// The ways chartsim sends data (FR-SIM-002, FR-SIM-003, FR-SIM-004).
@@ -862,11 +876,29 @@ impl Instruments {
         !off.contains(&group)
     }
 
+    /// What of `readings` the instruments send: without the true wind, where that's the Signal K
+    /// server's or nobody's.
+    pub fn measured(&self, readings: &[(String, Value)]) -> Vec<(String, Value)> {
+        let all = self.value(TRUE_WIND) < 0.5;
+        readings
+            .iter()
+            .filter(|(p, _)| all || !TRUE_WIND_PATHS.contains(&p.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the Signal K server gives `path` as worked out by its derived-data plugin.
+    pub fn derived(&self, path: &str) -> bool {
+        self.value(TRUE_WIND).round() == 1.0 && TRUE_WIND_PATHS.contains(&path)
+    }
+
     /// What of `readings` goes out over Signal K, kept for the page.
     pub fn signalk_values(&mut self, readings: &[(String, Value)]) -> Vec<(String, Value)> {
+        let nobody = self.value(TRUE_WIND) > 1.5;
         let sent: Vec<(String, Value)> = readings
             .iter()
             .filter(|(p, _)| self.sends(Protocol::Signalk, group_of(p)))
+            .filter(|(p, _)| !(nobody && TRUE_WIND_PATHS.contains(&p.as_str())))
             .cloned()
             .collect();
         self.last_sent.clone_from(&sent);
@@ -1466,6 +1498,38 @@ mod tests {
         assert!((8.0..9.5).contains(&low), "{low}");
         assert!((14.5..16.0).contains(&high), "{high}");
         assert!((sum / 1000.0 - 12.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn the_true_wind_from_whoever_sends_it() {
+        let mut i = still();
+        let readings = i.values(&boat(0.0, 5.0));
+        let sent = |i: &mut Instruments| {
+            let has =
+                |v: &[(String, Value)]| v.iter().any(|(p, _)| p == "environment.wind.speedTrue");
+            let (measured, signalk) = (i.measured(&readings), i.signalk_values(&readings));
+            assert!(
+                measured
+                    .iter()
+                    .any(|(p, _)| p == "environment.wind.speedApparent")
+            );
+            (
+                has(&measured),
+                has(&signalk),
+                i.derived("environment.wind.speedTrue"),
+            )
+        };
+        assert_eq!(sent(&mut i), (true, true, false));
+        let mut choose = |n: f64| {
+            i.apply(Command::SetInstrument {
+                id: TRUE_WIND.into(),
+                value: Some(n),
+                wobble: None,
+            });
+            sent(&mut i)
+        };
+        assert_eq!(choose(1.0), (false, true, true));
+        assert_eq!(choose(2.0), (false, false, false));
     }
 
     #[test]

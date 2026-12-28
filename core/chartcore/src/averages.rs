@@ -12,18 +12,20 @@
 use crate::graphs;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
-use vessel::{BoatValue, describe::Kind};
+use vessel::{BoatValue, Origin, describe::Kind};
 
 /// The seconds a tile may average over (its `average`; none or 0 is off).
 pub const SECONDS: [u32; 3] = [5, 10, 30];
 
-/// What a wind tile shows, whichever wind and look are chosen: the other wind is a marker on it.
-const WIND: [&str; 5] = [
+/// What a wind tile shows, whichever wind and look are chosen: the other wind is a marker on it,
+/// and the true one is over the water or the ground, whichever there is.
+const WIND: [&str; 6] = [
     "environment.wind.angleApparent",
     "environment.wind.speedApparent",
     "environment.wind.angleTrueWater",
     "environment.wind.angleTrueGround",
     "environment.wind.speedTrue",
+    "environment.wind.speedOverGround",
 ];
 
 #[derive(Debug, Default)]
@@ -31,6 +33,9 @@ struct Window {
     /// The last seconds' samples, oldest first (SI).
     samples: VecDeque<(Instant, f64)>,
     average: Option<f64>,
+    /// Who gave the samples (FR-DAT-015): an instrument's reading and a value worked out may
+    /// differ, and aren't averaged together.
+    origin: Option<Origin>,
     /// Nothing fresh came at the last look: what comes next has nothing to do with what's kept.
     lost: bool,
 }
@@ -39,14 +44,15 @@ impl Window {
     fn note(&mut self, value: Option<&BoatValue>, seconds: u32, now: Instant) {
         let fresh = value
             .filter(|v| !v.stale)
-            .and_then(|v| v.value.as_f64().map(|x| (x, v.kind)))
+            .and_then(|v| v.value.as_f64().map(|x| (x, v)))
             .filter(|(x, _)| x.is_finite());
-        let Some((x, kind)) = fresh else {
+        let Some((x, v)) = fresh else {
             // The last average stays, for a tile to show as not updating.
             self.lost = true;
             return;
         };
-        if std::mem::take(&mut self.lost) {
+        let changed = self.origin.replace(v.origin) != Some(v.origin);
+        if std::mem::take(&mut self.lost) || changed {
             self.samples.clear();
         }
         self.samples.push_back((now, x));
@@ -56,7 +62,7 @@ impl Window {
         {
             self.samples.pop_front();
         }
-        self.average = Some(average(self.samples.iter().map(|s| s.1), kind));
+        self.average = Some(average(self.samples.iter().map(|s| s.1), v.kind));
     }
 }
 
@@ -157,7 +163,7 @@ mod tests {
     const AWS: &str = "environment.wind.speedApparent";
 
     fn value(path: &str, x: f64) -> BoatValue {
-        BoatValue::worked_out(path, Some(x))
+        BoatValue::worked_out(path, Some(x), None)
     }
 
     fn dashboards(tiles: serde_json::Value) -> serde_json::Value {
@@ -292,6 +298,19 @@ mod tests {
         a.note(Some(&list), &[], start + Duration::from_secs(12));
         let back = run(&mut a, &list, start, (13.0, 14.0), AWS, 30, |_| 9.0);
         assert_eq!(back[0], 9.0);
+    }
+
+    #[test]
+    fn starts_afresh_when_someone_else_gives_the_value() {
+        let (mut a, list, start) = (Averages::default(), wind(30), Instant::now());
+        run(&mut a, &list, start, (0.0, 10.0), AWS, 30, |_| 5.0);
+        let mut v = [BoatValue {
+            origin: Origin::Instruments,
+            ..value(AWS, 9.0)
+        }];
+        a.note(Some(&list), &v, start + Duration::from_secs(10));
+        a.fill(&mut v);
+        assert_eq!(v[0].averages[&30], 9.0);
     }
 
     #[test]

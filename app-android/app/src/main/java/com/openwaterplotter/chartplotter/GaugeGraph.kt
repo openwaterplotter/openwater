@@ -170,6 +170,7 @@ internal fun GaugeTile(
         return if (r == floor(r)) r.toLong().toString() else r.toString()
     }
     val bottomLine = if (stale) "Not updating" else rangeTexts.firstOrNull() ?: ""
+    val markRoom = LocalMarkRoom.current
     Column(Modifier.fillMaxSize().padding((8 + border).dp)) {
         Text(
             name, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -249,7 +250,7 @@ internal fun GaugeTile(
         }
         if (bottomLine.isNotEmpty()) {
             Text(
-                bottomLine, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                bottomLine, Modifier.fillMaxWidth().padding(horizontal = markRoom.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 fontSize = with(density) { (h * 0.07f).coerceIn(11f, 16f).dp.toSp() },
                 color = if (stale) tcIn(0xFF9A3412, palette) else muted,
             )
@@ -271,6 +272,7 @@ internal fun GraphTile(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val points = graphs.ring(path, every)
+    val markRoom = LocalMarkRoom.current
     val gray = tcIn(0xFF9AA3AB, palette)
     val muted = tcIn(0xFF5B6670, palette)
     val ink = if (stale) gray else tcIn(0xFF1B1F24, palette)
@@ -402,7 +404,7 @@ internal fun GraphTile(
             drawText(ago, topLeft = Offset(0f, hh - ago.size.height))
             val end = if (stale) textAt(measurer, "Not updating", small, false, tcIn(0xFF9A3412, palette))
             else textAt(measurer, whenText(-shiftS), small, false, muted)
-            drawText(end, topLeft = Offset(w - end.size.width, hh - end.size.height))
+            drawText(end, topLeft = Offset(w - markRoom.dp.toPx() - end.size.width, hh - end.size.height))
         }
     }
 }

@@ -99,7 +99,7 @@ private fun problemText(p: String): String = when (p) {
     "no_position" -> "The boat's position isn't known yet."
     "no_route" -> "There's no route point to start from."
     "following" -> "Stop following the route first."
-    else -> "No route could be worked out."
+    else -> "No route could be calculated."
 }
 
 /**
@@ -241,7 +241,7 @@ internal fun SuggestDialog(s: JSONObject, units: Units, settings: JSONObject, ro
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                     DrawerButton(if (stuck) "Close" else "Cancel", ButtonLook.Plain, ::close)
                     if (!stuck) {
-                        if (working) DrawerButton("Working it out…", ButtonLook.Tonal, {}, enabled = false)
+                        if (working) DrawerButton("Calculating…", ButtonLook.Tonal, {}, enabled = false)
                         else DrawerButton("Plan route", ButtonLook.Main, {
                             send(
                                 JSONObject().put("cmd", "suggest_route_plan").put("safety_depth", depth).put("mast_height", mast)

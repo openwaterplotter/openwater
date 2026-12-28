@@ -36,6 +36,8 @@ Rectangle {
                                        .map(x => isFinite(x) ? x * scale.factor + scale.offset : NaN)
     // Seconds between samples, for the time across ("last 2 h").
     property int every: 10
+    // Room kept free at the right of the bottom line, for the mark in the tile's corner.
+    property real markRoom: 0
     property bool stale: false
     // The value now: "above" the line, "over" it (the line filled and faint,
     // the number large in front), or "none" (all the room for the line).
@@ -232,7 +234,7 @@ Rectangle {
     }
     Text {
         id: spanLabel
-        anchors { right: parent.right; rightMargin: tile.margin; bottom: parent.bottom; bottomMargin: tile.margin }
+        anchors { right: parent.right; rightMargin: tile.margin + tile.markRoom; bottom: parent.bottom; bottomMargin: tile.margin }
         text: tile.stale ? "Not updating" : tile.whenText(-tile.shiftS)
         font.pixelSize: tile.smallSize
         color: tile.stale ? tile.c("#9a3412") : tile.c("#5b6670")

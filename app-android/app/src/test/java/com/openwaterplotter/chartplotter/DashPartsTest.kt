@@ -58,6 +58,64 @@ class DashPartsTest {
         assertNull(averaged(null, 5))
     }
 
+    /** As the core sends them (wind.rs): the pair marked is the one to show. */
+    private fun wind(ground: Boolean, origin: String): Map<String, JSONObject> {
+        fun v(path: String, kind: String, chosen: Boolean, by: String) = "environment.wind.$path" to
+            JSONObject().put("path", "environment.wind.$path").put("kind", kind).put("value", 1).put("true_wind", chosen).put("origin", by)
+        return mapOf(
+            v("angleApparent", "angle", false, "instruments"), v("speedApparent", "speed", false, "instruments"),
+            v("angleTrueWater", "angle", !ground, origin), v("speedTrue", "speed", !ground, origin),
+            v("angleTrueGround", "angle", ground, origin), v("speedOverGround", "speed", ground, origin),
+        )
+    }
+
+    @Test fun the_true_wind_is_the_cores_choice() {
+        val water = trueWind(wind(false, "instruments"))
+        assertEquals("environment.wind.angleTrueWater", water.angle?.optString("path"))
+        assertEquals(false, water.ground)
+        val ground = trueWind(wind(true, "instruments"))
+        assertEquals("environment.wind.speedOverGround", ground.speed?.optString("path"))
+        assertTrue(ground.ground)
+        assertNull(trueWind(emptyMap()).speed)
+        assertEquals(false, trueWind(emptyMap()).ground)
+    }
+
+    @Test fun a_tile_is_marked_only_for_what_was_worked_out() {
+        fun mark(values: Map<String, JSONObject>, tile: String) = markOf(markedValues(JSONObject(tile), values))
+        for (by in listOf("openwater", "signalk")) {
+            val v = wind(false, by)
+            assertEquals(by, mark(v, """{"type":"wind","source":"true"}"""))
+            assertEquals(by, mark(v, """{"type":"wind","source":"both"}"""))
+            assertEquals(by, mark(v, """{"type":"wind","shape":"compass"}"""))
+            // The other wind, small beside the tile's own, isn't what the mark is about.
+            assertEquals("", mark(v, """{"type":"wind","source":"apparent"}"""))
+            assertEquals(by, mark(v, """{"type":"number","path":"environment.wind.speedTrue"}"""))
+            assertEquals("", mark(v, """{"type":"number","path":"environment.wind.speedApparent"}"""))
+        }
+        assertEquals("", mark(wind(false, "instruments"), """{"type":"wind","source":"true"}"""))
+        // Nothing to show, nothing to mark: not sent, or empty.
+        assertEquals("", mark(emptyMap(), """{"type":"number","path":"environment.wind.speedTrue"}"""))
+        assertEquals("", markOf(listOf(JSONObject().put("value", JSONObject.NULL).put("origin", "openwater"))))
+    }
+
+    @Test fun a_drawing_keeps_clear_of_the_mark_in_its_corner() {
+        val room = 24f
+        // The boat look's, with its speeds in that corner.
+        val size = 260f to 270f
+        val ends = listOf(244f to 256f, 190f to 267f)
+        for (w in 80..600 step 20) for (h in 60..400 step 20) {
+            val at = artPlace(size, ends, w.toFloat(), h.toFloat(), room)
+            for ((right, bottom) in ends) {
+                assertTrue("$w x $h", at.x + right * at.k <= w - room + 0.01f || at.y + bottom * at.k <= h - room + 0.01f)
+            }
+            assertTrue(at.x + size.first * at.k <= w + 0.01f && at.y + size.second * at.k <= h + 0.01f)
+        }
+        // Clear of it already, or no mark: as large as fits, in the middle.
+        val square = 100f to 100f
+        assertEquals(ArtPlace(1f, 100f, 0f), artPlace(square, listOf(90f to 90f), 300f, 100f, room))
+        assertEquals(ArtPlace(1f, 0f, 0f), artPlace(square, listOf(90f to 90f), 100f, 100f, 0f))
+    }
+
     @Test fun a_tile_averages_over_seconds_the_core_knows() {
         assertEquals(0, JSONObject("{}").averageSeconds())
         assertEquals(10, JSONObject("""{"average":10}""").averageSeconds())

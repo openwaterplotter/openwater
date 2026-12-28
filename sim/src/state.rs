@@ -294,6 +294,7 @@ impl Sim {
         let boat = self.boat();
         let readings = self.instruments.values(&boat);
         let notices = self.instruments.notices();
+        let measured = self.instruments.measured(&readings);
         // The switches first, as plain values: `self` is changed below.
         let on = |p, g| self.instruments.sends(p, g);
         let (nav_0183, ships_0183) = (
@@ -311,7 +312,7 @@ impl Sim {
             lines = sentences::all(&self.vessel, date, time, self.variation_deg);
         }
         lines.extend(sentences::instruments(
-            &readings,
+            &measured,
             &notices,
             &self.instruments,
             time,
@@ -330,7 +331,7 @@ impl Sim {
         let ais_2000: &[ais::Message] = if ships_2000 { &ais_messages } else { &[] };
         let instruments = &self.instruments;
         let n2k = self.n2k.lines(
-            &readings,
+            &measured,
             |g| instruments.sends(Protocol::Nmea2000, g),
             ais_2000,
             days_since_1970(date),
@@ -338,13 +339,24 @@ impl Sim {
         );
 
         let mut own = vec![(String::new(), serde_json::json!({"name": "Seabird"}))];
-        own.extend(self.instruments.signalk_values(&readings));
+        let (derived, values) = self
+            .instruments
+            .signalk_values(&readings)
+            .into_iter()
+            .partition(|(p, _)| self.instruments.derived(p));
+        own.extend::<Vec<_>>(values);
         if alarms_k {
             own.extend(notices);
         }
-        let mut contexts = vec![(signalk::self_context(), own)];
+        let mut contexts = vec![
+            (signalk::self_context(), signalk::INSTRUMENTS, own),
+            (signalk::self_context(), signalk::DERIVED, derived),
+        ];
         if ships_k {
-            contexts.extend(self.ships.iter().map(Ship::signalk));
+            contexts.extend(self.ships.iter().map(|s| {
+                let (context, values) = s.signalk();
+                (context, signalk::AIS, values)
+            }));
         }
         self.last_sentences.clone_from(&lines);
         (

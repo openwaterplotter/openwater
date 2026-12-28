@@ -41,6 +41,8 @@ Rectangle {
             if (fm.advanceWidth(forms[i]) <= room) return forms[i]
         return forms.length ? forms[forms.length - 1] : ""
     }
+    // Room kept free at the right of the bottom line, for the mark in the tile's corner.
+    property real markRoom: 0
     readonly property bool hasLevel: fraction >= 0
     readonly property bool hasBar: hasLevel && shape === "bar"
     readonly property bool hasRing: hasLevel && shape === "ring"
@@ -86,7 +88,8 @@ Rectangle {
     Row {
         id: foot
         visible: !tile.hasRing && (tile.stale || tile.beyond || rangeLine.text !== "")
-        x: tile.margin + tile.lineX(tile.labelAlign, width, tile.width - 2 * tile.margin)
+        x: tile.margin + Math.min(tile.lineX(tile.labelAlign, width, tile.width - 2 * tile.margin),
+                                  tile.width - 2 * tile.margin - tile.markRoom - width)
         y: tile.height - tile.margin - height
         spacing: 6
         Text {
@@ -108,7 +111,7 @@ Rectangle {
             id: rangeLine
             visible: text !== "" && !tile.stale
             text: tile.fitting(tile.rangeTexts, footMetrics,
-                               tile.width - 2 * tile.margin - (beyondText.visible ? beyondText.width + foot.spacing : 0))
+                               tile.width - 2 * tile.margin - tile.markRoom - (beyondText.visible ? beyondText.width + foot.spacing : 0))
             font.pixelSize: footMetrics.font.pixelSize
             color: tile.c("#5b6670")
         }

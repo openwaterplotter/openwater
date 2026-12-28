@@ -114,6 +114,25 @@ paths! {
     MagneticVariation = "navigation.magneticVariation",
     /// Radians, east positive.
     MagneticDeviation = "navigation.magneticDeviation",
+    /// Metres per second.
+    SpeedThroughWater = "navigation.speedThroughWater",
+    /// Radians off the bow, negative to port: this and the two after it. Where the wind comes
+    /// from, as every wind angle and direction.
+    WindAngleApparent = "environment.wind.angleApparent",
+    /// Over the water.
+    WindAngleTrueWater = "environment.wind.angleTrueWater",
+    /// Over the ground.
+    WindAngleTrueGround = "environment.wind.angleTrueGround",
+    /// Metres per second: this and the two after it.
+    WindSpeedApparent = "environment.wind.speedApparent",
+    /// Over the water.
+    WindSpeedTrue = "environment.wind.speedTrue",
+    /// Over the ground.
+    WindSpeedOverGround = "environment.wind.speedOverGround",
+    /// Radians, true.
+    WindDirectionTrue = "environment.wind.directionTrue",
+    /// Radians, magnetic.
+    WindDirectionMagnetic = "environment.wind.directionMagnetic",
     /// Satellites used in the fix.
     GnssSatellites = "navigation.gnss.satellites",
     /// HDOP.

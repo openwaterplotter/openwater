@@ -35,17 +35,37 @@ function sideWord(a) {
 var SIZES = { "dial": [260, 260], "boat": [260, 270], "half": [400, 210], "strip": [520, 130],
               "big": [260, 260], "mini": [130, 130] }
 
-// Draws `shape` in a w x h area: scaled to fit and centered. A dial in a small area is the mini.
-function paint(ctx, w, h, shape, d) {
+// Where each look comes nearest its bottom right corner: the [right, bottom] ends of its texts
+// and rings, in its own units (`fit`).
+var ENDS = { "dial": [[208, 208]], "boat": [[244, 256], [190, 267]], "half": [[380, 66], [342, 207]],
+             "strip": [[490, 56], [470, 130]], "big": [[212, 212]], "mini": [[122, 120]] }
+
+// The scale and place of a drawing of `size` in a w x h area: as large as fits, centered. The
+// area's bottom right corner may have a mark in it (FR-DAT-015), `room` square: a drawing with
+// one of its `ends` there is fitted beside the mark or above it, whichever leaves it larger.
+function fit(size, ends, w, h, room) {
+    var into = function (aw, ah) {
+        var k = Math.min(aw / size[0], ah / size[1])
+        return { "k": k, "x": (aw - size[0] * k) / 2, "y": (ah - size[1] * k) / 2 }
+    }
+    var f = into(w, h)
+    var reaches = function (e) { return f.x + e[0] * f.k > w - room && f.y + e[1] * f.k > h - room }
+    if (!(room > 0) || !ends.some(reaches)) return f
+    var above = into(w, h - room), beside = into(w - room, h)
+    return above.k >= beside.k ? above : beside
+}
+
+// Draws `shape` in a w x h area, clear of a mark in its corner (`fit`). A dial in a small area is
+// the mini.
+function paint(ctx, w, h, shape, d, room) {
     ctx.reset()
     var s = SIZES[shape] ? shape : "dial"
     if (s === "dial" && Math.min(w, h) < 120) s = "mini"
-    var size = SIZES[s]
-    var k = Math.min(w / size[0], h / size[1])
-    if (!(k > 0)) return
+    var f = fit(SIZES[s], ENDS[s], w, h, room || 0)
+    if (!(f.k > 0)) return
     ctx.save()
-    ctx.translate((w - size[0] * k) / 2, (h - size[1] * k) / 2)
-    ctx.scale(k, k)
+    ctx.translate(f.x, f.y)
+    ctx.scale(f.k, f.k)
     DRAW[s](ctx, d)
     ctx.restore()
 }

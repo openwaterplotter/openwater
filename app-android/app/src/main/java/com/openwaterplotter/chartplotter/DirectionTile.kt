@@ -89,25 +89,31 @@ internal fun DirectionTile(name: String, shape: String, d: DirData, palette: Str
             color = if (far) tcIn(0xFF1B1F24, palette) else tcIn(0xFF5B6670, palette),
             textAlign = when (labelAlign) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center },
         )
-        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { Art(this, measurer, d).paint(shape) }
+        val markRoom = LocalMarkRoom.current
+        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { Art(this, measurer, d, markRoom.dp.toPx()).paint(shape) }
     }
 }
 
 /**
  * The drawings, in the mockups' coordinates (the desktop's DirArt.js and its WindArt.js helpers).
  */
-private class Art(val g: DrawScope, val measurer: TextMeasurer, val d: DirData) {
+private class Art(val g: DrawScope, val measurer: TextMeasurer, val d: DirData, val markRoom: Float) {
     fun paint(shape: String) {
         val sizes = mapOf("card" to (260f to 260f), "rose" to (260f to 260f), "big" to (260f to 240f), "tape" to (520f to 110f), "mini" to (130f to 130f))
+        // Where each look comes nearest its bottom right corner (artPlace); a rose's second
+        // direction is written in it.
+        val ends = mapOf(
+            "card" to listOf(208f to 212f), "rose" to listOf(if (alsoText(d).isEmpty()) 175f to 256f else 230f to 255f),
+            "big" to listOf(215f to 219f), "tape" to listOf(500f to 40f, 520f to 102f), "mini" to listOf(105f to 125f),
+        )
         var s = if (shape in sizes) shape else "rose"
         // A card or rose in a small area (under about 2.5 cm) is the mini.
         if ((s == "card" || s == "rose") && min(g.size.width, g.size.height) / g.density < 90) s = "mini"
-        val (w, h) = sizes.getValue(s)
-        val k = min(g.size.width / w, g.size.height / h)
-        if (k <= 0f) return
+        val at = artPlace(sizes.getValue(s), ends.getValue(s), g.size.width, g.size.height, markRoom)
+        if (at.k <= 0f) return
         g.withTransform({
-            translate((g.size.width - w * k) / 2, (g.size.height - h * k) / 2)
-            scale(k, k, Offset.Zero)
+            translate(at.x, at.y)
+            scale(at.k, at.k, Offset.Zero)
         }) {
             when (s) {
                 "card" -> card()

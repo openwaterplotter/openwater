@@ -44,6 +44,12 @@ object AppIcons {
     val ZoomIn = icon("ZoomIn", "M12 5v14M5 12h14")
     val ZoomOut = icon("ZoomOut", "M5 12h14")
     val Boat = icon("Boat", circle(12f, 12f, 6f), "M12 2v5M12 17v5M2 12h5M17 12h5")
+    // Who gave a value (SourceMark.kt): an instrument's dial, a server's two units, a calculator,
+    // this device's screen.
+    val Instrument = icon("Instrument", circle(12f, 12f, 9f), "M12 12l4-4")
+    val Server = icon("Server", "M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M7 7.5h.01M7 16.5h.01")
+    val Calculator = icon("Calculator", "M6 2h12a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z", "M9 7h6M9 12.5h.01M12 12.5h.01M15 12.5h.01M9 17h.01M12 17h.01M15 17h.01")
+    val Screen = icon("Screen", "M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M9 20h6")
     // Two sheets, one on the other (the desktop's Layers button).
     val Layers = icon("Layers", "M12 9l9 5-9 5-9-5z", "M12 4l9 5-9 5-9-5z")
     // A clock (the timeline), its hands at ten past.

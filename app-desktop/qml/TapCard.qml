@@ -701,7 +701,7 @@ Rectangle {
                         font.pixelSize: 13
                         color: Theme.c("#3d4650")
                         text: "Heights above chart datum (the chart's depths are measured from it). A prediction: wind and pressure move the real tide."
-                              + (explainPanel.app.tide && explainPanel.app.tide.follows ? " Worked out from " + explainPanel.app.tide.follows + "." : "")
+                              + (explainPanel.app.tide && explainPanel.app.tide.follows ? " Calculated from " + explainPanel.app.tide.follows + "." : "")
                     }
                     // Nearest first and always in that order, the one in use selected, so a
                     // button stays where it is when another is chosen.

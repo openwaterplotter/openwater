@@ -20,10 +20,14 @@ Rectangle {
     property real trueAngle: NaN
     property string trueSpeedText: "--"
     property string shape: "dial"
+    // Under the name, small: which true wind it is, where that's over the ground.
+    property string note: ""
     property string name: ""
     property string palette: "day"
     property string layout: "standard"
     property string labelAlign: "center"
+    // Room for the mark in its bottom right corner, which says who gave the value; 0: none.
+    property real markRoom: 0
 
     readonly property bool far: layout === "far"
     function c(day) { return Theme.at(day, palette, false) }
@@ -50,11 +54,25 @@ Rectangle {
         color: tile.far ? tile.c("#1b1f24") : tile.c("#5b6670")
     }
 
+    Text {
+        id: noteText
+        visible: text !== ""
+        x: tile.margin
+        y: label.y + label.height - 2
+        width: label.width
+        height: visible ? implicitHeight : 0
+        horizontalAlignment: label.horizontalAlignment
+        elide: Text.ElideRight
+        text: tile.note
+        font.pixelSize: Math.max(12, label.font.pixelSize * 0.75)
+        color: tile.c("#5b6670")
+    }
+
     // The drawing, in what's left.
     Canvas {
         id: art
         x: tile.margin
-        y: label.y + label.height + 2
+        y: noteText.visible ? noteText.y + noteText.height + 2 : label.y + label.height + 2
         width: Math.max(1, tile.width - 2 * tile.margin)
         height: Math.max(1, tile.height - y - tile.margin)
         // What it draws, as one value: it's drawn again when any of it changes.
@@ -68,8 +86,8 @@ Rectangle {
                      "stbd": String(tile.c("#16a34a")), "water": String(tile.c("#0b6fa4")),
                      "tile": String(tile.c("#ffffff")) }
         })
-        readonly property string key: JSON.stringify([data, tile.shape, width, height])
+        readonly property string key: JSON.stringify([data, tile.shape, width, height, tile.markRoom])
         onKeyChanged: requestPaint()
-        onPaint: Art.paint(getContext("2d"), width, height, tile.shape, data)
+        onPaint: Art.paint(getContext("2d"), width, height, tile.shape, data, tile.markRoom)
     }
 }

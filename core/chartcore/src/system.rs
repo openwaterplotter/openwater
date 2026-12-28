@@ -7,14 +7,10 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sysinfo::{Components, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-use vessel::Source;
+use vessel::THIS_DEVICE;
 use vessel::signalk::{Context, Delta, Path, PathValue, Update, Value};
 
 use crate::{SharedState, chart_manager, lock};
-
-/// The source of this computer's own values: none other sends `environment.plotter.`, so
-/// its id only has to differ from the connections' (numbered from 1).
-const THIS_DEVICE: Source = Source { id: 0, rank: 0 };
 
 /// How often a sample is taken while diagnostics are on.
 const EVERY: Duration = Duration::from_secs(2);

@@ -81,10 +81,10 @@ internal fun WindTileFor(
     // The winds alone are averaged: a compass card turns with the boat.
     fun wind(path: String) = averaged(values["environment.wind.$path"], t.averageSeconds())
     val apparentAngle = wind("angleApparent")
-    // True wind through the water, else over the ground.
-    val trueAngle = wind("angleTrueWater") ?: wind("angleTrueGround")
+    val real = trueWind(values)
+    val trueAngle = averaged(real.angle, t.averageSeconds())
     val apparentSpeed = wind("speedApparent")
-    val trueSpeed = wind("speedTrue")
+    val trueSpeed = averaged(real.speed, t.averageSeconds())
     val shape = t.optString("shape").ifEmpty { "dial" }
     if (shape == "compass") {
         val heading = values["navigation.headingTrue"]
@@ -98,7 +98,7 @@ internal fun WindTileFor(
             apparent = deg(apparentAngle), apparentSpeed = speed(apparentSpeed), trueWind = deg(trueAngle), trueSpeed = speed(trueSpeed),
             routeBearing = toNext?.optDouble("bearing_deg", Double.NaN) ?: Double.NaN,
             routeNumber = if (toNext != null && feed.route.next != null) feed.route.next + 1 else 0,
-            stale = stale(heading, apparentAngle, apparentSpeed), palette = palette, far = far, labelAlign = labelAlign, border = border, h = h,
+            overGround = real.ground, stale = stale(heading, apparentAngle, apparentSpeed, trueAngle, trueSpeed), palette = palette, far = far, labelAlign = labelAlign, border = border, h = h,
         )
         return
     }
@@ -126,41 +126,56 @@ internal fun WindTileFor(
         tcIn(0xFFEA580C, palette, keep = true), tcIn(0xFFD92D20, palette), tcIn(0xFF16A34A, palette),
         tcIn(0xFF0B6FA4, palette), tcIn(0xFFFFFFFF, palette),
     )
-    WindTile(name, shape, d, palette, far, labelAlign, h, border)
+    // Which true wind it is, where that's over the ground.
+    val note = if (!real.ground) "" else if (useBoth) "true wind over ground" else if (useTrue) "over ground" else ""
+    WindTile(name, shape, d, palette, far, labelAlign, h, border, note)
 }
 
 @Composable
-internal fun WindTile(name: String, shape: String, d: WindData, palette: String, far: Boolean, labelAlign: String, height: Float, border: Float) {
+internal fun WindTile(name: String, shape: String, d: WindData, palette: String, far: Boolean, labelAlign: String, height: Float, border: Float, note: String = "") {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val align = when (labelAlign) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center }
+    val nameSize = if (far) (height * 0.14f).coerceIn(16f, 40f) else (height * 0.1f).coerceIn(13f, 20f)
     Column(Modifier.fillMaxSize().padding((8 + border).dp)) {
         Text(
             name, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontSize = with(density) { (if (far) (height * 0.14f).coerceIn(16f, 40f) else (height * 0.1f).coerceIn(13f, 20f)).dp.toSp() },
+            fontSize = with(density) { nameSize.dp.toSp() },
             fontWeight = if (far) FontWeight.Bold else FontWeight.Normal,
             color = if (far) tcIn(0xFF1B1F24, palette) else tcIn(0xFF5B6670, palette),
-            textAlign = when (labelAlign) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center },
+            textAlign = align,
         )
-        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { WindArt(this, measurer, d).paint(shape) }
+        if (note.isNotEmpty()) Text(
+            note, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+            fontSize = with(density) { (nameSize * 0.75f).coerceAtLeast(12f).dp.toSp() }, color = tcIn(0xFF5B6670, palette),
+        )
+        val markRoom = LocalMarkRoom.current
+        Canvas(Modifier.fillMaxSize().padding(top = 2.dp)) { WindArt(this, measurer, d, markRoom.dp.toPx()).paint(shape) }
     }
 }
 
 /** The drawings, in the mockups' coordinates (the desktop's WindArt.js), scaled to fit. */
-private class WindArt(val g: DrawScope, val measurer: TextMeasurer, val d: WindData) {
+private class WindArt(val g: DrawScope, val measurer: TextMeasurer, val d: WindData, val markRoom: Float) {
     fun paint(shape: String) {
         val sizes = mapOf(
             "dial" to (260f to 260f), "boat" to (260f to 270f), "half" to (400f to 210f), "strip" to (520f to 130f),
             "big" to (260f to 260f), "mini" to (130f to 130f),
         )
+        // Where each look comes nearest its bottom right corner: the right and bottom ends of its
+        // texts and rings (artPlace).
+        val ends = mapOf(
+            "dial" to listOf(208f to 208f), "boat" to listOf(244f to 256f, 190f to 267f),
+            "half" to listOf(380f to 66f, 342f to 207f), "strip" to listOf(490f to 56f, 470f to 130f),
+            "big" to listOf(212f to 212f), "mini" to listOf(122f to 120f),
+        )
         var s = if (shape in sizes) shape else "dial"
         // A dial in a small area is the mini.
         if (s == "dial" && min(g.size.width, g.size.height) / g.density < 120) s = "mini"
-        val (w, h) = sizes.getValue(s)
-        val k = min(g.size.width / w, g.size.height / h)
-        if (k <= 0f) return
+        val at = artPlace(sizes.getValue(s), ends.getValue(s), g.size.width, g.size.height, markRoom)
+        if (at.k <= 0f) return
         g.withTransform({
-            translate((g.size.width - w * k) / 2, (g.size.height - h * k) / 2)
-            scale(k, k, Offset.Zero)
+            translate(at.x, at.y)
+            scale(at.k, at.k, Offset.Zero)
         }) {
             when (s) {
                 "boat" -> boat()
@@ -436,7 +451,7 @@ private class WindArt(val g: DrawScope, val measurer: TextMeasurer, val d: WindD
 internal fun CompassTile(
     name: String, heading: Double, headingIsCourse: Boolean, course: Double,
     apparent: Double, apparentSpeed: String, trueWind: Double, trueSpeed: String,
-    routeBearing: Double, routeNumber: Int, stale: Boolean,
+    routeBearing: Double, routeNumber: Int, overGround: Boolean, stale: Boolean,
     palette: String, far: Boolean, labelAlign: String, border: Float, h: Float,
 ) {
     val measurer = rememberTextMeasurer()
@@ -453,6 +468,7 @@ internal fun CompassTile(
     val green = tcIn(0xFF16A34A, palette, keep = true)
     val north = tcIn(0xFFB42318, palette, keep = true)
     val hasHeading = !heading.isNaN()
+    val markRoom = LocalMarkRoom.current
     // Turned by the heading: anything in degrees true, drawn relative to the bow.
     fun rel(deg: Double) = if (hasHeading) deg - heading else deg
     Column(Modifier.fillMaxSize().padding((8 + border).dp)) {
@@ -489,12 +505,12 @@ internal fun CompassTile(
                 val px = speedsH * 0.62f
                 val a = measurer.measure(speed, style(px, true, color))
                 val b = measurer.measure(" $word", style(px, false, color))
-                val left = if (right) size.width - a.size.width - b.size.width else 0f
+                val left = if (right) size.width - markRoom.dp.toPx() - a.size.width - b.size.width else 0f
                 drawText(a, topLeft = Offset(left, speedBase - a.firstBaseline))
                 drawText(b, topLeft = Offset(left + a.size.width, speedBase - b.firstBaseline))
             }
             speedLine(apparentSpeed, if (wide) "apparent" else "A", orange, false)
-            speedLine(trueSpeed, if (wide) "true" else "T", blue, true)
+            speedLine(trueSpeed, if (wide) (if (overGround) "over ground" else "true") else if (overGround) "T ground" else "T", blue, true)
             // The dial, in what's left; the wind marks reach a little outside its ring.
             val top = boxH
             val roomH = size.height - speedsH - 2 - top

@@ -30,6 +30,7 @@ pub mod from_n2k;
 pub mod from_signalk;
 mod geo;
 pub mod signalk;
+mod wind;
 pub mod xdr;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -155,6 +156,63 @@ pub struct Source {
     pub rank: u8,
 }
 
+/// The source of this computer's own values (its load, its power). The connections' ids start
+/// at 1.
+pub const THIS_DEVICE: Source = Source { id: 0, rank: 0 };
+
+/// Who gave a value (FR-DAT-006, FR-DAT-015), so a tile can say when one wasn't measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// Sent by an instrument, straight or through a Signal K server. A display that works out
+    /// the true wind itself can't be told from one that measures.
+    Instruments,
+    /// Worked out by the Signal K server, from its instruments' values.
+    Signalk,
+    /// Worked out here.
+    Openwater,
+    /// This computer's own.
+    Device,
+}
+
+/// The `$source` of a Signal K server's plugin that works out values from others
+/// (signalk-derived-data; a plugin's values carry its id). Any other plugin may be passing on an
+/// instrument's readings, so its values count as sent.
+const DERIVED_DATA: &str = "derived-data";
+
+impl Origin {
+    /// From a source and its label (`Update::label`; empty: worked out here).
+    fn of(source: Source, label: &str) -> Origin {
+        if label.is_empty() {
+            Origin::Openwater
+        } else if source == THIS_DEVICE {
+            Origin::Device
+        } else if source_name(label) == DERIVED_DATA {
+            Origin::Signalk
+        } else {
+            Origin::Instruments
+        }
+    }
+
+    /// In words, for under a value's name.
+    fn text(self) -> &'static str {
+        match self {
+            Origin::Instruments => "From instruments",
+            Origin::Signalk => "Calculated by Signal K",
+            Origin::Openwater => "Calculated by OpenWater",
+            Origin::Device => "From this device",
+        }
+    }
+}
+
+/// Signal K's own `$source` in a label: without the connection's id, which comes first.
+fn source_name(label: &str) -> &str {
+    label.split_once('.').map_or(label, |(_, name)| name)
+}
+
+/// The longest label kept with a value; a server may send any.
+const MAX_LABEL: usize = 80;
+
 /// A value, when it arrived, and from where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Reading<T> {
@@ -218,6 +276,7 @@ impl Store {
                 for update in &delta.updates {
                     self.own.apply(update, now);
                 }
+                self.own.keep_wind(now);
             }
             Context::Mmsi(mmsi) => {
                 for update in &delta.updates {
@@ -320,6 +379,8 @@ impl Store {
                     _ => None,
                 }?;
                 let (name, kind) = describe::describe(p, value.is_string());
+                let label = self.own.labels.get(path).map_or("", String::as_str);
+                let origin = Origin::of(r.source, label);
                 Some(BoatValue {
                     path: p.to_string(),
                     name,
@@ -331,9 +392,36 @@ impl Store {
                     low: None,
                     high: None,
                     averages: BTreeMap::new(),
+                    origin,
+                    origin_text: origin.text(),
+                    origin_how: (origin == Origin::Openwater)
+                        .then(|| describe::how(p))
+                        .flatten(),
+                    origin_name: (origin != Origin::Openwater)
+                        .then(|| source_name(label).to_string()),
+                    true_wind: false,
                 })
             })
             .collect();
+        for (path, n) in wind::work_out(&self.own.wind_inputs(now)) {
+            // One of its inputs has stopped: the others would go on moving a wind marked as not
+            // updating. The last one stands, unless one sent since then does.
+            let x = if n.fresh {
+                n.x
+            } else {
+                let sent = self.own.number(&Path::from(path.to_string()));
+                match self.own.last_wind.get(path) {
+                    Some(&(x, at)) if sent.is_none_or(|s| s.at <= at) => x,
+                    _ => continue,
+                }
+            };
+            out.retain(|v| v.path != path);
+            out.push(BoatValue {
+                stale: !n.fresh,
+                ..BoatValue::worked_out(path, Some(x), n.how)
+            });
+        }
+        wind::mark_true_wind(&mut out);
         sort_values(&mut out);
         out
     }
@@ -571,6 +659,11 @@ impl Ship {
 struct Vessel {
     /// The value in use at each path: from the best source that's fresh (FR-DAT-005).
     paths: BTreeMap<Path, Reading<signalk::Value>>,
+    /// Each one's `Update::label`; empty for a value worked out here.
+    labels: BTreeMap<Path, String>,
+    /// Each wind worked out here (wind.rs) as it last was with all it needs fresh, and when that
+    /// was, by path. Not kept up while the wind is sent.
+    last_wind: BTreeMap<&'static str, (f64, Instant)>,
     /// The last course seen while moving (FR-GPS-011), radians: used to orient the boat when
     /// it stops.
     last_good_cog: Option<Reading<f64>>,
@@ -595,7 +688,7 @@ impl Vessel {
                 // Below, together: whether a speed came with a course matters.
                 Path::SpeedOverGround | Path::CourseOverGroundTrue => {}
                 _ => {
-                    self.take(v.path.clone(), v.value.clone(), now, src);
+                    self.take(v.path.clone(), v.value.clone(), now, src, &update.label);
                 }
             }
         }
@@ -609,12 +702,12 @@ impl Vessel {
                 .or_else(|| self.number(&Path::MagneticVariation).map(|r| r.value));
             if let Some(variation) = variation {
                 let heading = signalk::Value::Number((magnetic + variation).rem_euclid(TAU));
-                self.take(Path::HeadingTrue, heading, now, src);
+                self.take(Path::HeadingTrue, heading, now, src, "");
             }
         }
         let cog = update.number(&Path::CourseOverGroundTrue);
         let sog = update.number(&Path::SpeedOverGround);
-        self.set_motion(cog, sog, now, src);
+        self.set_motion(cog, sog, now, src, &update.label);
         if update.get(&Path::Position).is_some() {
             self.motion_from_positions(now);
         }
@@ -649,12 +742,24 @@ impl Vessel {
             Some(metres / span.as_secs_f64()),
             now,
             FROM_POSITIONS_SOURCE,
+            "",
         );
     }
 
     /// Store `value` at `path` unless another source as good or better has a value there
     /// that's still fresh. True if it was stored.
-    fn take(&mut self, path: Path, value: signalk::Value, now: Instant, source: Source) -> bool {
+    ///
+    /// A value a Signal K server worked out gives way to any instrument's, whichever connection
+    /// is higher; and on one connection, which may carry several, an instrument's comes first,
+    /// then the server's, then ours (FR-DAT-015): they'd take turns otherwise.
+    fn take(
+        &mut self,
+        path: Path,
+        value: signalk::Value,
+        now: Instant,
+        source: Source,
+        label: &str,
+    ) -> bool {
         // A name not seen before, outside the paths we know (any NMEA XDR name, any Signal K
         // path): only while there's room, or anything on the boat network could send new names
         // without end and fill a 2 GB Pi. Names that stopped coming make room first.
@@ -675,13 +780,36 @@ impl Vessel {
                 if others >= MAX_OWN_OTHER_PATHS {
                     return false;
                 }
+                let paths = &self.paths;
+                self.labels.retain(|p, _| paths.contains_key(p));
             }
         }
         let stale = stale_after(&path);
+        let new = Origin::of(source, label);
         let kept = self.paths.get(&path).is_some_and(|r| {
-            r.source.id != source.id && r.source.rank <= source.rank && age(r.at, now) <= stale
+            let held = Origin::of(r.source, self.labels.get(&path).map_or("", String::as_str));
+            let as_good = if r.source.id == source.id {
+                let place = |o| match o {
+                    Origin::Instruments | Origin::Device => 0,
+                    Origin::Signalk => 1,
+                    Origin::Openwater => 2,
+                };
+                place(held) < place(new)
+            } else {
+                let place = |o, s: Source| (o == Origin::Signalk, s.rank);
+                place(held, r.source) <= place(new, source)
+            };
+            as_good && age(r.at, now) <= stale
         });
         if !kept {
+            let label = label
+                .char_indices()
+                .nth(MAX_LABEL)
+                .and_then(|(end, _)| label.get(..end))
+                .unwrap_or(label);
+            if self.labels.get(&path).is_none_or(|l| l != label) {
+                self.labels.insert(path.clone(), label.to_string());
+            }
             self.paths.insert(
                 path,
                 Reading {
@@ -745,10 +873,17 @@ impl Vessel {
     }
 
     /// Course in radians, speed in metres per second.
-    fn set_motion(&mut self, cog: Option<f64>, sog: Option<f64>, now: Instant, src: Source) {
+    fn set_motion(
+        &mut self,
+        cog: Option<f64>,
+        sog: Option<f64>,
+        now: Instant,
+        src: Source,
+        label: &str,
+    ) {
         if let Some(s) = sog
             // Only if this source's speed was taken (a better source may be in charge).
-            && self.take(Path::SpeedOverGround, signalk::Value::Number(s), now, src)
+            && self.take(Path::SpeedOverGround, signalk::Value::Number(s), now, src, label)
         {
             self.smooth_speed(s / MS_PER_KNOT, now, src);
             self.course_since = match (cog, self.course_since) {
@@ -764,6 +899,7 @@ impl Vessel {
                 signalk::Value::Number(c),
                 now,
                 src,
+                label,
             );
             // Not while slowing down under hysteresis: only while this reading's own speed
             // says the course means something.
@@ -838,6 +974,58 @@ impl Vessel {
             && self
                 .number(&Path::SpeedOverGround)
                 .is_some_and(|r| age(r.at, now) <= STALE_MOTION)
+    }
+
+    /// What the true wind is worked out from (wind.rs).
+    fn wind_inputs(&self, now: Instant) -> wind::Inputs {
+        let num = |path: Path| {
+            let r = self.number(&path).filter(|r| r.value.is_finite())?;
+            Some(wind::Num {
+                x: r.value,
+                at: r.at,
+                fresh: age(r.at, now) <= stale_after(&path),
+                how: None,
+            })
+        };
+        // The chart's speed: smoothed, and none while not moving. Not taken from the snapshot,
+        // whose speed is zero once the GPS stops: the last wind shown would jump by the boat's
+        // speed then.
+        let motion = num(Path::SpeedOverGround)
+            .filter(|s| !(s.fresh && self.weak_fix(now)))
+            .map(|sent| {
+                let course = num(Path::CourseOverGroundTrue).filter(|_| self.moving);
+                let knots = self.smooth_sog.filter(|_| course.is_some());
+                wind::Motion {
+                    speed: wind::Num {
+                        x: knots.map_or(0.0, |r| r.value * MS_PER_KNOT),
+                        ..sent
+                    },
+                    course,
+                }
+            });
+        wind::Inputs {
+            apparent_angle: num(Path::WindAngleApparent),
+            apparent_speed: num(Path::WindSpeedApparent),
+            through_water: num(Path::SpeedThroughWater),
+            motion,
+            heading: num(Path::HeadingTrue),
+            variation: num(Path::MagneticVariation).map(|v| v.x),
+            water_angle: num(Path::WindAngleTrueWater),
+            water_speed: num(Path::WindSpeedTrue),
+            ground_angle: num(Path::WindAngleTrueGround),
+            ground_speed: num(Path::WindSpeedOverGround),
+            direction_true: num(Path::WindDirectionTrue),
+            direction_magnetic: num(Path::WindDirectionMagnetic),
+        }
+    }
+
+    /// Keeps the wind worked out now, to show once something it needs stops.
+    fn keep_wind(&mut self, now: Instant) {
+        for (path, n) in wind::work_out(&self.wind_inputs(now)) {
+            if n.fresh {
+                self.last_wind.insert(path, (n.x, n.at));
+            }
+        }
     }
 
     /// An angle held at `path`, in degrees (what the shells show).
@@ -1129,12 +1317,28 @@ pub struct BoatValue {
     /// (chartcore's averages); in the units of `value`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub averages: BTreeMap<u32, f64>,
+    /// Who gave it. It can change at any time: an instrument starts, or stops.
+    pub origin: Origin,
+    /// The same in words: "Calculated by OpenWater".
+    pub origin_text: &'static str,
+    /// Worked out here: from what, to follow the words: "from apparent wind and GPS speed".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_how: Option<&'static str>,
+    /// Signal K's name for the source, as sent ("derived-data", "WI"), for those who set up
+    /// their own; none for one worked out here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_name: Option<String>,
+    /// The angle or the speed of the true wind as a wind tile shows it: over the water, else
+    /// over the ground (wind.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub true_wind: bool,
 }
 
 impl BoatValue {
     /// A value worked out on the plotter rather than sent (e.g. the route's, chartcore): named
-    /// as one sent at `path` would be. `None`: none now (a tile shows "--").
-    pub fn worked_out(path: &str, value: Option<f64>) -> BoatValue {
+    /// as one sent at `path` would be. `None`: none now (a tile shows "--"). `how`: from what,
+    /// see `origin_how`.
+    pub fn worked_out(path: &str, value: Option<f64>, how: Option<&'static str>) -> BoatValue {
         let (name, kind) = describe::describe(path, false);
         BoatValue {
             path: path.to_string(),
@@ -1149,6 +1353,11 @@ impl BoatValue {
             low: None,
             high: None,
             averages: BTreeMap::new(),
+            origin: Origin::Openwater,
+            origin_text: Origin::Openwater.text(),
+            origin_how: how,
+            origin_name: None,
+            true_wind: false,
         }
     }
 }
@@ -1862,6 +2071,198 @@ mod tests {
         );
     }
 
+    // ---- Who gave a value (FR-DAT-015) ----
+
+    const AWA: &str = "environment.wind.angleApparent";
+    const AWS: &str = "environment.wind.speedApparent";
+    const TWS: &str = "environment.wind.speedTrue";
+    const STW: &str = "navigation.speedThroughWater";
+    const HDG: &str = "navigation.headingTrue";
+
+    fn send(v: &mut Store, source: Source, label: &str, values: &[(&str, f64)], at: Instant) {
+        let values = values
+            .iter()
+            .map(|(path, x)| signalk::PathValue {
+                path: Path::from(path.to_string()),
+                value: signalk::Value::Number(*x),
+            })
+            .collect();
+        let update = Update {
+            source,
+            label: label.into(),
+            timestamp: None,
+            values,
+        };
+        v.apply(
+            &Delta {
+                context: Context::OwnShip,
+                updates: vec![update],
+            },
+            at,
+        );
+    }
+
+    fn value_at(v: &Store, path: &str, at: Instant) -> BoatValue {
+        v.boat_values(at)
+            .into_iter()
+            .find(|b| b.path == path)
+            .unwrap()
+    }
+
+    #[test]
+    fn true_wind_from_the_best_there_is() {
+        let start = Instant::now();
+        let mut v = Store::default();
+        let after = |s: u64| start + Duration::from_secs(s);
+        let felt = [(AWA, 0.0), (AWS, 8.0), (STW, 3.0)];
+        send(&mut v, FIRST, "c1.WI", &felt, start);
+        // Nobody sends it.
+        let ours = value_at(&v, TWS, start);
+        assert_eq!(ours.origin, Origin::Openwater);
+        assert_eq!(ours.origin_text, "Calculated by OpenWater");
+        assert!(ours.origin_how.unwrap().contains("speed through the water"));
+        assert_eq!(ours.origin_name, None);
+        assert!(close(ours.value.as_f64().unwrap(), 5.0) && ours.true_wind);
+        assert_eq!(value_at(&v, AWS, start).origin, Origin::Instruments);
+
+        // The Signal K server does.
+        send(&mut v, SECOND, "c2.derived-data", &[(TWS, 5.1)], after(1));
+        let theirs = value_at(&v, TWS, after(1));
+        assert_eq!(theirs.origin, Origin::Signalk);
+        assert_eq!(theirs.origin_name.as_deref(), Some("derived-data"));
+        assert_eq!(theirs.value, 5.1);
+
+        // An instrument on the same server does too: it wins at once, and goes on winning.
+        send(&mut v, SECOND, "c2.nmea.WI", &[(TWS, 5.2)], after(2));
+        send(&mut v, SECOND, "c2.derived-data", &[(TWS, 5.1)], after(3));
+        let sent = value_at(&v, TWS, after(3));
+        assert_eq!(
+            (sent.origin, sent.value.as_f64()),
+            (Origin::Instruments, Some(5.2))
+        );
+        assert_eq!(sent.origin_name.as_deref(), Some("nmea.WI"));
+
+        // It stops: its last value until that's stale, then the server's, then ours.
+        assert!(!value_at(&v, TWS, after(12)).stale);
+        send(&mut v, SECOND, "c2.derived-data", &[(TWS, 5.1)], after(13));
+        assert_eq!(value_at(&v, TWS, after(13)).origin, Origin::Signalk);
+        send(&mut v, FIRST, "c1.WI", &felt, after(24));
+        let ours = value_at(&v, TWS, after(24));
+        assert_eq!((ours.origin, ours.stale), (Origin::Openwater, false));
+        // Everything has stopped: the last one, not updating.
+        let last = value_at(&v, TWS, after(60));
+        assert_eq!((last.origin, last.stale), (Origin::Openwater, true));
+        assert!(close(last.value.as_f64().unwrap(), 5.0));
+    }
+
+    #[test]
+    fn an_instrument_wins_over_a_higher_connections_worked_out_value() {
+        let t = Instant::now();
+        let mut v = Store::default();
+        send(&mut v, FIRST, "c1.derived-data", &[(TWS, 5.1)], t);
+        send(&mut v, SECOND, "c2.WI", &[(TWS, 5.2)], t);
+        send(&mut v, FIRST, "c1.derived-data", &[(TWS, 5.1)], t);
+        assert_eq!(value_at(&v, TWS, t).value, 5.2);
+        // Two instruments: the higher connection's, as ever.
+        send(&mut v, FIRST, "c1.II", &[(TWS, 5.3)], t);
+        send(&mut v, SECOND, "c2.WI", &[(TWS, 5.2)], t);
+        assert_eq!(value_at(&v, TWS, t).value, 5.3);
+    }
+
+    #[test]
+    fn a_true_heading_made_here_gives_way_on_its_own_connection_only() {
+        let t = Instant::now();
+        let mut v = Store::default();
+        let compass = [
+            ("navigation.headingMagnetic", 1.0),
+            ("navigation.magneticVariation", 0.25),
+        ];
+        send(&mut v, FIRST, "c1.HC", &compass, t);
+        let ours = value_at(&v, HDG, t);
+        assert_eq!(
+            (ours.origin, ours.value.as_f64()),
+            (Origin::Openwater, Some(1.25))
+        );
+        // Lower down, another compass's true heading doesn't take its place.
+        send(&mut v, SECOND, "c2.HE", &[(HDG, 2.0)], t);
+        assert_eq!(value_at(&v, HDG, t).value, 1.25);
+        // On the same connection it does, and stays.
+        send(&mut v, FIRST, "c1.HE", &[(HDG, 1.3)], t);
+        send(&mut v, FIRST, "c1.HC", &compass, t);
+        assert_eq!(value_at(&v, HDG, t).value, 1.3);
+    }
+
+    #[test]
+    fn a_stopped_gps_doesnt_move_the_last_wind_over_the_ground() {
+        const GROUND: &str = "environment.wind.speedOverGround";
+        let mut v = Store::default();
+        let t = underway(&mut v);
+        send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 20.0)], t);
+        let moving = value_at(&v, GROUND, t);
+        assert!(!moving.stale && moving.value.as_f64().unwrap() < 19.0);
+        let stopped = value_at(&v, GROUND, t + Duration::from_secs(30));
+        assert!(stopped.stale);
+        assert_eq!(stopped.value, moving.value);
+    }
+
+    #[test]
+    fn a_stopped_log_holds_the_last_wind_over_the_water() {
+        let start = Instant::now();
+        let after = |s: u64| start + Duration::from_secs(s);
+        let mut v = Store::default();
+        send(&mut v, FIRST, "c1.VW", &[(STW, 3.0)], start);
+        send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 8.0)], after(1));
+        // The log stops, and the wind goes on changing.
+        send(
+            &mut v,
+            FIRST,
+            "c1.WI",
+            &[(AWA, 0.0), (AWS, 12.0)],
+            after(60),
+        );
+        let held = value_at(&v, TWS, after(60));
+        assert!(held.stale && close(held.value.as_f64().unwrap(), 5.0));
+
+        // A log that had stopped before the wind began: there never was one.
+        let mut v = Store::default();
+        send(&mut v, FIRST, "c1.VW", &[(STW, 3.0)], start);
+        send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 8.0)], after(60));
+        assert!(v.boat_values(after(60)).iter().all(|b| b.path != TWS));
+    }
+
+    #[test]
+    fn a_wind_sent_after_ours_isnt_replaced_by_an_old_one_of_ours() {
+        let start = Instant::now();
+        let after = |s: u64| start + Duration::from_secs(s);
+        let mut v = Store::default();
+        // Ours for a moment, until the instrument's true wind comes, and goes on for an hour.
+        send(&mut v, FIRST, "c1.VW", &[(STW, 3.0)], start);
+        send(&mut v, FIRST, "c1.WI", &[(AWA, 0.0), (AWS, 8.0)], start);
+        assert!(close(value_at(&v, TWS, start).value.as_f64().unwrap(), 5.0));
+        send(&mut v, FIRST, "c1.WI", &[(TWS, 9.0)], after(3600));
+        // Everything stops, the true wind first.
+        let felt = [(AWA, 0.0), (AWS, 12.0), (STW, 3.0)];
+        send(&mut v, FIRST, "c1.II", &felt, after(3601));
+        let last = value_at(&v, TWS, after(3700));
+        assert_eq!((last.value.as_f64(), last.stale), (Some(9.0), true));
+        assert_eq!(last.origin, Origin::Instruments);
+    }
+
+    #[test]
+    fn long_source_names_are_cut() {
+        let t = Instant::now();
+        let mut v = Store::default();
+        send(
+            &mut v,
+            FIRST,
+            &format!("c1.{}", "é".repeat(500)),
+            &[(AWS, 1.0)],
+            t,
+        );
+        let name = value_at(&v, AWS, t).origin_name.unwrap();
+        assert!(name.chars().count() < MAX_LABEL);
+    }
+
     // ---- Other ships (AIS) ----
 
     /// A ship at a speed and status, from a source of a rank.
@@ -2224,18 +2625,26 @@ mod tests {
                 signalk::Value::Number(1.0),
                 t,
                 src,
+                "c1.WI",
             );
         }
         assert_eq!(v.paths.len(), MAX_OWN_OTHER_PATHS);
         // A known path is always kept.
-        assert!(v.take(Path::SpeedOverGround, signalk::Value::Number(2.0), t, src));
+        assert!(v.take(
+            Path::SpeedOverGround,
+            signalk::Value::Number(2.0),
+            t,
+            src,
+            "c1.WI"
+        ));
         // Long after, the ones that stopped coming make room.
         let later = t + FORGET_AFTER + Duration::from_secs(1);
         assert!(v.take(
             Path::Other("sensors.xdr.new.value".into()),
             signalk::Value::Number(1.0),
             later,
-            src
+            src,
+            "c1.WI"
         ));
         assert_eq!(
             v.paths

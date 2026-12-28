@@ -125,6 +125,7 @@ internal fun DashboardPage(
     // The setups still list what the boat sends.
     val notNow = chartFeed.timeOffset != 0.0
     val shownValues = if (notNow) emptyMap() else values
+    val skNames = settings.settingOn("dashboards.signalk_names")
     val boatPaths = values.values.filter { it.optString("kind") != "text" }.map { it.optString("path") }
     val kept = remember(boatPaths.joinToString(",")) {
         Triple(
@@ -899,6 +900,11 @@ internal fun DashboardPage(
                                     .border(tileBorder.dp, tcIn(0xFFD5DBE0, tilePalette), RoundedCornerShape(tileRadius.dp))
                             )
                         ) {
+                          // Who worked out what it shows, marked in its corner; nothing for a
+                          // value from the instruments (FR-DAT-015).
+                          val mark = markOf(markedValues(t, shownValues))
+                          val markSize = (min(w, h) * 0.1f).coerceIn(14f, 20f)
+                          androidx.compose.runtime.CompositionLocalProvider(LocalMarkRoom provides if (mark.isEmpty()) 0f else markSize + 6) {
                             if (t.optString("type") == "chart") {
                                 val now = chartsNow[c.id] ?: emptyMap()
                                 ChartTile(
@@ -990,6 +996,10 @@ internal fun DashboardPage(
                                     editing = editing, onEdit = ::showLock, graphs = chartFeed.graphs,
                                 )
                             }
+                          }
+                          if (mark.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding((7 + tileBorder).dp)) {
+                              RowIcon(sourceIcon(mark), tcIn(0xFF5B6670, tilePalette), markSize.dp)
+                          }
                         }
                     }
                 }
@@ -1367,7 +1377,7 @@ internal fun DashboardPage(
                     }
                     "list" -> ValueListDialog(
                         values.values.toList(), when (d?.type) { "percent", "bars" -> "percent"; "direction" -> "bearing"; else -> "" },
-                        units, settings.settingOn("dashboards.signalk_names"), { set("dashboards.signalk_names", it) },
+                        units, skNames, { set("dashboards.signalk_names", it) },
                         onPick = { valuePicked(it) }, onBack = { back() },
                     )
                     "barEdit" -> barEdit?.let { e ->
@@ -1415,18 +1425,18 @@ internal fun DashboardPage(
                     ) else if (d != null && d.type == "sun") SunSetupDialog(
                         d, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "wind") WindSetupDialog(
-                        d, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
+                        d, values, skNames, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "tide") TideSetupDialog(
                         d, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "direction") DirectionSetupDialog(
-                        d,
+                        d, values, skNames,
                         // What it can mark beside its own: the other directions the boat sends.
                         listOf("" to "Nothing") + values.values.filter { it.optString("kind") == "bearing" && it.optString("path") != d.path }
                             .map { it.optString("path") to it.shortName().ifEmpty { it.optString("name") } }
                             .let { l -> if (d.also.isNotEmpty() && l.none { it.first == d.also }) l + (d.also to (DashLayout.usualShort(d.also) ?: DashLayout.nameFromPath(d.also))) else l },
                         onChange = { draft = it }, onChooseValue = { choosingValue = true }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null) TileSetupDialog(
-                        d, values[d.path]?.optString("kind")?.takeIf { it.isNotEmpty() } ?: d.kind, needleScale(d),
+                        d, values[d.path], skNames, values[d.path]?.optString("kind")?.takeIf { it.isNotEmpty() } ?: d.kind, needleScale(d),
                         (values[d.path]?.optString("kind")?.takeIf { it.isNotEmpty() } ?: d.kind).let { k ->
                             units.shownAs(k, d.path, gaugeStart(d.path, k, Double.NaN).hi).unit
                         },
@@ -1822,7 +1832,10 @@ private fun NumberTile(
     val footSize = (labelSize * 0.6f).coerceIn(12f, 20f)
     val beyondText = if (beyond && !stale) (if (limitSide == "below") "Below " else "Above ") + Math.round(limitLevel) + " %" else ""
     val beyondW = if (beyondText.isNotEmpty()) widthOf(beyondText, footSize, true) + 6 else 0f
-    val range = if (stale || rangeTexts.isEmpty()) "" else rangeTexts.firstOrNull { widthOf(it, footSize, false) <= inner - beyondW } ?: rangeTexts.last()
+    val markRoom = LocalMarkRoom.current
+    // Beside the mark; centered across the tile where there's room for that.
+    fun footRoom(text: String) = inner - markRoom * if (labelAlign == "center" && widthOf(text, footSize, false) <= inner - 2 * markRoom - beyondW) 2 else 1
+    val range = if (stale || rangeTexts.isEmpty()) "" else rangeTexts.firstOrNull { widthOf(it, footSize, false) <= inner - markRoom - beyondW } ?: rangeTexts.last()
     val hasFoot = stale || beyondText.isNotEmpty() || range.isNotEmpty()
 
     Column(Modifier.fillMaxSize().padding(margin.dp)) {
@@ -1874,7 +1887,8 @@ private fun NumberTile(
             }
         }
         if (hasFoot) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = when (labelAlign) {
+            val twoSided = markRoom > 0 && footRoom(range) < inner - markRoom
+            Row(Modifier.fillMaxWidth().padding(start = if (twoSided) markRoom.dp else 0.dp, end = markRoom.dp), horizontalArrangement = when (labelAlign) {
                 "left" -> Arrangement.Start; "right" -> Arrangement.End; else -> Arrangement.Center
             }) {
                 if (stale) Text("Not updating", fontSize = footSize.dpSp(), color = c(0xFF9A3412), maxLines = 1)

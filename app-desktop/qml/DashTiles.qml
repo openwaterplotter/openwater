@@ -70,6 +70,7 @@ QtObject {
             border.width: page.tileBorder
             shown: page.valueText(value)
             rangeTexts: tile && tile.tminmax ? page.rangeLine(value, tile.tminmax) : []
+            markRoom: tile ? tile.markRoom : 0
             labelSize: page.labelFor(height)
             // A tap shows the controls (locked).
             TapHandler { enabled: !page.editing; onTapped: page.poke() }
@@ -105,6 +106,7 @@ QtObject {
             }
             shown: page.valueText(shiftS < 0 ? then : v)
             stale: !!v && v.stale && shiftS === 0
+            markRoom: tile ? tile.markRoom : 0
             labelSize: page.labelFor(height)
             palette: page.tilePalette
             layout: page.tileLayout
@@ -143,6 +145,7 @@ QtObject {
             rangeTexts: tile && tile.tminmax ? page.rangeLine(v, tile.tminmax) : []
             labelSize: page.labelFor(height)
             stale: !!v && v.stale
+            markRoom: tile ? tile.markRoom : 0
             palette: page.tilePalette
             layout: page.tileLayout
             labelAlign: page.labelAlign
@@ -155,21 +158,25 @@ QtObject {
     readonly property Component windTile: Component {
         WindTile {
             property var tile
+            markRoom: tile ? tile.markRoom : 0
             // Apparent wind, or true (the other is the marker and the small line), or both at once.
             readonly property bool useTrue: !!tile && tile.tsource === "true"
             readonly property bool useBoth: !!tile && tile.tsource === "both"
-            function val(path) { return L.averaged(page.boatValues.find(v => v.path === path), tile ? tile.taverage : 0) }
+            function avg(v) { return L.averaged(v, tile ? tile.taverage : 0) }
+            function val(path) { return avg(page.boatValues.find(v => v.path === path)) }
             function deg(v) { return v && typeof v.value === "number" ? v.value * 180 / Math.PI : NaN }
             function speed(v) {
                 const s = page.valueText(v)
                 return s.text === "--" ? "--" : s.text + " " + s.unit
             }
-            readonly property var trueAngleValue: val("environment.wind.angleTrueWater") || val("environment.wind.angleTrueGround")
+            readonly property var trueWind: L.trueWind(page.boatValues)
+            readonly property var trueAngleValue: avg(trueWind.angle)
+            readonly property var trueSpeedValue: avg(trueWind.speed)
             readonly property var mainAngle: useTrue ? trueAngleValue : val("environment.wind.angleApparent")
-            readonly property var mainSpeed: val(useTrue ? "environment.wind.speedTrue" : "environment.wind.speedApparent")
+            readonly property var mainSpeed: useTrue ? trueSpeedValue : val("environment.wind.speedApparent")
             readonly property var otherAngleValue: useTrue ? val("environment.wind.angleApparent") : trueAngleValue
-            readonly property var otherSpeed: val(useTrue ? "environment.wind.speedApparent" : "environment.wind.speedTrue")
-            readonly property var trueSpeedValue: val("environment.wind.speedTrue")
+            readonly property var otherSpeed: useTrue ? val("environment.wind.speedApparent") : trueSpeedValue
+            note: !trueWind.ground ? "" : useBoth ? "true wind over ground" : useTrue ? "over ground" : ""
             both: useBoth
             angle: deg(mainAngle)
             speedText: speed(mainSpeed)
@@ -210,9 +217,12 @@ QtObject {
             readonly property var headingValue: val("navigation.headingTrue")
             readonly property var courseValue: val("navigation.courseOverGroundTrue")
             readonly property var apparentAngleValue: wind("environment.wind.angleApparent")
-            readonly property var trueAngleValue: wind("environment.wind.angleTrueWater") || wind("environment.wind.angleTrueGround")
+            readonly property var trueWind: L.trueWind(page.boatValues)
+            readonly property var trueAngleValue: L.averaged(trueWind.angle, tile ? tile.taverage : 0)
             readonly property var apparentSpeedValue: wind("environment.wind.speedApparent")
-            readonly property var trueSpeedValue: wind("environment.wind.speedTrue")
+            readonly property var trueSpeedValue: L.averaged(trueWind.speed, tile ? tile.taverage : 0)
+            overGround: trueWind.ground
+            markRoom: tile ? tile.markRoom : 0
             // Following a route: the point headed for (none at another time on the timeline).
             readonly property var route: page.window && !page.notNow ? page.window.route : ({})
             readonly property var toNext: route && route.following && route.to_next ? route.to_next : null
@@ -241,6 +251,7 @@ QtObject {
     readonly property Component directionTile: Component {
         DirectionTile {
             property var tile
+            markRoom: tile ? tile.markRoom : 0
             readonly property string tilePath: tile ? tile.path : ""
             readonly property var value: L.averaged(page.boatValues.find(v => v.path === tilePath), tile ? tile.taverage : 0)
             readonly property var second: tile && tile.talso
@@ -427,7 +438,7 @@ QtObject {
             nowText: !page.hasSky ? "" : page.sky.sun_altitude_deg > 0 ? "Sun " + Math.round(page.sky.sun_altitude_deg) + "° up"
                    : "Sun below the horizon"
             zoneText: page.hasSky ? page.zoneLine(zone, page.sky.at) : ""
-            note: !page.hasSky ? "Waiting for the boat's position" : samples.length < 2 ? "Working out the sun's path…" : ""
+            note: !page.hasSky ? "Waiting for the boat's position" : samples.length < 2 ? "Calculating the sun's path…" : ""
             name: tile && tile.tlabel ? tile.tlabel : "Sun path"
             palette: page.tilePalette
             layout: page.tileLayout
@@ -454,7 +465,7 @@ QtObject {
             riseText: page.timeIn(zone, page.skyTimeIn("sunrise", zone))
             setText: page.timeIn(zone, page.skyTimeIn("sunset", zone))
             zoneText: page.hasSky ? page.zoneLine(zone, page.sky.at) : ""
-            note: !page.hasSky ? "Waiting for the boat's position" : stretches.length === 0 ? "Working out the day…" : ""
+            note: !page.hasSky ? "Waiting for the boat's position" : stretches.length === 0 ? "Calculating the day…" : ""
             name: tile && tile.tlabel ? tile.tlabel : "Day and night"
             palette: page.tilePalette
             layout: page.tileLayout
