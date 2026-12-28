@@ -601,11 +601,16 @@ private fun AlarmsSection(schema: JSONArray, settings: JSONObject, state: JSONOb
     // Why one can't warn now: no AIS has come in, or no charts.
     val noAis = if (state.optBoolean("ais_heard")) "" else "AIS not detected. This feature requires an AIS receiver on one of your connections."
     val noCharts = if ((state.optJSONObject("charts")?.optInt("installed_count") ?: 0) > 0) "" else "There are no charts on this device yet, so this can't warn you."
+    val aheadCharts = when (state.optJSONObject("ahead")?.optJSONObject("charts")?.optString("detail")) {
+        "less" -> "The chart where you are is less detailed than others you can download, so this may miss small dangers."
+        "none" -> "There's no chart where you are, so this can't warn you."
+        else -> ""
+    }
     fun value(key: String) = settings.settingNumber(key)
     fun shown(key: String, v: Double = value(key)) = defs[key]?.let { numberText(it, v, units) } ?: ""
     var adjusting by remember { mutableStateOf<List<String>?>(null) }
     // Dangers ahead first: it needs only charts, while most boats have no AIS.
-    AlarmCard("boat.look_ahead", settings, on, set, noCharts,
+    AlarmCard("boat.look_ahead", settings, on, set, noCharts.ifEmpty { aheadCharts },
         "${shown("boat.look_ahead_minutes")} ahead, ${shown("boat.look_ahead_width")} either side") { adjusting = DangersAhead.drop(1) }
     AlarmCard("alarms.ships", settings, on, set, noAis,
         "Closer than ${shown("alarms.ships_distance")}, within ${shown("alarms.ships_minutes")}") { adjusting = ShipsClose }

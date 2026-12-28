@@ -38,6 +38,21 @@ class AlertsTest {
             alarmNotice(anchor("no_position"), null, null, metres, live = true))
     }
 
+    @Test fun a_less_detailed_chart_is_said_with_and_without_a_warning() {
+        fun ahead(detail: String?) = JSONObject().put("active", true)
+            .put("charts", detail?.let { JSONObject().put("detail", it) } ?: JSONObject.NULL)
+        assertNull(aheadChartsWords(ahead(null)))
+        assertEquals("Dangers ahead: less detailed chart here", aheadChartsWords(ahead("less")))
+        assertEquals("Dangers ahead: no chart here", aheadChartsWords(ahead("none")))
+        // With a warning it's on the red card, not in the drawer too.
+        val rock = ahead("less").put("alert", true).put("warning", "Rock ahead")
+        assertNull(aheadChartsWords(rock))
+        assertEquals("Less detailed chart here: there may be more", aheadLess(rock))
+        assertNull(aheadLess(ahead(null)))
+        // Not looking: nothing to say.
+        assertNull(aheadChartsWords(ahead("less").put("active", false)))
+    }
+
     @Test fun a_silenced_anchor_gives_way_to_what_else_sounds() {
         val alarm = anchor("dragging").put("test", true)
         alarm.getJSONObject("anchor").put("silenced", true)

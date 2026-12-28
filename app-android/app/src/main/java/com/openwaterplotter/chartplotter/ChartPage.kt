@@ -480,17 +480,11 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
             markers?.optJSONObject(i)?.let { mk -> showBounds(mk.optDouble("lat"), mk.optDouble("lon"), mk.optDouble("lat"), mk.optDouble("lon")) }
         }
         fun setWatching(mmsi: Long, on: Boolean) = drawer.setWatching(mmsi, on)
-        // "Yes" downloads at once, the progress in the chip top left: the charts around the spot,
+        // Downloads at once, the progress in the drawer: the charts around the spot,
         // as the chart manager would offer them for this view (what's on the screen, at most
         // 100 × 100 nm), centred on the spot (the boat may be off screen). As the desktop's.
-        fun answerOffer(yes: Boolean) {
-            val o = charts.optJSONObject("offer")
-            send(JSONObject().put("cmd", "charts_offer_dismiss"))
-            val m = map
-            if (!yes || o == null || m == null) return
-            val b = m.projection.visibleRegion.latLngBounds
-            val lat = o.optDouble("lat")
-            val lon = o.optDouble("lon")
+        fun downloadChartsAround(lat: Double, lon: Double) {
+            val b = (map ?: return).projection.visibleRegion.latLngBounds
             val c = kotlin.math.max(0.01, kotlin.math.cos(Math.toRadians(lat)))
             val ns = kotlin.math.min(100.0, (b.latitudeNorth - b.latitudeSouth) * 60)
             val ew = kotlin.math.min(100.0, (b.longitudeEast - b.longitudeWest) * 60 * c)
@@ -499,6 +493,11 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
             send(JSONObject().put("cmd", "charts_set_area").put("west", lon - halfLon).put("south", lat - halfLat)
                 .put("east", lon + halfLon).put("north", lat + halfLat))
             send(JSONObject().put("cmd", "charts_get"))
+        }
+        fun answerOffer(yes: Boolean) {
+            val o = charts.optJSONObject("offer")
+            send(JSONObject().put("cmd", "charts_offer_dismiss"))
+            if (yes && o != null) downloadChartsAround(o.optDouble("lat"), o.optDouble("lon"))
         }
         fun bannerAction() {
             when (charts.optString("action")) {
@@ -645,7 +644,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                         feed, mapState, card, timeline, routeEdit, drawer, trackSave, prefs, small, phone, room, lightTop, lag, units,
                         helm = helmStrip.takeIf { stripShown }, askedCard = tapCardContent, timeBar = timeBarFor,
                         alarms = alarmPanel, send = ::send, onMapTap = onMapTap, closeCard = ::closeCard,
-                        bannerAction = ::bannerAction, answerOffer = ::answerOffer, windUsed = ::windUsed,
+                        bannerAction = ::bannerAction, answerOffer = ::answerOffer, chartsAround = ::downloadChartsAround, windUsed = ::windUsed,
                         openCharts = { chartsOpen = true }, pressMob = ::pressMob,
                     )
                     else -> {}

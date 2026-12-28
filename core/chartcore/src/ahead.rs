@@ -8,6 +8,9 @@
 //! Sounds (FR-NAV-012): a chime when a new danger becomes the warning, and the alarm while the
 //! warning is one that can't be acknowledged (within a minute, straight ahead) until it's
 //! silenced (`alarms_silence`, as the other alarms). Both follow the screen's "alarms.sound".
+//!
+//! It can only warn of what the installed charts show: where they show less than others to be
+//! had, or nothing, `ahead.charts` says so.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -27,6 +30,30 @@ const MOST: usize = 20;
 /// A danger this close in time, and straight ahead, can't be acknowledged away: the warning
 /// stays until it's passed or the course changes.
 const ACK_MIN_SECONDS: f64 = 60.0;
+
+/// How many spots along the corridor's middle are checked for a more detailed chart. The longest
+/// corridor (60 minutes) at 6 knots has one every half mile; a harbour chart is a few miles wide.
+const SPOTS: usize = 13;
+/// `AheadView::charts` stays this long after it was last so: near a chart's edge the corridor
+/// swings on and off it with the boat's heading.
+const CHARTS_HOLD: Duration = Duration::from_secs(10);
+
+/// What's wanting in the charts along the corridor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    /// Looking on a less detailed chart than there is: small dangers may be missing.
+    Less,
+    /// Nothing charted in the corridor: nothing can be warned of.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ChartsAhead {
+    pub detail: Detail,
+    /// Where a better chart can be downloaded ([lat, lon]); null when there's none.
+    pub download: Option<[f64; 2]>,
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct AheadView {
@@ -49,6 +76,9 @@ pub struct AheadView {
     pub chime: u32,
     /// The warning can't be acknowledged and hasn't been silenced: the alarm sounds.
     pub sounding: bool,
+    /// The installed charts may not show everything in the corridor; null when they do, as far
+    /// as the catalogue knows.
+    pub charts: Option<ChartsAhead>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,8 +182,39 @@ fn may_ack(h: &enc::ahead::Hazard, half_width_m: f64, speed_mps: f64, acked: &Ac
     !acked.again.contains(&h.key) && (!ahead || far_off(h, speed_mps))
 }
 
+/// See [`ChartsAhead`]: `empty`, nothing at all is charted in the corridor (even open water has
+/// its depth area); `better`, the first spot with a more detailed chart to be had.
+fn charts_ahead(empty: bool, better: Option<charts::Pos>) -> Option<ChartsAhead> {
+    let detail = if empty { Detail::None } else { Detail::Less };
+    (empty || better.is_some()).then(|| ChartsAhead {
+        detail,
+        download: better.map(|p| [p.lat, p.lon]),
+    })
+}
+
+/// What was found now, or for [`CHARTS_HOLD`] what was found before.
+fn hold(
+    now: Option<ChartsAhead>,
+    held: &mut Option<(ChartsAhead, Instant)>,
+    at: Instant,
+) -> Option<ChartsAhead> {
+    if let Some(c) = now {
+        *held = Some((c, at));
+    } else if held.is_some_and(|(_, since)| at.duration_since(since) >= CHARTS_HOLD) {
+        *held = None;
+    }
+    held.map(|(c, _)| c)
+}
+
+/// Another chart set is in use: what the last one lacked no longer counts, held or not. The next
+/// look says what this one lacks.
+pub fn charts_changed(s: &mut crate::Shared) {
+    s.ahead.charts = None;
+    s.ahead_charts = None;
+}
+
 fn look(shared: &SharedState) {
-    let (corridor, path, limits, unit, speed) = {
+    let (corridor, path, limits, unit, speed, better) = {
         let s = lock(shared);
         let v = &s.settings.view.values;
         // Off with this device's alarms too: then dangers ahead don't exist here, no corridor,
@@ -181,6 +242,13 @@ fn look(shared: &SharedState) {
             }
             _ => None,
         };
+        let better = corridor.and_then(|c| {
+            let at = c.middle::<SPOTS>().map(|p| charts::Pos {
+                lon: p.lon,
+                lat: p.lat,
+            });
+            chart_manager::less_detailed_at(&s.charts, at)
+        });
         (
             corridor,
             chart_manager::chartset_path(&s.charts),
@@ -191,27 +259,32 @@ fn look(shared: &SharedState) {
             },
             unit,
             speed,
+            better,
         )
     };
-    let found = match (corridor, path) {
-        (Some(c), Some(path)) => {
-            enc::objects::in_box(&path, c.bounds(), None)
-                .ok()
-                .map(|objects| {
-                    let mut hazards = enc::ahead::hazards(&objects, &c, limits);
-                    hazards.truncate(MOST);
-                    (c, hazards)
-                })
-        }
+    let found = match (corridor, &path) {
+        (Some(c), Some(path)) => enc::objects::in_box(path, c.bounds(), None)
+            .ok()
+            .map(|objects| {
+                let mut hazards = enc::ahead::hazards(&objects, &c, limits);
+                hazards.truncate(MOST);
+                (c, hazards, charts_ahead(objects.is_empty(), better))
+            }),
         _ => None,
     };
     let mut s = lock(shared);
     let view = match found {
-        Some((c, hazards)) => {
+        Some((c, hazards, charts)) => {
             // An acknowledgement lasts while its hazard stays in the corridor: one that goes and
             // comes back is warned about again.
             let here: HashSet<i64> = hazards.iter().map(|h| h.key).collect();
             s.ahead_acked.keep_only(&here);
+            // Not from a look at a chart set replaced meanwhile (`charts_changed`).
+            let charts = if chart_manager::chartset_path(&s.charts) == path {
+                hold(charts, &mut s.ahead_charts, Instant::now())
+            } else {
+                None
+            };
             AheadView {
                 active: true,
                 length_m: c.length_m,
@@ -224,6 +297,7 @@ fn look(shared: &SharedState) {
                         seconds: 0.0,
                     })
                     .collect(),
+                charts,
                 ..AheadView::default()
             }
         }
@@ -235,6 +309,7 @@ fn look(shared: &SharedState) {
                 chimes,
                 ..Acked::default()
             };
+            s.ahead_charts = None;
             AheadView::default()
         }
     };
@@ -431,6 +506,36 @@ mod tests {
             w(hidden("covers"), DepthUnit::Feet),
             "Pile ahead, slightly to starboard (covers at high tide)"
         );
+    }
+
+    #[test]
+    fn says_when_the_charts_show_less() {
+        let spot = charts::Pos {
+            lon: -122.4,
+            lat: 47.6,
+        };
+        assert_eq!(charts_ahead(false, None), None);
+        let less = charts_ahead(false, Some(spot)).unwrap();
+        assert_eq!(
+            (less.detail, less.download),
+            (Detail::Less, Some([47.6, -122.4]))
+        );
+        // Nothing charted: said whether or not there's a chart to download.
+        let none = charts_ahead(true, None).unwrap();
+        assert_eq!((none.detail, none.download), (Detail::None, None));
+        assert_eq!(charts_ahead(true, Some(spot)).unwrap().detail, Detail::None);
+
+        // Held a few seconds after it was last so, and gone after that.
+        let start = Instant::now();
+        let mut held = None;
+        let at = |s| start + Duration::from_secs(s);
+        assert_eq!(hold(Some(less), &mut held, at(0)), Some(less));
+        assert_eq!(hold(None, &mut held, at(8)), Some(less));
+        assert_eq!(hold(None, &mut held, at(10)), None);
+        assert_eq!(hold(None, &mut held, at(11)), None);
+        // What's found now replaces what was held.
+        hold(Some(less), &mut held, at(20));
+        assert_eq!(hold(Some(none), &mut held, at(22)), Some(none));
     }
 
     #[test]

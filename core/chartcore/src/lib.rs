@@ -169,6 +169,8 @@ struct Shared {
     /// Dangers ahead the sailor has acknowledged, and what the last look used (for
     /// acknowledging between looks).
     ahead_acked: ahead::Acked,
+    /// What the charts along the corridor last lacked, and when that was seen (`ahead::hold`).
+    ahead_charts: Option<(ahead::ChartsAhead, Instant)>,
     alarms: alarms::Alarms,
     anchor: anchor::Watch,
     mob: mob::Watch,

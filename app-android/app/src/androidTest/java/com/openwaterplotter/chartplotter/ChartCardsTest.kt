@@ -3,6 +3,7 @@
 
 package com.openwaterplotter.chartplotter
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -48,6 +49,21 @@ class ChartCardsTest {
         rule.onNodeWithText("Silence").assertDoesNotExist()
         rule.onNodeWithText("OK").performClick()
         assertEquals(listOf("ack"), pressed)
+    }
+
+    @Test fun a_less_detailed_chart_offers_the_better_one_where_there_is_one() {
+        rule.setContent {
+            MaterialTheme {
+                Column {
+                    AheadChartsRow("Dangers ahead: less detailed chart here") { pressed += "download" }
+                    AheadChartsRow("Dangers ahead: no chart here", onDownload = null)
+                }
+            }
+        }
+        rule.onNodeWithText("Dangers ahead: no chart here").assertExists()
+        // One button: the row with nothing to download has none.
+        rule.onNodeWithText("Download").performClick()
+        assertEquals(listOf("download"), pressed)
     }
 
     private val boat = BoatState(
