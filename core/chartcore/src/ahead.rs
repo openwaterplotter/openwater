@@ -206,6 +206,13 @@ fn hold(
     held.map(|(c, _)| c)
 }
 
+/// Another chart set is in use: what the last one lacked no longer counts, held or not. The next
+/// look says what this one lacks.
+pub fn charts_changed(s: &mut crate::Shared) {
+    s.ahead.charts = None;
+    s.ahead_charts = None;
+}
+
 fn look(shared: &SharedState) {
     let (corridor, path, limits, unit, speed, better) = {
         let s = lock(shared);
@@ -255,16 +262,14 @@ fn look(shared: &SharedState) {
             better,
         )
     };
-    let found = match (corridor, path) {
-        (Some(c), Some(path)) => {
-            enc::objects::in_box(&path, c.bounds(), None)
-                .ok()
-                .map(|objects| {
-                    let mut hazards = enc::ahead::hazards(&objects, &c, limits);
-                    hazards.truncate(MOST);
-                    (c, hazards, charts_ahead(objects.is_empty(), better))
-                })
-        }
+    let found = match (corridor, &path) {
+        (Some(c), Some(path)) => enc::objects::in_box(path, c.bounds(), None)
+            .ok()
+            .map(|objects| {
+                let mut hazards = enc::ahead::hazards(&objects, &c, limits);
+                hazards.truncate(MOST);
+                (c, hazards, charts_ahead(objects.is_empty(), better))
+            }),
         _ => None,
     };
     let mut s = lock(shared);
@@ -274,6 +279,12 @@ fn look(shared: &SharedState) {
             // comes back is warned about again.
             let here: HashSet<i64> = hazards.iter().map(|h| h.key).collect();
             s.ahead_acked.keep_only(&here);
+            // Not from a look at a chart set replaced meanwhile (`charts_changed`).
+            let charts = if chart_manager::chartset_path(&s.charts) == path {
+                hold(charts, &mut s.ahead_charts, Instant::now())
+            } else {
+                None
+            };
             AheadView {
                 active: true,
                 length_m: c.length_m,
@@ -286,7 +297,7 @@ fn look(shared: &SharedState) {
                         seconds: 0.0,
                     })
                     .collect(),
-                charts: hold(charts, &mut s.ahead_charts, Instant::now()),
+                charts,
                 ..AheadView::default()
             }
         }

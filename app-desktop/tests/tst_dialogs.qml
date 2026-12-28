@@ -419,6 +419,13 @@ Item {
             compare(aheadChartsSpy.signalArguments[0][1], -122.4)
         }
 
+        function test_needed_only_while_charts_are_wanting() {
+            aheadCharts.charts = { detail: "less", download: [47.6, -122.4] }
+            verify(aheadCharts.needed)
+            aheadCharts.charts = null
+            verify(!aheadCharts.needed)
+        }
+
         function test_no_button_with_nothing_to_download() {
             aheadCharts.charts = { detail: "none", download: null }
             waitForRendering(aheadCharts)

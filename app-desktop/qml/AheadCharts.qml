@@ -12,6 +12,9 @@ Rectangle {
     property real maxWidth: 400
     signal download(real lat, real lon)
 
+    // Whether there's anything to say.
+    readonly property bool needed: !!charts
+
     readonly property bool none: !!charts && charts.detail === "none"
     readonly property var at: charts ? charts.download || null : null
     readonly property real buttonRoom: at ? get.width + 8 : 0

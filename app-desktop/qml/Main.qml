@@ -1492,7 +1492,8 @@ Window {
     AheadCharts {
         id: aheadCharts
         charts: window.ahead.charts || null
-        visible: window.aheadShown && window.chartRoomy && !!charts && !window.chartsState.job
+        // `needed`, not `charts`: here that name is the chart manager's id, which wins.
+        visible: window.aheadShown && window.chartRoomy && needed && !window.chartsState.job
                  && !window.bannerShown && !window.offerShown && !window.mobOn
                  && !aheadCard.visible && !mobBanner.visible && !shipAlarmCard.visible
         z: 3

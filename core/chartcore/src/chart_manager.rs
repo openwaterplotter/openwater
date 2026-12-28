@@ -547,7 +547,9 @@ fn rebuild(shared: &SharedState, dir: &Path, store: &Store) -> Result<(), charts
     };
     // The app shows the previous generation until it reloads; that one is removed at the
     // next start (`open`).
-    lock(shared).charts.chartset = name;
+    let mut s = lock(shared);
+    s.charts.chartset = name;
+    crate::ahead::charts_changed(&mut s);
     Ok(())
 }
 
@@ -1316,6 +1318,25 @@ mod tests {
         // "Not now" there: still so.
         s.offer.dismissed.push(tacoma);
         assert_eq!(less_detailed_at(&s, [shilshole, tacoma]), Some(tacoma));
+    }
+
+    #[test]
+    fn a_new_chart_set_drops_what_the_last_one_lacked() {
+        let less = crate::ahead::ChartsAhead {
+            detail: crate::ahead::Detail::Less,
+            download: Some([47.6, -122.4]),
+        };
+        let shared = SharedState::default();
+        {
+            let mut s = lock(&shared);
+            s.ahead.charts = Some(less);
+            s.ahead_charts = Some((less, std::time::Instant::now()));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&db_path(dir.path())).unwrap();
+        rebuild(&shared, dir.path(), &store).unwrap();
+        let s = lock(&shared);
+        assert!(s.ahead.charts.is_none() && s.ahead_charts.is_none());
     }
 
     #[test]

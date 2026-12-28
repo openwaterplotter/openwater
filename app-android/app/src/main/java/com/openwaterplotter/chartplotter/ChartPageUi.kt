@@ -126,7 +126,9 @@ internal fun ChartPageUi(
         // Not under the offer, which says the same, nor while charts download.
         aheadChartsWords(ahead)?.takeIf { mob == null && offer == null && charts.isNull("job") }?.let { words ->
             val at = ahead?.optJSONObject("charts")?.optJSONArray("download")
-            add(DrawerMessage("ahead-charts", words) {
+            // One message whatever its words: near the charts' edge they change with the heading, and
+            // a new `id` each time would keep opening the drawer.
+            add(DrawerMessage("ahead-charts") {
                 AheadChartsRow(words, at?.let { { chartsAround(it.optDouble(0), it.optDouble(1)) } })
             })
         }
