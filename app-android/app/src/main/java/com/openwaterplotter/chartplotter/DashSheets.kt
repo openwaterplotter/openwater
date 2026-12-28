@@ -113,6 +113,7 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import org.json.JSONObject
 
 // A dashboard's Style and a tile's setup (docs/10 §10.12): a sheet at the
 // bottom, or at the side of a wide screen, with the dashboard in plain view beside it, changing as
@@ -550,7 +551,7 @@ internal fun SheetStepper(title: String, text: String, onLess: () -> Unit, onMor
 
 /** What a tile shows, and a tap to choose another. */
 @Composable
-internal fun ShowsRow(name: String, onChange: () -> Unit) {
+internal fun ShowsRow(name: String, value: JSONObject?, named: Boolean, onChange: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).border(1.dp, tc(0xFF7B8791), shape)
@@ -560,6 +561,7 @@ internal fun ShowsRow(name: String, onChange: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Shows", style = MaterialTheme.typography.labelMedium, color = LookSoft)
             Text(name, style = MaterialTheme.typography.titleMedium, color = LookInk)
+            SourceLine(value, named = named)
         }
         RowIcon(AppIcons.Next, LookSoft)
     }

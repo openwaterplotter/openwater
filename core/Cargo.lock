@@ -2726,6 +2726,7 @@ dependencies = [
  "latlon",
  "n2k",
  "nmea0183",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror",

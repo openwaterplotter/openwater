@@ -486,6 +486,8 @@ impl RouteView {
 const NEXT_BEARING: &str = "navigation.courseGreatCircle.nextPoint.bearingTrue";
 const NEXT_DISTANCE: &str = "navigation.courseGreatCircle.nextPoint.distance";
 const NEXT_VMG: &str = "navigation.courseGreatCircle.nextPoint.velocityMadeGood";
+/// What they're worked out from, in words (`BoatValue::origin_how`).
+const FROM_ROUTE: &str = "from the route and the GPS";
 use settings::keys;
 use vessel::describe::NEXT_ANGLE;
 
@@ -515,14 +517,17 @@ pub fn add_values(
         values.push(BoatValue::worked_out(
             NEXT_BEARING,
             bearing_deg.map(f64::to_radians),
+            Some(FROM_ROUTE),
         ));
         values.push(BoatValue::worked_out(
             NEXT_DISTANCE,
             to.map(|t| t.distance_m),
+            Some(FROM_ROUTE),
         ));
         values.push(BoatValue::worked_out(
             NEXT_VMG,
             view.vmg_knots.map(|k| k * 1852.0 / 3600.0),
+            Some(FROM_ROUTE),
         ));
         bearing_deg
     } else {
@@ -544,10 +549,11 @@ pub fn add_values(
     values.push(BoatValue::worked_out(
         NEXT_ANGLE,
         angle.map(f64::to_radians),
+        Some(FROM_ROUTE),
     ));
     for p in [NEXT_BEARING, NEXT_DISTANCE, NEXT_VMG] {
         if !values.iter().any(|v| v.path == p) {
-            values.push(BoatValue::worked_out(p, None));
+            values.push(BoatValue::worked_out(p, None, Some(FROM_ROUTE)));
         }
     }
     vessel::sort_values(values);
@@ -1143,6 +1149,7 @@ mod tests {
         let mut vs = vec![BoatValue::worked_out(
             NEXT_BEARING,
             Some(350f64.to_radians()),
+            None,
         )];
         add_values(&mut vs, &RouteView::default(), Some(5.0), Some(20.0));
         let a = value(&vs, NEXT_ANGLE).expect("an angle").to_degrees();

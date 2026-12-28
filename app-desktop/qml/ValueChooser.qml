@@ -90,7 +90,9 @@ SheetDialog {
         clip: true
         model: page.valueModel
         spacing: 4
-        section.property: page.valueSort === "group" ? "group" : ""
+        // Set once: the rows have no group (and so no headings) in the other orders. Changing it as
+        // the rows are replaced made Qt 6.8 call into a row being deleted, and the app stopped.
+        section.property: "group"
         section.delegate: Text {
             required property string section
             text: section
@@ -106,11 +108,12 @@ SheetDialog {
             required property string name
             required property string abbr
             // The row as the tap below and the texts read it.
+            readonly property var value: page.core.boatValues.find(v => v.path === path)
             readonly property var modelData: ({ "path": path, "name": name, "short": abbr,
-                                                "now": page.valueText(page.core.boatValues.find(v => v.path === path)
-                                                                      || null) })
+                                                "now": page.valueText(value || null) })
             width: ListView.view.width
-            height: page.signalkNames ? 64 : 52
+            // The same for every row, sent or not: rows don't move as values come and go.
+            height: page.signalkNames ? 82 : 64
             radius: 8
             readonly property bool chosen: !!page.tileDraft && (page.tileDraft.type === "bars"
                                            ? (page.tileDraft.paths || []).indexOf(path) >= 0 : page.tileDraft.path === path)
@@ -130,6 +133,13 @@ SheetDialog {
                                                             ? "  (" + valueRow.modelData.short + ")" : "")
                     font.pixelSize: 17
                     color: valueRow.chosen ? Theme.c("#ffffff") : Theme.c("#1b1f24")
+                }
+                SourceLine {
+                    width: parent.width
+                    value: valueRow.value
+                    full: false
+                    named: page.signalkNames
+                    color: valueRow.chosen ? Theme.c("#d5dbe0") : Theme.c("#5b6670")
                 }
                 // Its Signal K name, under the whole row (beside the value it would be cut too
                 // soon); cut in the middle where still too long (the end tells them apart).

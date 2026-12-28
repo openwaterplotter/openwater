@@ -76,9 +76,7 @@ mod tests {
             kind,
             value: x.into(),
             stale,
-            low: None,
-            high: None,
-            averages: BTreeMap::new(),
+            ..BoatValue::worked_out(path, None, None)
         }
     }
 

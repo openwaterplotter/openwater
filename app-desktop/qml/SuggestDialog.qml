@@ -41,7 +41,7 @@ Rectangle {
         case "no_position": return "The boat's position isn't known yet."
         case "no_route": return "There's no route point to start from."
         case "following": return "Stop following the route first."
-        default: return "No route could be worked out."
+        default: return "No route could be calculated."
         }
     }
 
@@ -289,7 +289,7 @@ Rectangle {
                     RouteBarButton {
                         visible: !suggestColumn.stuck
                         color: suggestColumn.working ? Theme.c("#c3cbd2") : Theme.keep("#ea580c")
-                        text: suggestColumn.working ? "Working it out…" : "Plan route"
+                        text: suggestColumn.working ? "Calculating…" : "Plan route"
                         strong: true
                         ink: Theme.keep("#ffffff")
                         onClicked: if (!suggestColumn.working)

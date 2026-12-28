@@ -254,6 +254,7 @@ internal fun ValueListDialog(
                             Column(Modifier.weight(1f)) {
                                 Text(v.optString("name"), fontSize = 17.sp, color = Ink)
                                 v.optString("about").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 14.sp, color = Soft) }
+                                SourceLine(v, full = false, named = skNames)
                             }
                             v.shortName().takeIf { it.isNotEmpty() }?.let {
                                 Text(it, fontSize = 14.sp, color = Soft, modifier = Modifier.padding(horizontal = 8.dp))
@@ -281,12 +282,12 @@ internal fun ValueListDialog(
  */
 @Composable
 internal fun TileSetupDialog(
-    draft: TileDraft, kind: String, scale: GaugeScale?, scaleUnit: String,
+    draft: TileDraft, value: JSONObject?, skNames: Boolean, kind: String, scale: GaugeScale?, scaleUnit: String,
     onChange: (TileDraft) -> Unit, onChooseValue: () -> Unit, onSave: () -> Unit, onCancel: () -> Unit,
 ) {
     val percent = draft.type == "percent"
     SetupPage(if (percent) "Percentage" else "Number", onSave, onCancel) {
-        ShowsRow(draft.name, onChooseValue)
+        ShowsRow(draft.name, value, skNames, onChooseValue)
         if (percent) {
             PictureChoices("Look", listOf("bar" to "Bar", "ring" to "Ring", "none" to "Number"), draft.shape.ifEmpty { "bar" }, 3, {
                 onChange(draft.copy(shape = it))
@@ -435,16 +436,19 @@ internal fun AnchorTypeDialog(startLat: String, startLon: String, onDrop: (Doubl
  */
 @Composable
 internal fun DirectionSetupDialog(
-    draft: TileDraft, alsoChoices: List<Pair<String, String>>, onChange: (TileDraft) -> Unit, onChooseValue: () -> Unit,
+    draft: TileDraft, values: Map<String, JSONObject>, skNames: Boolean, alsoChoices: List<Pair<String, String>>, onChange: (TileDraft) -> Unit, onChooseValue: () -> Unit,
     onSave: () -> Unit, onCancel: () -> Unit,
 ) {
     SetupPage("Direction", onSave, onCancel) {
-        ShowsRow(draft.name, onChooseValue)
+        ShowsRow(draft.name, values[draft.path], skNames, onChooseValue)
         PictureChoices(
             "Look", listOf("card" to "Compass card", "rose" to "Rose", "big" to "Big", "tape" to "Tape"), draft.shape.ifEmpty { "rose" }, 2,
             { onChange(draft.copy(shape = it)) },
         ) { id, m -> LookPicture("direction/$id", m) }
-        WordChoices("Also show", alsoChoices, draft.also) { onChange(draft.copy(also = it)) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            WordChoices("Also show", alsoChoices, draft.also) { onChange(draft.copy(also = it)) }
+            SourceLine(values[draft.also], named = skNames)
+        }
         AverageChoice(draft, onChange)
         SheetField("Label", draft.label, draft.name, 40, onSave) { onChange(draft.copy(label = it)) }
     }
@@ -479,7 +483,7 @@ internal fun SunSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onS
             if (zones.any { it.first == draft.zone }) zones else zones + (draft.zone to draft.zone.substringAfterLast('/').replace('_', ' ')),
             draft.zone,
         ) { onChange(draft.copy(zone = it)) }
-        SheetNote("Worked out on this device for where the boat is.")
+        SheetNote("Calculated on this device for where the boat is.")
         SheetField("Label", draft.label, "Sun", 40, onSave) { onChange(draft.copy(label = it)) }
     }
 }
@@ -524,11 +528,11 @@ internal object SimpleTiles {
         if (l.any { it.first == kept }) l else l + (kept to kept.substringAfterLast('/').replace('_', ' '))
     fun note(type: String) = when (type) {
         "clock" -> "Boat's position: from the GPS, the zone where the boat is, ashore or at sea, daylight saving included."
-        "moon" -> "Worked out on this device for where the boat is."
+        "moon" -> "Calculated on this device for where the boat is."
         "tidetimes" -> "The next highs and lows at the tide station nearest the boat, within 50 nm."
         "current" -> "The current at the place nearest the boat, within 10 nm: which way and how fast it runs, and when it next turns slack or is strongest."
         "timer" -> "One timer for the boat: every timer tile and screen counts down the same. At zero it sounds like an alarm."
-        "sunpath", "daylight" -> "Worked out on this device for where the boat is."
+        "sunpath", "daylight" -> "Calculated on this device for where the boat is."
         "plotter" -> "This device: how hard it's working, its memory and storage, and how warm it is."
         "tidedepth" -> "The depth sounder's depth. Move the timeline and it shows the depth then: changed by how much the tide will rise or fall, from the nearest station."
         else -> ""
@@ -553,7 +557,9 @@ internal fun SimpleSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, 
 
 /** A wind tile's setup: its label, its look, and which wind (the compass shows both). */
 @Composable
-internal fun WindSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
+internal fun WindSetupDialog(
+    draft: TileDraft, values: Map<String, JSONObject>, skNames: Boolean, onChange: (TileDraft) -> Unit, onSave: () -> Unit, onCancel: () -> Unit,
+) {
     val compass = draft.shape == "compass"
     SetupPage("Wind", onSave, onCancel) {
         PictureChoices(
@@ -563,6 +569,12 @@ internal fun WindSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, on
         ) { id, m -> LookPicture("wind/$id", m) }
         if (!compass) WordChoices("Wind", listOf("apparent" to "Apparent", "true" to "True", "both" to "Both"), draft.source) {
             onChange(draft.copy(source = it))
+        }
+        // Who gives each wind: both are on every wind tile, one of them small.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val real = trueWind(values)
+            SourceLine(values["environment.wind.speedApparent"], "Apparent wind", named = skNames)
+            SourceLine(real.speed ?: real.angle, if (real.ground) "True wind over ground" else "True wind", named = skNames)
         }
         AverageChoice(draft, onChange)
         SheetField(

@@ -338,7 +338,7 @@ private fun TideBox(tide: JSONObject, station: JSONObject, actions: TideActions,
             TideGraph(tide, units, actions)
             Text(
                 "Heights above chart datum (the chart's depths are measured from it). A prediction: wind and pressure move the real tide." +
-                    (tide.text("follows")?.let { " Worked out from $it." } ?: ""),
+                    (tide.text("follows")?.let { " Calculated from $it." } ?: ""),
                 fontSize = 13.sp, color = Mid,
             )
             // Nearest first and always in that order, the one in use selected, so a button stays

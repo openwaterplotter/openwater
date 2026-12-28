@@ -94,6 +94,34 @@ function averaged(v, seconds) {
     return typeof a === "number" ? Object.assign({}, v, { "value": a }) : v
 }
 
+// The angle and speed of the true wind to show (the core's choice, wind.rs: over the water, else
+// over the ground), of its `boatValues`; `ground`: they're over the ground.
+function trueWind(values) {
+    var of = function (kind) { return values.find(function (v) { return v.true_wind && v.kind === kind }) }
+    var angle = of("angle"), speed = of("speed")
+    return { "angle": angle, "speed": speed,
+             "ground": [angle, speed].some(function (v) { return !!v && v.path.endsWith("Ground") }) }
+}
+
+// Who worked out the values a tile shows (FR-DAT-015), for the mark in its corner: "openwater",
+// "signalk", or "" where they're from the instruments, or there are none to show.
+function markOf(values) {
+    var by = values.filter(function (v) { return !!v && v.value !== null }).map(function (v) { return v.origin })
+    return by.indexOf("openwater") >= 0 ? "openwater" : by.indexOf("signalk") >= 0 ? "signalk" : ""
+}
+
+// The values a tile shows, of `values`, whose maker its mark tells: a wind tile's own wind, not
+// the other one beside it.
+function markedValues(type, shape, source, path, also, values) {
+    var at = function (p) { return values.find(function (v) { return v.path === p }) }
+    if (type === "number" || type === "percent") return [at(path)]
+    if (type === "direction") return also ? [at(path), at(also)] : [at(path)]
+    if (type !== "wind") return []
+    var t = trueWind(values)
+    var a = [at("environment.wind.angleApparent"), at("environment.wind.speedApparent")]
+    return shape === "compass" || source === "both" ? a.concat([t.angle, t.speed]) : source === "true" ? [t.angle, t.speed] : a
+}
+
 // The usual values a number tile's list offers while the boat doesn't send them: speed, course
 // and depth, which most boats have. A tile shows "--" until its value comes.
 var FALLBACK_VALUES = ["navigation.speedOverGround", "navigation.courseOverGroundTrue",

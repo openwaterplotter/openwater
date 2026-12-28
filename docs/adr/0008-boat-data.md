@@ -61,6 +61,12 @@ So far the core reads NMEA 0183 (TCP, UDP broadcast, USB GPS, gpsd) into an own-
   gateway, Signal K server), then external GPS (USB, Bluetooth, HAT), then the device's own
   location. A Signal K server is one entry in the list, not an automatic winner.
 - The active source of each kind is always visible (FR-DAT-006).
+- **Measured before worked out (FR-DAT-015).** Each value is from the *instruments*, worked out by
+  the *Signal K server*, or worked out by *OpenWater*, and is taken in that order, even when the
+  server is higher in the list than the connection with the instrument. A value of the server's
+  counts as worked out only when its `$source` is `derived-data`, the plugin that does that;
+  everything else it sends is passed on from an instrument. OpenWater's own go into the store as
+  one more source, under the same paths, and only where nothing fresh is sent.
 - Settings: the list needs a new list-valued kind in the settings registry and a migration
   from the three `connections.network*` keys and `connections.udp` (ADR-0006 §4).
 

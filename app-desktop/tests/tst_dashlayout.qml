@@ -70,6 +70,48 @@ TestCase {
         compare(L.averaged(undefined, 5), undefined)
     }
 
+    // As the core sends them (wind.rs): the pair marked is the one to show.
+    function wind(ground, origin) {
+        const v = (path, kind, chosen, by) => ({ "path": "environment.wind." + path, "kind": kind, "value": 1,
+                                                 "true_wind": chosen, "origin": by })
+        return [v("angleApparent", "angle", false, "instruments"), v("speedApparent", "speed", false, "instruments"),
+                v("angleTrueWater", "angle", !ground, origin), v("speedTrue", "speed", !ground, origin),
+                v("angleTrueGround", "angle", ground, origin), v("speedOverGround", "speed", ground, origin)]
+    }
+
+    function test_the_true_wind_is_the_cores_choice() {
+        const water = L.trueWind(wind(false, "instruments"))
+        compare([water.angle.path, water.speed.path, water.ground],
+                ["environment.wind.angleTrueWater", "environment.wind.speedTrue", false])
+        const ground = L.trueWind(wind(true, "instruments"))
+        compare([ground.angle.path, ground.speed.path, ground.ground],
+                ["environment.wind.angleTrueGround", "environment.wind.speedOverGround", true])
+        const none = L.trueWind([])
+        compare([none.angle, none.speed, none.ground], [undefined, undefined, false])
+    }
+
+    function test_a_tile_is_marked_only_for_what_was_worked_out() {
+        const mark = (values, type, shape, source, path, also) =>
+            L.markOf(L.markedValues(type, shape, source, path || "", also || "", values))
+        for (const by of ["openwater", "signalk"]) {
+            const v = wind(false, by)
+            compare(mark(v, "wind", "dial", "true"), by)
+            compare(mark(v, "wind", "dial", "both"), by)
+            compare(mark(v, "wind", "compass", "apparent"), by)
+            // The other wind, small beside the tile's own, isn't what the mark is about.
+            compare(mark(v, "wind", "dial", "apparent"), "")
+            compare(mark(v, "number", "", "", "environment.wind.speedTrue"), by)
+            compare(mark(v, "direction", "rose", "", "environment.wind.angleApparent", "environment.wind.angleTrueWater"), by)
+            compare(mark(v, "number", "", "", "environment.wind.speedApparent"), "")
+        }
+        compare(mark(wind(false, "instruments"), "wind", "dial", "true"), "")
+        compare(mark(wind(false, "device"), "wind", "dial", "true"), "")
+        // Nothing to show, nothing to mark: not sent, or empty.
+        compare(mark([], "number", "", "", "environment.wind.speedTrue"), "")
+        compare(L.markOf([{ "value": null, "origin": "openwater" }]), "")
+        compare(mark(wind(false, "openwater"), "clock", "", ""), "")
+    }
+
     function test_wind_text_and_places() {
         compare(W.sideText(-51), "51° port")
         compare(W.sideText(48.4), "48° starboard")

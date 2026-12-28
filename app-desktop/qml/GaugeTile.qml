@@ -34,6 +34,8 @@ Rectangle {
             if (fm.advanceWidth(forms[i]) <= room) return forms[i]
         return forms.length ? forms[forms.length - 1] : ""
     }
+    // Room kept free at the right of the bottom line, for the mark in the tile's corner.
+    property real markRoom: 0
     property bool stale: false
     // The dashboard's size for tiles' names (0: from the tile's height).
     property real labelSize: 0
@@ -262,7 +264,7 @@ Rectangle {
         id: rangeLine
         visible: tile.rangeTexts.length > 0 || tile.stale
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: tile.margin }
-        width: parent.width - 2 * tile.margin
+        width: parent.width - 2 * tile.margin - 2 * tile.markRoom
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         text: tile.stale ? "Not updating" : tile.fitting(tile.rangeTexts, rangeMetrics, width)

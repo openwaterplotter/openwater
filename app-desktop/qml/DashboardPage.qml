@@ -731,12 +731,25 @@ Item {
                 // only: the ✕ and resize corner (the layer above) sit across its corners. (The
                 // chart clips itself.)
                 clip: type !== "chart"
+                // Who worked out what it shows, marked in its corner; nothing for a value from the
+                // instruments (FR-DAT-015).
+                readonly property string mark: L.markOf(L.markedValues(type, tshape, tsource, path, talso, page.boatValues))
+                readonly property real markRoom: mark === "" ? 0 : sourceMark.width + 6
                 Loader {
                     anchors.fill: parent
                     sourceComponent: tileKinds.component(tileItem.type, tileItem.tshape)
                     // The delegate can't see `tileItem`'s required properties: `tile` is set on the loaded
                     // item for it.
                     onLoaded: item.tile = tileItem
+                }
+                SourceIcon {
+                    id: sourceMark
+                    visible: tileItem.mark !== ""
+                    origin: tileItem.mark
+                    color: Theme.at("#5b6670", page.tilePalette, false)
+                    width: Math.max(13, Math.min(18, Math.min(tileItem.width, tileItem.height) * 0.09))
+                    height: width
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 8 + page.tileBorder }
                 }
             }
           }
@@ -1686,17 +1699,19 @@ Item {
         if (!percent)
             for (const p of direction ? ["navigation.headingTrue", "navigation.courseOverGroundTrue"] : L.FALLBACK_VALUES)
                 if (!out.some(o => o.path === p)) out.push({ "path": p, "name": nameOf(p), "short": usualShort(p) })
-        out.forEach((o, i) => { o.group = rule("group_of", { "path": o.path }); o.order = i })
+        const grouped = valueSort === "group"
+        // The heading it's under; none in the other orders.
+        out.forEach((o, i) => { o.group = grouped ? rule("group_of", { "path": o.path }) : ""; o.order = i })
         const q = valueSearch.trim().toLowerCase()
         const found = q === "" ? out : out.filter(o => (o.name + " " + o.short + " " + o.path).toLowerCase().indexOf(q) >= 0)
         if (valueSort === "az") found.sort((a, b) => a.name.localeCompare(b.name))
-        else if (valueSort === "group")
+        else if (grouped)
             found.sort((a, b) => valueGroups.indexOf(a.group) - valueGroups.indexOf(b.group) || a.order - b.order)
         return found
     }
     onValueRowsChanged: {
         const same = valueModel.count === valueRows.length
-            && valueRows.every((r, i) => valueModel.get(i).path === r.path)
+            && valueRows.every((r, i) => valueModel.get(i).path === r.path && valueModel.get(i).group === r.group)
         if (same) {
             valueRows.forEach((r, i) => {
                 if (valueModel.get(i).name !== r.name) valueModel.setProperty(i, "name", r.name)

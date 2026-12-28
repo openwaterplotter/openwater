@@ -24,10 +24,11 @@ SheetDialog {
             Text { text: "Shows"; font.pixelSize: 15; color: Theme.c("#5b6670") }
             Rectangle {
                 width: parent.width
-                height: 62
+                height: shows.height + 22
                 radius: 8
                 color: Theme.c("#f1f4f6")
                 Column {
+                    id: shows
                     anchors { left: parent.left; leftMargin: 14; right: parent.right; rightMargin: 90; verticalCenter: parent.verticalCenter }
                     spacing: 2
                     Text {
@@ -37,6 +38,11 @@ SheetDialog {
                         text: page.tileDraft && page.tileDraft.name || ""
                         font.pixelSize: 17
                         color: Theme.c("#1b1f24")
+                    }
+                    SourceLine {
+                        width: parent.width
+                        value: page.tileDraft ? page.core.boatValues.find(v => v.path === page.tileDraft.path) : undefined
+                        named: page.signalkNames
                     }
                     SignalKPath { width: parent.width; paths: page.tileDraft ? [page.tileDraft.path] : [] }
                 }
@@ -540,6 +546,12 @@ SheetDialog {
             chosen: page.tileDraft && page.tileDraft.also ? page.tileDraft.also : ""
             onPicked: (id) => page.setDraft("also", id)
         }
+        SourceLine {
+            readonly property string path: page.draftDirection && page.tileDraft.also ? page.tileDraft.also : ""
+            width: parent.width
+            value: path !== "" ? page.core.boatValues.find(v => v.path === path) : undefined
+            named: page.signalkNames
+        }
         SignalKPath {
             visible: page.draftDirection && !!page.tileDraft.also
             width: parent.width
@@ -584,14 +596,35 @@ SheetDialog {
             chosen: String(page.tileDraft && page.tileDraft.average ? page.tileDraft.average : 0)
             onPicked: (id) => page.setDraft("average", Number(id))
         }
+        // Who gives each wind: both are on every wind tile, one of them small.
+        Column {
+            id: windSources
+            visible: page.draftWind
+            width: parent.width
+            spacing: 6
+            readonly property var wind: L.trueWind(page.draftWind ? page.core.boatValues : [])
+            SourceLine {
+                width: parent.width
+                about: "Apparent wind"
+                value: page.draftWind ? page.core.boatValues.find(v => v.path === "environment.wind.speedApparent") : undefined
+                named: page.signalkNames
+            }
+            SourceLine {
+                width: parent.width
+                about: windSources.wind.ground ? "True wind over ground" : "True wind"
+                value: windSources.wind.speed || windSources.wind.angle
+                named: page.signalkNames
+            }
+        }
         SignalKPath {
             visible: page.draftWind
             width: parent.width
-            // What the wind tile reads (its component, windTile): true wind through the water,
-            // else over the ground.
+            // What the wind tile reads (its component, windTile): true wind over the water, else
+            // over the ground.
             paths: {
                 const a = ["environment.wind.angleApparent", "environment.wind.speedApparent"]
-                const t = ["environment.wind.angleTrueWater (or angleTrueGround)", "environment.wind.speedTrue"]
+                const t = windSources.wind.ground ? ["environment.wind.angleTrueGround", "environment.wind.speedOverGround"]
+                                                  : ["environment.wind.angleTrueWater", "environment.wind.speedTrue"]
                 const src = page.tileDraft && page.tileDraft.source ? page.tileDraft.source : "apparent"
                 // The compass also reads the heading (else the course) to turn its card.
                 if (page.tileDraft && page.tileDraft.shape === "compass")
@@ -609,9 +642,9 @@ SheetDialog {
                   : page.draftEngine ? "Green is normal, red is danger: the value turns red there. It doesn't sound an alarm."
                   : page.draftBattery ? "The charge turns red below the low charge level. 50 % suits any battery: lead-acid ones shouldn't go lower. Lithium ones can go to 20 %."
                   : page.draftTide ? "Predicted on this device for the tide station nearest the boat, within 50 nm."
-                  : page.draftSun ? "Worked out on this device for where the boat is. Civil: light enough to see the horizon and work on deck. Nautical: the horizon is gone."
-                  : page.draftSunMore && page.tileDraft.type === "daylight" ? "Worked out on this device for where the boat is. Civil twilight: light enough to see the horizon and work on deck. Nautical: the horizon is gone."
-                  : page.draftMoon || page.draftSunMore ? "Worked out on this device for where the boat is."
+                  : page.draftSun ? "Calculated on this device for where the boat is. Civil: light enough to see the horizon and work on deck. Nautical: the horizon is gone."
+                  : page.draftSunMore && page.tileDraft.type === "daylight" ? "Calculated on this device for where the boat is. Civil twilight: light enough to see the horizon and work on deck. Nautical: the horizon is gone."
+                  : page.draftMoon || page.draftSunMore ? "Calculated on this device for where the boat is."
                   : page.draftEta ? "While following a route, at the boat's speed. Before setting off, the whole route at the cruising speed (Settings → Boat)."
                   : page.draftTimer ? "One timer for the boat: every timer tile and screen counts down the same. At zero it sounds like an alarm."
                   : page.draftTideMore && page.tileDraft.type === "tidetimes" ? "The next highs and lows at the tide station nearest the boat, within 50 nm."

@@ -20,6 +20,8 @@ Rectangle {
     property real trueAngle: NaN
     property string trueSpeedText: "--"
     property string shape: "dial"
+    // Under the name, small: which true wind it is, where that's over the ground.
+    property string note: ""
     property string name: ""
     property string palette: "day"
     property string layout: "standard"
@@ -50,11 +52,25 @@ Rectangle {
         color: tile.far ? tile.c("#1b1f24") : tile.c("#5b6670")
     }
 
+    Text {
+        id: noteText
+        visible: text !== ""
+        x: tile.margin
+        y: label.y + label.height - 2
+        width: label.width
+        height: visible ? implicitHeight : 0
+        horizontalAlignment: label.horizontalAlignment
+        elide: Text.ElideRight
+        text: tile.note
+        font.pixelSize: Math.max(12, label.font.pixelSize * 0.75)
+        color: tile.c("#5b6670")
+    }
+
     // The drawing, in what's left.
     Canvas {
         id: art
         x: tile.margin
-        y: label.y + label.height + 2
+        y: noteText.visible ? noteText.y + noteText.height + 2 : label.y + label.height + 2
         width: Math.max(1, tile.width - 2 * tile.margin)
         height: Math.max(1, tile.height - y - tile.margin)
         // What it draws, as one value: it's drawn again when any of it changes.

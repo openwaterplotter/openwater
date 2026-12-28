@@ -38,11 +38,23 @@ use crate::instruments::{SPECS, ZONES};
 pub const SELF_URN: &str = "urn:mrn:signalk:uuid:5c7b2e1a-8f3d-4c69-9a4e-0d6b1f2e7a90";
 const VERSION: &str = "1.7.0";
 
-/// One second's data: each context's (path, value) pairs.
+/// `$source`s: our instruments, the ships' AIS, and the server's own plugin that works out
+/// values from others (signalk-derived-data; its values carry its id).
+pub const INSTRUMENTS: &str = "chartsim";
+pub const AIS: &str = "chartsim.ais";
+pub const DERIVED: &str = "derived-data";
+
+/// A context's latest value at every path, with its time and `$source`.
+type Latest = BTreeMap<String, (Value, String, &'static str)>;
+
+/// Paths and their values.
+type Values = Vec<(String, Value)>;
+
+/// One second's data: each context's (path, value) pairs from one `$source`.
 #[derive(Debug, Clone)]
 pub struct Batch {
     pub timestamp: String,
-    pub contexts: Vec<(String, Vec<(String, Value)>)>,
+    pub contexts: Vec<(String, &'static str, Values)>,
 }
 
 pub fn self_context() -> String {
@@ -109,7 +121,7 @@ struct Inner {
     clients: Vec<Client>,
     next_id: u64,
     /// The latest value at every path, by context, for new clients and the REST tree.
-    latest: BTreeMap<String, BTreeMap<String, (Value, String)>>,
+    latest: BTreeMap<String, Latest>,
     deltas_sent: u64,
 }
 
@@ -169,10 +181,13 @@ impl Server {
             let mut inner = self.lock();
             let me = self_context();
             inner.latest.retain(|c, _| *c == me);
-            for (context, values) in &batch.contexts {
+            for (context, source, values) in &batch.contexts {
                 let entry = inner.latest.entry(context.clone()).or_default();
                 for (path, value) in values {
-                    entry.insert(path.clone(), (value.clone(), batch.timestamp.clone()));
+                    entry.insert(
+                        path.clone(),
+                        (value.clone(), batch.timestamp.clone(), *source),
+                    );
                 }
             }
         }
@@ -356,15 +371,15 @@ fn api_at(server: &Server, headers: &HeaderMap, params: &Params, rest: &str) -> 
 
 /// Signal K's full format: `{"version", "self", "vessels": {urn: {navigation: {position:
 /// {"value", "timestamp", "$source"}}}}}`.
-fn full_tree(latest: &BTreeMap<String, BTreeMap<String, (Value, String)>>) -> Value {
+fn full_tree(latest: &BTreeMap<String, Latest>) -> Value {
     let mut root = json!({"version": VERSION, "self": self_context(), "vessels": {}});
     for (context, values) in latest {
         let Some((group, id)) = context.split_once('.') else {
             continue;
         };
         let mut node = json!({});
-        for (path, (value, ts)) in values {
-            let leaf = json!({"value": value, "timestamp": ts, "$source": "chartsim"});
+        for (path, (value, ts, source)) in values {
+            let leaf = json!({"value": value, "timestamp": ts, "$source": source});
             if path.is_empty() {
                 // `{"path": "", "value": {"name": ...}}`: fields of the vessel itself.
                 if let (Some(obj), Some(fields)) = (node.as_object_mut(), value.as_object()) {
@@ -600,12 +615,7 @@ struct PathSub {
     path: String,
 }
 
-fn delta(context: &str, timestamp: &str, values: &[(String, Value)]) -> String {
-    let source = if context == self_context() {
-        "chartsim"
-    } else {
-        "chartsim.ais"
-    };
+fn delta(context: &str, source: &str, timestamp: &str, values: &[(String, Value)]) -> String {
     let values: Vec<Value> = values
         .iter()
         .map(|(p, v)| json!({"path": p, "value": v}))
@@ -712,7 +722,7 @@ async fn session(
                             return;
                         }
                     }
-                    for (context, values) in &batch.contexts {
+                    for (context, source, values) in &batch.contexts {
                         let wanted: Vec<(String, Value)> = values
                             .iter()
                             .filter(|(p, _)| subs.iter().any(|s| s.wants(context, p)))
@@ -721,7 +731,7 @@ async fn session(
                         if wanted.is_empty() {
                             continue;
                         }
-                        let text = delta(context, &batch.timestamp, &wanted);
+                        let text = delta(context, source, &batch.timestamp, &wanted);
                         if socket.send(Message::Text(text.into())).await.is_err() {
                             return;
                         }
@@ -773,13 +783,16 @@ async fn send_cached(
     {
         let inner = server.lock();
         for (context, values) in &inner.latest {
-            let wanted: Vec<(String, Value)> = values
-                .iter()
-                .filter(|(p, _)| subs.iter().any(|s| s.wants(context, p)))
-                .map(|(p, (v, _))| (p.clone(), v.clone()))
-                .collect();
-            if !wanted.is_empty() {
-                messages.push(delta(context, now, &wanted));
+            for source in [INSTRUMENTS, AIS, DERIVED] {
+                let wanted: Vec<(String, Value)> = values
+                    .iter()
+                    .filter(|(_, (_, _, from))| *from == source)
+                    .filter(|(p, _)| subs.iter().any(|s| s.wants(context, p)))
+                    .map(|(p, (v, _, _))| (p.clone(), v.clone()))
+                    .collect();
+                if !wanted.is_empty() {
+                    messages.push(delta(context, source, now, &wanted));
+                }
             }
         }
     }
@@ -888,13 +901,17 @@ mod tests {
         let mut me = BTreeMap::new();
         me.insert(
             "navigation.speedOverGround".to_string(),
-            (json!(2.5), "t".to_string()),
+            (json!(2.5), "t".to_string(), DERIVED),
         );
-        me.insert(String::new(), (json!({"name": "Seabird"}), "t".to_string()));
+        me.insert(
+            String::new(),
+            (json!({"name": "Seabird"}), "t".to_string(), INSTRUMENTS),
+        );
         latest.insert(self_context(), me);
         let tree = full_tree(&latest);
         let boat = &tree["vessels"][SELF_URN];
         assert_eq!(boat["navigation"]["speedOverGround"]["value"], 2.5);
+        assert_eq!(boat["navigation"]["speedOverGround"]["$source"], DERIVED);
         assert_eq!(boat["name"], "Seabird");
         assert_eq!(tree["self"], self_context());
     }
@@ -903,6 +920,7 @@ mod tests {
     fn deltas_are_signal_k_shaped() {
         let d: Value = serde_json::from_str(&delta(
             &self_context(),
+            INSTRUMENTS,
             "2026-11-11T10:00:00.000Z",
             &[("navigation.speedOverGround".into(), json!(2.5))],
         ))

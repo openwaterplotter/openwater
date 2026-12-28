@@ -29,6 +29,10 @@ Rectangle {
     property real course: NaN
     property real routeBearing: NaN
     property int routeNumber: 0
+    // Room kept free at the right of the bottom line, for the mark in the tile's corner.
+    property real markRoom: 0
+    // The true wind is over the ground.
+    property bool overGround: false
     property bool stale: false
     // The dashboard's size for tiles' names (0: from the tile's height).
     property real labelSize: 0
@@ -108,9 +112,11 @@ Rectangle {
             color: tile.orange
         }
         Text {
-            anchors { right: parent.right; baseline: parent.bottom; baselineOffset: -parent.height * 0.22 }
+            id: trueText
+            anchors { right: parent.right; rightMargin: tile.markRoom; baseline: parent.bottom; baselineOffset: -parent.height * 0.22 }
             textFormat: Text.StyledText
-            text: "<b>" + tile.trueSpeed + "</b> " + (tile.width > 260 ? "true" : "T")
+            text: "<b>" + tile.trueSpeed + "</b> " + (tile.width > 260 ? (tile.overGround ? "over ground" : "true")
+                                                                        : tile.overGround ? "T ground" : "T")
             font.pixelSize: speeds.height * 0.62
             color: tile.blue
         }
