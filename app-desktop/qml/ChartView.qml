@@ -193,10 +193,11 @@ Item {
         }
     }
     // ---- Under the wind's colors: the chart's land and water show through,
-    // each one flat color, so the colors read the same everywhere on the water and a little
-    // darker on land. Depth shades, and the edges where charts meet, would show as patches. ----
+    // each one flat color, so the colors read the same everywhere on the water and plainly
+    // darker on land (lighter at night). Depth shades, and the edges where charts meet, would show
+    // as patches. ----
     readonly property string plainWater: Theme.m("#ffffff")
-    readonly property string plainLand: Theme.m("#9ba1a7")
+    readonly property string plainLand: Theme.m("#1b1f24")
     // The world map's fade, as the style has it (chart_styles.cpp, addWorldMap).
     readonly property var worldFade: ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
     // The chart's names while plain: towns and land only, not the bays, channels and
@@ -1018,6 +1019,8 @@ Item {
     // The chart's layers that stay: what land and water are, and the shoreline.
     readonly property var windPlainKeep: ["background", "under", "depare", "coalne", "world-sea", "world-land",
                                           "world-lakes", "wind-colors-a", "wind-colors-b", "wind-coast",
+                                          // The seawalls and piers: the shore where the coastline stops.
+                                          "structures-edge",
                                           // Place names to find one's way by:
                                           // the chart's towns and land, the world map's cities.
                                           "names", "world-places"]
@@ -1272,7 +1275,7 @@ Item {
     // Style objects for the map, sources before the layers that use them. MapLibre keeps them
     // and adds them again whenever the style reloads.
     function addParameters() {
-        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, veilSource, veilLayer, tideSource, tideDots, tideLetters,
+        for (const p of [windColorsA, windColorsB, windColorsLayerA, windColorsLayerB, windCoastLayer, plainCoast, plainStructures, veilSource, veilLayer, tideSource, tideDots, tideLetters,
                          currentImage0, currentImage1, currentImage2, currentImage3,
                          currentImage4, currentImage5, currentImage6, currentImage7, currentSlackImage,
                          currentArrowSource, currentMovingLayer, currentSlackLayer,
@@ -1528,6 +1531,26 @@ Item {
         styleId: "wind-coast"
         type: "line"
         layout: ({ "visibility": chart.windPlain ? "visible" : "none" })
+        paint: chart.plainShore
+    }
+
+    // Over the colors the shore is black, thinner zoomed out, or narrow inlets close up. Otherwise
+    // as the chart's style has it (core/enc/src/style.rs).
+    readonly property var plainShore: ({ "line-color": Theme.m("#000000"),
+                                         "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5] })
+    LayerParameter {
+        id: plainCoast
+        styleId: "coalne"
+        type: "line"
+        paint: chart.windPlain ? chart.plainShore : ({ "line-color": Theme.m("#4d4031"), "line-width": 1.2 })
+    }
+    LayerParameter {
+        id: plainStructures
+        styleId: "structures-edge"
+        type: "line"
+        paint: chart.windPlain ? chart.plainShore
+                               : ({ "line-color": Theme.m("#4d4031"),
+                                    "line-width": ["case", ["==", ["geometry-type"], "Polygon"], 1, 2] })
     }
 
     Instantiator {
@@ -2055,7 +2078,9 @@ Item {
         property string source: "enc"
         // Land is in this layer too, flagged "land" (the chart's style), its edge smoothed.
         paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater],
-                                    "fill-outline-color": ["case", ["has", "land"], chart.plainLand, "rgba(0, 0, 0, 0)"] })
+                                    // No edge: a coarser chart's land would show its own through a
+                                    // finer one's water, faintly.
+                                    "fill-outline-color": "rgba(0, 0, 0, 0)" })
                                : chart.looks(chart.areaLooks, "depare", "paint")
     }
 
@@ -2076,7 +2101,8 @@ Item {
                                      : chart.namesShown
     }
 
-    // Dark with a white edge over the colors; the styles' own colors otherwise.
+    // Over the colors: dark with a white edge, and larger. Otherwise as the styles have them
+    // (core/enc/src/style.rs, names; chart_styles.cpp, addWorldMap).
     LayerParameter {
         id: plainNamesInk
         styleId: "names"
@@ -2084,7 +2110,14 @@ Item {
         paint: ({ "text-color": chart.windPlain ? Theme.m("#1b1f24")
                                 : ["match", ["get", "kind"], "sea", Theme.m("#2f5f8a"), "land", Theme.m("#6b5532"), Theme.m("#2b2f33")],
                   "text-halo-color": Theme.m("#ffffff"),
-                  "text-halo-width": chart.windPlain ? 1.8 : 1.2 })
+                  "text-halo-width": chart.windPlain ? 2.4 : 1.2 })
+        layout: chart.windPlain
+            ? ({ "text-size": ["match", ["get", "kind"], "town", 15, 14],
+                 "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Italic"]]] })
+            : ({ "text-size": ["match", ["get", "kind"], "town", 12, "sea", 12, "land", 11, 10],
+                 "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Regular"]],
+                               "landmark", ["case", ["get", "conspicuous"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
+                               ["literal", ["Noto Sans Italic"]]] })
     }
 
     LayerParameter {
@@ -2093,7 +2126,9 @@ Item {
         type: "symbol"
         paint: ({ "text-color": chart.windPlain ? Theme.m("#1b1f24") : Theme.m("#4f4637"),
                   "text-halo-color": chart.windPlain ? Theme.m("#ffffff") : Theme.m("#f4f1ea"),
-                  "text-halo-width": chart.windPlain ? 1.8 : 1.5 })
+                  "text-halo-width": chart.windPlain ? 2.4 : 1.5 })
+        layout: ({ "text-size": chart.windPlain ? 15 : 12,
+                   "text-font": [chart.windPlain ? "Noto Sans Bold" : "Noto Sans Regular"] })
     }
 
     LayerParameter {

@@ -66,17 +66,20 @@ area, and barbs stay the precise one.
   the box keeps this corner; on a phone on its side, where a tall card pushes the box up there, it
   goes beside the button.
 - **A plain chart under the colors:** while they show, only land, water, the shoreline and
-  place names stay; depths, contours, sea names, marks, lights, areas, cables, structures,
+  place names stay; depths, contours, sea names, marks, lights, areas, cables, structures' fills,
   tides, currents and the chart-coverage shading are turned off (layout visibility, no
   reload); our boat, other ships, the arrows or barbs, and the user's route, markers and tracks
-  stay on top. The chart's water is painted one flat white and its land one flat gray, so land
-  and water show through and a band reads the same all over the water and a little darker on
-  land (depth shades and the edges where charts meet would show as patches). Zoomed far out
-  (under zoom 6) the world map's shore is drawn over the colors.
+  stay on top. The chart's water is painted one flat white and its land one flat near-black, so
+  land and water show through and a band reads the same all over the water and plainly darker on
+  land, lighter at night (depth shades and the edges where charts meet would show as patches).
+  The shore is a thin black line over the colors, seawalls and piers with it, which are the shore
+  where the coastline stops; thinner zoomed out, or narrow inlets close up. Chosen by the owner
+  on the chart, from eleven looks (thicker, white, dark with white edges). Zoomed far out (under
+  zoom 6) the world map's shore is drawn the same way (desktop).
 - **Place names,** to find one's way: the chart's towns and land names and the world map's
-  cities, dark with a white edge; not sea names or landmarks. Islands are named too, on the
-  normal chart as well (`enc::compile::FORMAT` 52): their name is on the land area itself,
-  which otherwise has no label (Whidbey Island). Only names with Island, Isle or Islet (charts
+  cities, dark with a white edge, larger than on the chart and the towns bold; not sea names or
+  landmarks. Islands are named too, on the normal chart as well (`enc::compile::FORMAT` 52):
+  their name is on the land area itself, which otherwise has no label (Whidbey Island). Only names with Island, Isle or Islet (charts
   name the mainland's land, "Washington", and rocks), and only once the island is about 80 px
   across, or a group like the San Juans becomes a wall of names. *Known:* an island or town
   that crosses several chart cells is named once per cell.

@@ -186,7 +186,7 @@ internal fun ChartLayerEffects(
         if (!style.isFullyLoaded) return@LaunchedEffect
         applyLooks(style, JSONObject(Theme.hexes(depthRestyle(json, depthUnit, safetyDepth, tideM))))
         // Under the wind's colors: the water and land one flat color each, so a
-        // band reads the same all over the water, a little darker on land.
+        // band reads the same all over the water, plainly darker on land.
         if (plainChart) applyLooks(style, JSONObject(Theme.hexes(PlainLooks)))
         else applyLooks(style, JSONObject(Theme.hexes(ChartLooks)))
     }
