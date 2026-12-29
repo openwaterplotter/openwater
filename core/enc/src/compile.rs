@@ -14,7 +14,7 @@ use crate::{Cell, Geometry, cities, coverage, portrayal, repeated_names, style, 
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 62;
+pub const FORMAT: u32 = 63;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -264,12 +264,6 @@ pub fn compile_with(
         .map(|(i, e)| (i, e.to_string()))
         .collect();
     summaries.sort_by_key(|s| std::cmp::Reverse(s.scale));
-    let names: Vec<&[repeated_names::Piece]> =
-        summaries.iter().map(|s| s.names.as_slice()).collect();
-    let later = repeated_names::later(&names);
-    for (s, later) in summaries.iter_mut().zip(later) {
-        s.later = later;
-    }
     let fills: Vec<Option<u8>> = summaries
         .iter()
         .map(|s| {
@@ -296,6 +290,7 @@ pub fn compile_with(
     for (s, sooner) in summaries.iter_mut().zip(sooner) {
         s.sooner = sooner;
     }
+    settle_names(&mut summaries);
 
     let min_zoom = summaries
         .iter()
@@ -524,7 +519,7 @@ fn own_items(
         let Some(mut item) = repeated_names::wait(item, &me.later) else {
             continue;
         };
-        if let Some(from) = same_name_from(&item, me, finer, finer_middle) {
+        if let Some(from) = same_name_from(&item, me, finer) {
             item.maxzoom = item.maxzoom.min(from.saturating_sub(1));
             if item.minzoom <= item.maxzoom {
                 items.push(item);
@@ -588,24 +583,80 @@ fn own_items(
 /// The zoom from which a finer chart shows the same town's or land's name; None if none does, or
 /// for any other item. Any finer chart, also one beside the name's spot: a town can cross a
 /// chart's edge, and is named in the chart that has the most of it.
-fn same_name_from(
-    item: &tile::Item,
-    me: &Summary,
-    finer: &[&Summary],
-    finer_middle: &[Option<Vec<Covering<'_>>>],
-) -> Option<u8> {
+fn same_name_from(item: &tile::Item, me: &Summary, finer: &[&Summary]) -> Option<u8> {
     if item.layer != Layer::Names {
         return None;
     }
     let mine = repeated_names::of(&me.names, item.source)?;
     finer
         .iter()
-        .zip(finer_middle)
-        .filter_map(|(f, f_middle)| {
-            let sooner = |p: &repeated_names::Piece, from: u8| {
-                give_way_from(from, *f.zooms.start(), f_middle.as_deref(), Some(p.at))
-            };
-            repeated_names::finer_from(mine, &f.names, &f.later, &sooner)
+        .filter_map(|f| repeated_names::finer_from(mine, &f.names, &f.later))
+        .min()
+}
+
+/// Which of the names of places in several pieces wait for another (repeated_names.rs), once
+/// `sooner` is known for every cell.
+fn settle_names(summaries: &mut [Summary]) {
+    let sooner_names: Vec<Vec<repeated_names::Piece>> = summaries
+        .iter()
+        .map(|s| names_shown_sooner(s, summaries))
+        .collect();
+    for (s, names) in summaries.iter_mut().zip(sooner_names) {
+        s.names = names;
+    }
+    let names: Vec<&[repeated_names::Piece]> =
+        summaries.iter().map(|s| s.names.as_slice()).collect();
+    let later = repeated_names::later(&names, &|cell, piece| {
+        name_lost_from(summaries, cell, piece)
+    });
+    for (s, later) in summaries.iter_mut().zip(later) {
+        s.later = later;
+    }
+}
+
+/// The cell's names, with the zooms they really show from: a harbor chart's sooner where
+/// [`shown_sooner`] shows them sooner.
+fn names_shown_sooner(s: &Summary, summaries: &[Summary]) -> Vec<repeated_names::Piece> {
+    let mut names = s.names.clone();
+    if s.sooner {
+        let first = f64::from(*s.zooms.start());
+        let middle = middle_charts(summaries, s);
+        for name in &mut names {
+            if !under(&middle, name.at) {
+                name.from = (name.from - f64::from(HARBOR_SOONER)).max(first);
+            }
+        }
+    }
+    names
+}
+
+/// The zoom from which cell `k`'s name `piece` is hidden by a finer chart that doesn't have it
+/// ([`own_items`]: from where that chart shows its first name of the kind); None if it isn't, or
+/// if a finer chart does have it, as it stays until that one shows.
+fn name_lost_from(summaries: &[Summary], k: usize, piece: &repeated_names::Piece) -> Option<u8> {
+    let me = summaries.get(k)?;
+    let finer = || summaries.iter().filter(|f| f.scale < me.scale);
+    let named =
+        |f: &Summary| repeated_names::finer_from(piece, &f.names, &HashMap::new()).is_some();
+    if finer().any(named) {
+        return None;
+    }
+    let key = if piece.kind == "town" {
+        "names:town"
+    } else {
+        "names:land"
+    };
+    finer()
+        .filter(|f| under(&[(f.coverage.as_slice(), f.cover_box)], piece.at))
+        .filter_map(|f| {
+            let start = *f.starts.get(key)?;
+            let middle = f.sooner.then(|| middle_charts(summaries, f));
+            Some(give_way_from(
+                start,
+                *f.zooms.start(),
+                middle.as_deref(),
+                Some(piece.at),
+            ))
         })
         .min()
 }
@@ -1728,5 +1779,113 @@ mod tests {
         let (_, items, _) = cut_cell(&summaries, 0, &load).unwrap();
         let town = items.iter().find(|i| i.layer == Layer::Names).unwrap();
         assert_eq!(town.maxzoom, 14, "until the harbor cell's own 'Seattle'");
+    }
+
+    /// Settled summaries of made-up charts: each its scale, intended use, coverage and features.
+    type Chart = (u32, u8, [f64; 4], Vec<crate::Feature>);
+    fn settled(charts: Vec<Chart>, sooner: &[usize]) -> (Vec<Cell>, Vec<Summary>) {
+        let cells: Vec<Cell> = charts
+            .into_iter()
+            .map(|(scale, intended_use, cover, mut features)| {
+                let coverage = [("CATCOV", "1")];
+                features.push(named(302, "M_COVR", &coverage, cover));
+                let mut cell = Cell {
+                    sounding_datum: 12,
+                    vertical_datum: 16,
+                    features,
+                    id: Default::default(),
+                    scale,
+                };
+                cell.id.intended_use = intended_use;
+                cell
+            })
+            .collect();
+        let mut summaries: Vec<Summary> = cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| summarize(i, c))
+            .collect();
+        for &i in sooner {
+            summaries[i].sooner = true;
+        }
+        settle_names(&mut summaries);
+        (cells, summaries)
+    }
+
+    fn named(
+        code: u16,
+        class: &'static str,
+        attrs: &[(&'static str, &str)],
+        [w, s, e, n]: [f64; 4],
+    ) -> crate::Feature {
+        crate::Feature {
+            code,
+            other: vec![],
+            class: Some(class),
+            attrs: attrs.iter().map(|(k, v)| (*k, v.to_string())).collect(),
+            geometry: Geometry::Area(square(w, s, e, n).remove(0)),
+        }
+    }
+
+    #[test]
+    fn a_place_keeps_a_name_where_a_finer_chart_hides_its_main_one() {
+        // An island over two approach charts, 0.18 degrees long: it fills the screen at zoom
+        // 11.9. A harbor chart covers the larger piece, with a name from its first zoom (11), but
+        // not the island's.
+        let island = |at| named(71, "LNDARE", &[("OBJNAM", "Long Island")], at);
+        let point = named(
+            73,
+            "LNDRGN",
+            &[("OBJNAM", "Other Point")],
+            [0.1, 0.01, 0.101, 0.011],
+        );
+        let west = island([0.08, 0.05, 0.2, 0.08]);
+        let east = island([0.2, 0.05, 0.26, 0.08]);
+        let (cells, summaries) = settled(
+            vec![
+                (45_000, 4, [0.0, 0.0, 0.2, 0.2], vec![west]),
+                (45_000, 4, [0.2, 0.0, 0.4, 0.2], vec![east]),
+                (12_000, 5, [0.05, 0.0, 0.2, 0.2], vec![point]),
+            ],
+            &[],
+        );
+        let load = |i: usize| Ok(cells[i].clone());
+        let name = |k| {
+            let (_, items, _) = cut_cell(&summaries, k, &load).unwrap();
+            items.into_iter().find(|i| i.layer == Layer::Names).unwrap()
+        };
+        let (main, other) = (name(0), name(1));
+        assert_eq!(main.maxzoom, 10, "until the harbor chart starts");
+        let from = other.properties.iter().find(|(k, _)| k == "minz").unwrap();
+        assert_eq!(from.1, tile::Value::Number(11.0));
+    }
+
+    #[test]
+    fn the_piece_that_really_shows_first_has_the_name() {
+        // Two harbor charts with a town, both hidden until the same zoom by the chart; the one
+        // with nothing coarser over it shows it two zooms sooner, and is the smaller.
+        let town = |at| {
+            let attrs = [("OBJNAM", "Smallville"), ("SCAMIN", "45000")];
+            named(11, "BUAARE", &attrs, at)
+        };
+        let (_, summaries) = settled(
+            vec![
+                (
+                    22_000,
+                    5,
+                    [0.0, 0.0, 0.05, 0.1],
+                    vec![town([0.04, 0.05, 0.05, 0.06])],
+                ),
+                (
+                    22_000,
+                    5,
+                    [0.05, 0.0, 0.1, 0.1],
+                    vec![town([0.05, 0.05, 0.08, 0.08])],
+                ),
+            ],
+            &[0],
+        );
+        assert!(summaries[0].later.is_empty());
+        assert_eq!(summaries[1].later.len(), 1);
     }
 }

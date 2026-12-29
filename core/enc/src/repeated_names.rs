@@ -31,12 +31,12 @@ pub struct Piece {
     source: usize,
     name: String,
     /// "town" or "land": Vashon is both an island and a town on it.
-    kind: String,
+    pub kind: String,
     /// The cell's intended use and first zoom. Only charts alike in both lie side by side; of
     /// those over one another, each has the name, and the coarser gives way to the finer.
     chart: (u8, u8),
     /// The zoom its name shows from: its display limit, or the cell's first zoom if that's later.
-    from: f64,
+    pub from: f64,
     /// [west, south, east, north].
     around: [f64; 4],
     /// Where its name is written.
@@ -76,14 +76,7 @@ pub fn pieces(cell: &Cell, items: &[Item], first: u8) -> Vec<Piece> {
 
 /// The zoom from which a finer chart shows the name `source` has in this chart (`mine`), given
 /// that chart's pieces and which of them wait ([`later`]); None if it doesn't have it near there.
-/// `sooner`: what the finer chart's own zoom for a piece becomes ([`crate::compile`] shows a lone
-/// harbor chart's details sooner).
-pub fn finer_from(
-    mine: &Piece,
-    finer: &[Piece],
-    waiting: &HashMap<usize, f64>,
-    sooner: &dyn Fn(&Piece, u8) -> u8,
-) -> Option<u8> {
+pub fn finer_from(mine: &Piece, finer: &[Piece], waiting: &HashMap<usize, f64>) -> Option<u8> {
     finer
         .iter()
         .filter(|p| {
@@ -93,7 +86,7 @@ pub fn finer_from(
         })
         .map(|p| {
             let wait = waiting.get(&p.source).map_or(0, |z| up(*z));
-            sooner(p, up(p.from)).max(wait)
+            up(p.from).max(wait)
         })
         .min()
 }
@@ -110,7 +103,12 @@ pub fn of(pieces: &[Piece], source: usize) -> Option<&Piece> {
 }
 
 /// For each cell, given all cells' pieces: the features whose name waits, and until which zoom.
-pub fn later<C: AsRef<[Piece]>>(cells: &[C]) -> Vec<HashMap<usize, f64>> {
+/// `lost_from`: the zoom from which a cell's piece is hidden by a finer chart that doesn't have
+/// the name; the others wait no longer than that, or the place would have no name meanwhile.
+pub fn later<C: AsRef<[Piece]>>(
+    cells: &[C],
+    lost_from: &dyn Fn(usize, &Piece) -> Option<u8>,
+) -> Vec<HashMap<usize, f64>> {
     let mut out = vec![HashMap::new(); cells.len()];
     let mut same: HashMap<_, Vec<InCell>> = HashMap::new();
     for (cell, pieces) in cells.iter().enumerate() {
@@ -122,6 +120,9 @@ pub fn later<C: AsRef<[Piece]>>(cells: &[C]) -> Vec<HashMap<usize, f64>> {
     }
     for named in same.into_values() {
         for place in places(named) {
+            if place.len() < 2 {
+                continue;
+            }
             // The first to show has the name; of those that show together, the largest.
             let main = place.iter().min_by(|(_, a), (_, b)| {
                 let size = |p: &Piece| across(&p.around);
@@ -134,7 +135,9 @@ pub fn later<C: AsRef<[Piece]>>(cells: &[C]) -> Vec<HashMap<usize, f64>> {
                 .iter()
                 .fold(main.around, |b, (_, p)| joined(&b, &p.around));
             // MapLibre's world is 512 px wide at zoom 0.
-            let zoom = (SCREEN_PX * 360.0 / (512.0 * across(&whole).max(1e-6))).log2();
+            let fills = (SCREEN_PX * 360.0 / (512.0 * across(&whole).max(1e-6))).log2();
+            let lost = lost_from(main_cell, main).map_or(f64::MAX, f64::from);
+            let zoom = fills.min(lost);
             for (cell, p) in &place {
                 if (*cell, p.source) != (main_cell, main.source)
                     && let Some(waiting) = out.get_mut(*cell)
@@ -246,8 +249,7 @@ mod tests {
         near.from = 12.6;
         let far = piece("Saint Marks", 4, [0.5, 0.0, 0.6, 0.1]);
         let other = piece("Point Beals", 4, [0.0, 0.0, 0.1, 0.1]);
-        let as_it_is = |_: &Piece, z: u8| z;
-        let from = |finer: &[Piece], waiting| finer_from(&coarse, finer, &waiting, &as_it_is);
+        let from = |finer: &[Piece], waiting| finer_from(&coarse, finer, &waiting);
         assert_eq!(from(&[far, other], HashMap::new()), None);
         assert_eq!(from(&[near.clone()], HashMap::new()), Some(13));
         assert_eq!(from(&[near], HashMap::from([(7, 14.2)])), Some(15));
@@ -260,16 +262,20 @@ mod tests {
         let far = piece("Vineyard", 4, [3.0, 0.0, 3.1, 0.1]);
         let finer = piece("Vineyard", 5, [0.0, 0.0, 0.1, 0.1]);
         let other_name = piece("Nomans Land", 4, [0.0, 0.0, 0.1, 0.1]);
-        let waiting = later(&[
+        let cells = [
             vec![small],
             vec![large],
             vec![far],
             vec![finer],
             vec![other_name],
-        ]);
+        ];
+        let waiting = later(&cells, &|_, _| None);
         // 0.4 degrees are 1000 px at zoom 10.8.
         assert!((waiting[0][&7] - 10.78).abs() < 0.01);
         assert!(waiting[1..].iter().all(HashMap::is_empty));
+        // The large one's name is hidden from zoom 9: the small one waits no longer.
+        let waiting = later(&cells, &|cell, _| (cell == 1).then_some(9));
+        assert_eq!(waiting[0][&7], 9.0);
     }
 
     #[test]
@@ -289,7 +295,7 @@ mod tests {
     fn a_long_row_of_pieces_is_one_place() {
         // The middle one comes last and joins the two ends.
         let at = |w: f64| vec![piece("Key Largo", 4, [w, 0.0, w + 0.1, 0.02])];
-        let waiting = later(&[at(0.0), at(0.2), at(0.1)]);
+        let waiting = later(&[at(0.0), at(0.2), at(0.1)], &|_, _| None);
         assert_eq!(waiting.iter().filter(|w| w.is_empty()).count(), 1);
     }
 
