@@ -77,11 +77,19 @@ pub enum Kind {
 }
 
 /// An acronym for those the app's reader knows, else the code.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(untagged)]
 pub enum Attribute {
     Read(&'static str),
     NotRead(u16),
+}
+
+/// A cell the app refuses for one of its updates, as it was before that update.
+pub fn before_refusal(path: &Path) -> Result<enc::Cell, enc::Error> {
+    let base = std::fs::read(path)?;
+    let files = apply(&base, path)?.files;
+    let files: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    enc::read_with_updates(&base, &files)
 }
 
 /// The cell with its updates applied, or its base file only.

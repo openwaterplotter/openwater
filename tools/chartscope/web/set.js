@@ -491,28 +491,16 @@ function aboutUse(file, use) {
 }
 
 function aboutSet() {
-  $("find").value = "";
-  listFound();
   const { unread } = active.set;
   $("unread").replaceChildren(...(unread.length
     ? [pagedBox(["Can't be used"], unread, (u) => el("p", { className: "error" }, `${u.name}: ${u.problem}`))] : []));
 }
 
-/** Charts by name or title, as it's typed. */
-function listFound() {
-  const wanted = $("find").value.trim().toLowerCase();
-  const found = !wanted ? [] : active.set.charts.filter((c) => `${c.name} ${c.title ?? ""}`.toLowerCase().includes(wanted)).reverse();
-  $("found").replaceChildren(...found.slice(0, 8).map((c) => chartRow(c)),
-    ...(found.length > 8 ? [el("p", { className: "muted" }, `and ${(found.length - 8).toLocaleString()} more`)] : []),
-    ...(wanted && !found.length ? [el("p", { className: "muted" }, "No chart with that in its name.")] : []));
-}
-$("find").oninput = listFound;
-
 // ---- the panel on the right ----
 
-/** A chart in a list: pointing at it outlines it on the map, a click chooses it. */
+/** A chart in a list: pointing at it outlines it on the map, a click chooses it, or with a cell
+ *  on the map looks inside it. */
 function chartRow(chart, before = "", after = "") {
-  const { set } = active;
   const swatch = el("span", { className: "swatch" });
   swatch.style.background = useColor(chart);
   const row = el("button", { className: "chart" },
@@ -520,9 +508,10 @@ function chartRow(chart, before = "", after = "") {
     el("span", { className: "grow" }, el("b", {}, chart.name), ` ${chartScale(chart)}`,
       ...(chart.title ? [el("span", { className: "muted title" }, chart.title)] : [])),
     el("span", { className: "muted" }, after));
-  row.onpointerenter = () => { set.pointed = chart; draw(); };
-  row.onpointerleave = () => { set.pointed = null; draw(); };
-  row.onclick = () => chooseChart(chart);
+  const point = (at) => { if (active.set) { active.set.pointed = at; draw(); } };
+  row.onpointerenter = () => point(chart);
+  row.onpointerleave = () => point(null);
+  row.onclick = () => (active.set ? chooseChart(chart) : openFile(chart.file, true));
   return row;
 }
 

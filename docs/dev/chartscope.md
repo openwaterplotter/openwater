@@ -82,11 +82,37 @@ The rule is the compiler's (`compile_with`), but by chart only. In the app a lay
 later, such as its depths, stays the coarser chart's until then. Checked on 2026-12-23 against 8,000 objects in a chart
 set of 1,225 cells: none gave way sooner than the page says.
 
+**Search the charts** (with a cell or All charts on the map; `web/find.js`, `src/find.rs`) looks for a text in every
+chart of the folder, or with **Only this chart** in the one on the map:
+- **What it looks through:** chart names and titles, issue dates and datums, every attribute of every object, the classes
+  by name or acronym (`land region`, `LNDRGN`), and S-57's numbers by their meaning (`green`). Not the soundings' depths,
+  and not MBTiles files.
+- **The results** are grouped by class and attribute, names (OBJNAM) first, with the 200 closest of each. All charts marks
+  those of the open groups on the map. A click opens the chart at the object found, and closes the one opened for the last result.
+- What it read stays in memory (chartscope then takes about 200 MB for 1,300 cells) until chartscope ends; a cell whose files changed is read
+  again. The first search takes 1.5 seconds with a release build, the next ones less than half a second.
+
+**Where the names on the map come from.** S-57 has no loose text: a name is the attribute OBJNAM of some object. Counted on
+2026-12-28 in 1,304 cells:
+
+| Class | Named | What the names are | In the app |
+|---|---|---|---|
+| LNDARE, land area | 4,155 of 38,702 | Islands and keys, rocks, and the mainland by its state (Washington) | Areas with Island, Isle or Islet in the name |
+| LNDRGN, land region | 6,783 of 27,445 | Points, hills, parks, peninsulas. The others only say what the ground is (CATLND) | All |
+| BUAARE, built-up area | 5,785 of 6,329 | Towns and parts of them | All |
+| SEAARE, sea area | 12,462 of 12,488 | Bays, straits, shoals, canyons | All |
+| LNDELV, land elevation | 238 of 2,143 | Summits | No |
+| RIVERS, LAKARE | 2,293 of 21,166 | Rivers, creeks, lakes | No |
+
+"All" is before SCAMIN, and of a place in several pieces only the large ones are named (`place_name` and `land` in
+`core/enc/src/portrayal/items.rs`). So islands with other names, such as Key Largo and Martha's Vineyard, have no label in the app
+except where a chart also has them as a town.
+
 **Comparing files:** a click on a file shows it in place of the last one; its checkbox draws it as well, such as a cell
 over the tiles made from it. Raster files go underneath, the chosen file on top. The clicked place stays the same.
 Double-click goes to the file's area.
 
-Files are opened read-only for each request and not kept open, so the app can replace its chart sets meanwhile.
+Files are opened read-only and not kept open, so the app can replace its chart sets meanwhile.
 The page answers this computer only.
 
-Still to come (issue #68): following one object from its cell to the tiles, and why it's missing where it is.
+Still to come (issue #81): following one object from its cell to the tiles, and why it's missing where it is.

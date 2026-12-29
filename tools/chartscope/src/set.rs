@@ -53,7 +53,7 @@ pub struct Chart {
     pub coverage: Vec<Vec<Vec<f64>>>,
     /// Its land (LNDARE), simplified ([`LAND_STEPS`]): areas as in `coverage`.
     pub land: Vec<Vec<Vec<f64>>>,
-    /// Its waters, land regions and towns with a name, the largest first.
+    /// Its waters, land regions, islands and towns with a name, the largest first.
     pub names: Vec<Name>,
 }
 
@@ -80,28 +80,13 @@ pub fn read(folder: &Path) -> std::io::Result<Set> {
         .into_iter()
         .filter(|f| f.path.extension().is_some_and(|e| e == "000"))
         .collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(MOST_THREADS));
-    let next = AtomicUsize::new(0);
-    let done = Mutex::new((Vec::with_capacity(cells.len()), Vec::new()));
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                while let Some(cell) = cells.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let read = chart(cell);
-                    // Poisoned only by a panic while pushing, which leaves the lists usable.
-                    let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
-                    match read {
-                        Ok(chart) => done.0.push(chart),
-                        Err(problem) => done.1.push(Unread {
-                            name: cell.name.clone(),
-                            problem,
-                        }),
-                    }
-                }
-            });
+    let (mut charts, mut unread) = (Vec::with_capacity(cells.len()), Vec::new());
+    for (name, read) in each(&cells, |cell| (cell.name.clone(), chart(cell))) {
+        match read {
+            Ok(chart) => charts.push(chart),
+            Err(problem) => unread.push(Unread { name, problem }),
         }
-    });
-    let (mut charts, mut unread) = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    }
     let titles = titles(&found.path);
     for c in &mut charts {
         c.title = titles.get(&c.name).cloned();
@@ -113,6 +98,25 @@ pub fn read(folder: &Path) -> std::io::Result<Set> {
         charts,
         unread,
     })
+}
+
+/// Does something with each of many cells, several at the same time. The results come in any order.
+pub fn each<C: Sync, T: Send>(cells: &[C], what: impl Fn(&C) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(MOST_THREADS));
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(cells.len()));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                while let Some(cell) = cells.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let result = what(cell);
+                    // Poisoned only by a panic while pushing, which leaves the list usable.
+                    done.lock().unwrap_or_else(|e| e.into_inner()).push(result);
+                }
+            });
+        }
+    });
+    done.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
 fn chart(file: &files::Entry) -> Result<Chart, String> {
@@ -181,7 +185,8 @@ fn names(cell: &enc::Cell) -> Vec<Name> {
     let mut found: Vec<(f64, Name)> = cell
         .features
         .iter()
-        .filter(|f| matches!(f.class, Some("SEAARE" | "LNDRGN" | "BUAARE")))
+        // An island's name is on its land area.
+        .filter(|f| matches!(f.class, Some("SEAARE" | "LNDRGN" | "BUAARE" | "LNDARE")))
         .filter_map(|f| {
             let name = f.attr("OBJNAM")?.trim();
             let (size, at) = match &f.geometry {

@@ -35,7 +35,7 @@
   .grow { flex: 1; min-width: 0; }
   .muted { color: var(--muted); }
   .error { color: var(--alarm); overflow-wrap: anywhere; }
-  button, select, input[type=text] { font: inherit; color: var(--text); background: var(--bg);
+  button, select, input[type=text], input[type=search] { font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--border); border-radius: 5px; padding: 4px 9px; }
   button { cursor: pointer; }
   button:hover { border-color: var(--accent); }
@@ -80,9 +80,10 @@
 
   /* All charts together (set.js). */
   #find { width: 100%; }
+  .chart .grow { overflow-wrap: anywhere; }
   button.chart { display: flex; gap: 8px; width: 100%; align-items: baseline; text-align: left;
     border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; padding: 4px 2px; }
-  button.chart:hover { background: var(--chosen); }
+  button.chart:hover, button.chart.on { background: var(--chosen); }
   .chart .way { width: 1.9em; font-weight: 600; }
   .chart .title { display: block; }
   .zoom-grid { width: auto; }
@@ -150,6 +151,12 @@
 <aside id="left">
   <div class="row"><h1 class="grow">chartscope</h1><button id="tour" data-tip="A tour in four parts: how maps are cut into tiles, MBTiles files, ENC cells, and all charts together. It starts at the part about the file you're looking at.">Tour</button><button id="all-charts" data-tip="Every ENC cell together: which charts are next to each other, which lie over each other, and which one the app uses where. From a cell, it starts at that chart.">All charts</button><button id="open">Open…</button></div>
   <div id="files"></div>
+  <div id="find-part" hidden>
+    <h2 class="row"><span class="grow"><span class="term" data-tip="Looks through everything the charts say: names, notes, sources, dates, kinds of objects such as land region or LNDRGN, and numbers by what they mean, such as green. Each group is one kind of object and the attribute the text is in. The dots on the map are the results of the open groups. Click a result to see it in its chart.">Search the charts</span></span>
+      <label id="find-one-label" data-tip="Looks only in the chart on the map, not in all of them."><input type="checkbox" id="find-one"> Only this chart</label></h2>
+    <input type="search" id="find" placeholder="A name, a kind of object, any text" aria-label="Search the charts" spellcheck="false">
+    <div id="found"></div>
+  </div>
   <div id="about" hidden>
     <div id="cell-part" hidden>
       <h2>Chart cell</h2>
@@ -161,9 +168,6 @@
       </div>
     </div>
     <div id="set-part" hidden>
-      <h2>Find a chart</h2>
-      <input type="text" id="find" placeholder="Name or title, such as US5SEA" aria-label="Find a chart" spellcheck="false">
-      <div id="found"></div>
       <div id="unread"></div>
     </div>
     <div id="tiles-part">
@@ -252,6 +256,7 @@
 <script src="/s57.js"></script>
 <script src="/cell.js"></script>
 <script src="/set.js"></script>
+<script src="/find.js"></script>
 <script src="/open.js"></script>
 <script src="/learn.js"></script>
 </body>

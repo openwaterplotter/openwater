@@ -1,4 +1,5 @@
-//! The page and what it asks for. Nothing is remembered between requests: each names its file.
+//! The page and what it asks for. Each request names its file; only what `/find` looks through is
+//! remembered between them.
 //!
 //! - `/?open=`: the page, opening the files named (main.rs)
 //! - `/places`: the folders the Open dialog has buttons for ([`files::Place`])
@@ -10,6 +11,9 @@
 //! - `/info?file=`: a whole file ([`mbtiles::Info`])
 //! - `/cell?file=&updates=`: an ENC cell, all of it ([`cell::Cell`]); `updates=false`: its base only
 //! - `/set?folder=`: the outlines of all ENC cells in a folder ([`set::Set`])
+//! - `/find?folder=&text=&classes=&values=`, or `file=` in place of the folder: a text in what the
+//!   cells say ([`find::Found`]); `classes=73,74` and `values=75:4,75:3`: S-57 numbers that
+//!   mean it
 //! - `/sizes?file=&z=&x0=&x1=&y0=&y1=`: which tiles are in a block, and their sizes
 //! - `/tile?file=&z=&x=&y=`: one tile's contents ([`mbtiles::Tile`]); 404 when there's none
 //! - `/sample?name=world|chart|cell`: the path of one of the tour's files (sample.rs)
@@ -25,7 +29,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use crate::{cell, downloads, files, mbtiles, sample, set};
+use crate::{cell, downloads, files, find, mbtiles, sample, set};
 
 pub fn router() -> Router {
     let text = |kind: &'static str, text: &'static str| {
@@ -41,6 +45,7 @@ pub fn router() -> Router {
         .route("/s57.js", script(include_str!("../web/s57.js")))
         .route("/cell.js", script(include_str!("../web/cell.js")))
         .route("/set.js", script(include_str!("../web/set.js")))
+        .route("/find.js", script(include_str!("../web/find.js")))
         .route("/open.js", script(include_str!("../web/open.js")))
         .route("/learn.js", script(include_str!("../web/learn.js")))
         .route(
@@ -55,6 +60,7 @@ pub fn router() -> Router {
         .route("/info", get(info))
         .route("/cell", get(enc_cell))
         .route("/set", get(cell_set))
+        .route("/find", get(found))
         .route("/sizes", get(sizes))
         .route("/tile", get(tile))
         .route("/picture", get(picture))
@@ -164,6 +170,33 @@ struct SetQuery {
 
 async fn cell_set(Query(q): Query<SetQuery>) -> Response {
     answer(move || set::read(&q.folder).map(Some)).await
+}
+
+#[derive(Deserialize)]
+struct FindQuery {
+    folder: Option<PathBuf>,
+    file: Option<PathBuf>,
+    text: String,
+    #[serde(default)]
+    classes: String,
+    #[serde(default)]
+    values: String,
+}
+
+async fn found(Query(q): Query<FindQuery>) -> Response {
+    let wanted = find::Wanted {
+        text: q.text,
+        classes: (q.classes.split(',').filter_map(|c| c.parse().ok())).collect(),
+        values: (q.values.split(',').filter_map(|v| v.split_once(':')))
+            .filter_map(|(attribute, number)| Some((attribute.parse().ok()?, number.to_owned())))
+            .collect(),
+    };
+    answer(move || match (q.file, q.folder) {
+        (Some(file), _) => Ok(Some(find::in_cell(&file, &wanted))),
+        (_, Some(folder)) => find::in_folder(&folder, &wanted).map(Some),
+        _ => Ok(None),
+    })
+    .await
 }
 
 async fn sizes(Query(q): Query<BlockQuery>) -> Response {
@@ -300,6 +333,11 @@ mod tests {
             ("/s57.js".to_string(), "text/javascript"),
             ("/open.js".to_string(), "text/javascript"),
             ("/set.js".to_string(), "text/javascript"),
+            ("/find.js".to_string(), "text/javascript"),
+            (
+                format!("/find?file={enc}&text=elliott&classes=73&values=75:4,75:3"),
+                r#""name":"Elliott Bay""#,
+            ),
             (
                 format!("/set?folder={}", enc.trim_end_matches("/US5SEAGK.000")),
                 r#""name":"US5SEAGK""#,
