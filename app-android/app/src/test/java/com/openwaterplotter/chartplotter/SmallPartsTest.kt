@@ -1,5 +1,6 @@
 package com.openwaterplotter.chartplotter
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +29,18 @@ class SmallPartsTest {
         assertEquals(FirstBoatZoom, followZoom(12.0, centred = false), 1e-9)
         assertEquals(6.0, followZoom(6.0, centred = true), 1e-9)
         assertEquals(13.0001, followZoom(12.9975, centred = true), 1e-9)
+    }
+
+    @Test fun all_the_winds_plain_chart_changes_is_put_back() {
+        val plain = JSONObject(PlainLooks)
+        val chart = JSONObject(ChartLooks)
+        // These two the depths' looks put back (enc::style, for the units and the safety depth).
+        for (layer in plain.keys().asSequence().filter { it != "depare" && it != "under" }) {
+            for (part in plain.getJSONObject(layer).keys()) {
+                val changed = plain.getJSONObject(layer).getJSONObject(part).keys().asSequence().toSet()
+                assertEquals(layer, changed, chart.getJSONObject(layer).getJSONObject(part).keys().asSequence().toSet())
+            }
+        }
     }
 
     @Test fun a_small_move_of_the_map_asks_again_which_depths_it_shows() {

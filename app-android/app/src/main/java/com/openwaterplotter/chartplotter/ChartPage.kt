@@ -918,16 +918,37 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
 }
 
 /**
- * The chart plain under the wind's colors (the desktop's plainWater, plainLand), and as charted.
+ * The chart plain under the wind's colors (the desktop's plainWater, plainLand, plainShore and
+ * plainNamesInk), and as charted: ChartLooks puts back all that the depths' looks don't, as the
+ * chart's style has it (core/enc/src/style.rs).
  * Land is in the depth areas' layer, flagged "land" (the chart's style). The colors are worked
  * out for each area, though they're always the same: changed from one color for all to one for
- * each area, MapLibre draws the water black until it has made its tiles again.
+ * each area, MapLibre draws the water black until it has made its tiles again. Land has no edge
+ * of its own: a coarser chart's would show through a finer one's water, faintly. The shore, the
+ * seawalls and piers with it, is thinner zoomed out, or narrow inlets close up. Of the names only
+ * towns' and land's.
  */
 internal const val PlainLooks = """{"background": {"paint": {"background-color": "#ffffff"}},
-    "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"],
-        "fill-outline-color": ["case", ["has", "land"], "#9ba1a7", "rgba(0, 0, 0, 0)"]}},
-    "under": {"paint": {"fill-color": ["case", ["has", "land"], "#9ba1a7", "#ffffff"]}}}"""
-internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}}}"""
+    "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#1b1f24", "#ffffff"],
+        "fill-outline-color": "rgba(0, 0, 0, 0)"}},
+    "under": {"paint": {"fill-color": ["case", ["has", "land"], "#1b1f24", "#ffffff"]}},
+    "coalne": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
+    "structures-edge": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
+    "names": {"paint": {"text-color": "#1b1f24", "text-halo-width": 2.4},
+        "layout": {"text-field": ["match", ["get", "kind"], ["town", "land"], ["get", "name"], ""],
+            "text-size": ["match", ["get", "kind"], "town", 15, 14],
+            "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Italic"]]]}}}"""
+internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}},
+    "coalne": {"paint": {"line-color": "#4d4031", "line-width": 1.2}},
+    "structures-edge": {"paint": {"line-color": "#4d4031",
+        "line-width": ["case", ["==", ["geometry-type"], "Polygon"], 1, 2]}},
+    "names": {"paint": {"text-color": ["match", ["get", "kind"], "sea", "#2f5f8a", "land", "#6b5532", "#2b2f33"],
+            "text-halo-width": 1.2},
+        "layout": {"text-field": ["get", "name"],
+            "text-size": ["match", ["get", "kind"], "town", 12, "sea", 12, "land", 11, 10],
+            "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Regular"]],
+                "landmark", ["case", ["get", "conspicuous"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
+                ["literal", ["Noto Sans Italic"]]]}}}"""
 
 /** The tides layer is on and the chart zoomed in: soundings include the tide. */
 internal fun tideInSoundings(settings: JSONObject, map: MapLibreMap?): Boolean =
