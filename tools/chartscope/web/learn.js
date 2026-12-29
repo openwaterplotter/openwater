@@ -666,7 +666,8 @@ async function startTour(step = 0) {
     // To put the page back as it was.
     saved: {
       files: [...files], shown: files.filter((f) => f.shown), active, level, clicked,
-      view: { ...view }, fade: $("fade").checked, contents: $("contents").checked, find: $("find").value,
+      view: { ...view }, fade: $("fade").checked, contents: $("contents").checked,
+      find: $("find").value, findOne: $("find-one").checked, searches,
     },
   };
   await showStep(step);
@@ -680,10 +681,8 @@ async function endTour() {
   $("card").hidden = $("spot").hidden = true;
   $("fade").checked = saved.fade;
   $("contents").checked = saved.contents;
-  if ($("find").value !== saved.find) {
-    $("find").value = saved.find;
-    searchCharts();
-  }
+  $("find").value = saved.find;
+  $("find-one").checked = saved.findOne;
   // With no files of the user's, the sample chart stays, to go on looking around in.
   if (saved.files.length) {
     for (const f of files.filter((f) => !saved.files.includes(f))) closeFile(f);
@@ -699,6 +698,8 @@ async function endTour() {
     aboutFile();
     setLevel(null);
   }
+  // For the file that's on the map again, not the tour's.
+  if (searches !== saved.searches) searchCharts();
 }
 
 async function showStep(i) {

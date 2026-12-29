@@ -46,13 +46,17 @@ async function searchCharts() {
     return;
   }
   // The first time the charts are read, which takes a few seconds.
-  const slow = setTimeout(() => $("found").replaceChildren(el("p", { className: "muted" }, "Reading the charts…")), 400);
+  const slow = setTimeout(() => {
+    if (turn === searches) $("found").replaceChildren(el("p", { className: "muted" }, "Reading the charts…"));
+  }, 400);
   try {
     const where = await whereToSearch();
-    const found = await ask("/find", { text, ...where, ...numbersMeaning(text) });
+    const [found, named] = await Promise.all([ask("/find", { text, ...where, ...numbersMeaning(text) }), chartsNamed(text, where)]);
     if (turn !== searches) return;
+    // As it was: from All charts it's all of them, and a chart with none around it is searched alone.
+    $("find-one").checked = Boolean(where.file);
     search = { text, where, pointed: null, groups: [] };
-    showFound(found);
+    showFound(found, named);
   } catch (e) {
     if (turn === searches) $("found").replaceChildren(el("p", { className: "error" }, e.message));
   } finally {
@@ -61,15 +65,14 @@ async function searchCharts() {
   draw();
 }
 
-/** Charts with the text in their name or title, as the page has these already. */
-function chartsNamed(text) {
-  if (search.where.file) return [];
-  return (active.set?.charts ?? active.around ?? [])
+/** Charts with the text in their name or title, which come with the outlines and not from /find. */
+async function chartsNamed(text, { folder }) {
+  if (!folder) return [];
+  return (await askSet(folder)).charts
     .filter((c) => `${c.name} ${c.title ?? ""}`.toLowerCase().includes(text)).reverse();
 }
 
-function showFound({ charts, groups }) {
-  const named = chartsNamed(search.text);
+function showFound({ charts, groups }, named) {
   const total = groups.reduce((sum, group) => sum + group.total, 0);
   const inCharts = `${charts.toLocaleString()} chart${charts === 1 ? "" : "s"}`;
   const boxes = groups.map(groupBox);

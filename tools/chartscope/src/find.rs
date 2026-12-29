@@ -14,7 +14,7 @@ use std::time::SystemTime;
 use enc::{Geometry, coverage};
 use serde::Serialize;
 
-use crate::cell::Attribute;
+use crate::cell::{self, Attribute};
 use crate::{files, set};
 
 /// Hits sent for each group, the closest ones.
@@ -80,7 +80,7 @@ struct Words {
     facts: Vec<(&'static str, String)>,
     /// All attributes' values, one after the other, each with a line break after it.
     text: String,
-    /// The same in small letters: only A to Z, so that both have the same places.
+    /// The same in small letters ([`small`]).
     low: String,
     /// Where each value starts, in order.
     values: Vec<Value>,
@@ -102,10 +102,12 @@ struct Thing {
 
 /// When a chart's base file and its folder last changed: an update adds a file.
 type Stamp = [Option<SystemTime>; 2];
-type Kept = HashMap<PathBuf, (Stamp, Arc<Words>)>;
+/// None: it can't be read.
+type Kept = HashMap<PathBuf, (Stamp, Option<Arc<Words>>)>;
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 
 /// Looks through the cells of a folder. Those that can't be read are left out: All charts lists them.
+/// One whose update the app refuses is looked through as the page shows it, without that update.
 pub fn in_folder(folder: &Path, wanted: &Wanted) -> std::io::Result<Found> {
     let mut cells = files::folder(folder)?.files;
     cells.retain(|f| f.path.extension().is_some_and(|e| e == "000"));
@@ -118,7 +120,7 @@ pub fn in_cell(cell: &Path, wanted: &Wanted) -> Found {
 }
 
 fn look(cells: &[PathBuf], wanted: &Wanted) -> Found {
-    let text = wanted.text.trim().to_ascii_lowercase();
+    let text = small(wanted.text.trim());
     let read = set::each(cells, |path| {
         let words = words_of(path)?;
         let hits = hits(&words, &text, wanted);
@@ -207,7 +209,7 @@ fn hits(words: &Words, text: &str, wanted: &Wanted) -> Vec<(Key, u8, Place)> {
     };
     if !text.is_empty() {
         for (i, (fact, value)) in words.facts.iter().enumerate() {
-            let low = value.to_ascii_lowercase();
+            let low = small(value);
             if let Some(at) = low.find(text) {
                 let key = Key {
                     rank: Rank::Fact,
@@ -354,17 +356,33 @@ fn words_of(path: &Path) -> Option<Arc<Words>> {
     if let Some((read_at, words)) = kept().as_ref().and_then(|k| k.get(path))
         && *read_at == stamp
     {
-        return Some(words.clone());
+        return words.clone();
     }
-    let words = Arc::new(read(path)?);
+    let words = read(path).map(Arc::new);
     kept()
         .get_or_insert_default()
         .insert(path.to_path_buf(), (stamp, words.clone()));
-    Some(words)
+    words
+}
+
+/// In small letters, É as é too, with every letter at the same place as before. The few letters whose
+/// small one is longer or shorter stay as they are.
+fn small(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let mut low = c.to_lowercase();
+            match (low.next(), low.next()) {
+                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+                _ => c,
+            }
+        })
+        .collect()
 }
 
 fn read(path: &Path) -> Option<Words> {
-    let cell = enc::read_file(path).ok()?;
+    let cell = enc::read_file(path)
+        .or_else(|_| cell::before_refusal(path))
+        .ok()?;
     let mut words = Words {
         name: path.file_stem()?.to_string_lossy().into_owned(),
         path: path.to_path_buf(),
@@ -409,7 +427,7 @@ fn read(path: &Path) -> Option<Words> {
             words.text.push('\n');
         }
     }
-    words.low = words.text.to_ascii_lowercase();
+    words.low = small(&words.text);
     Some(words)
 }
 
@@ -527,6 +545,65 @@ mod tests {
         assert_eq!(at("firefox island", "fox island"), 3);
         assert_eq!(dashed("20251203"), "2025-12-03");
         assert_eq!(dashed("2025"), "2025");
+    }
+
+    /// Letters other than A to Z, as on Canadian and Puerto Rican charts.
+    #[test]
+    fn accents() {
+        assert_eq!(small("Île d'ORLÉANS, Ángel"), "île d'orléans, ángel");
+        // Its small letter is longer: left alone, so that what follows keeps its place.
+        assert_eq!(small("\u{130}A"), "\u{130}a");
+        let name = "Île d'Orléans";
+        let words = Words {
+            name: "A".into(),
+            path: "A.000".into(),
+            scale: 1,
+            intended_use: 1,
+            facts: Vec::new(),
+            text: format!("{name}\nB\n"),
+            low: small(&format!("{name}\nB\n")),
+            values: vec![
+                Value {
+                    start: 0,
+                    object: 0,
+                    attribute: 0,
+                },
+                Value {
+                    start: name.len() as u32 + 1,
+                    object: 0,
+                    attribute: 0,
+                },
+            ],
+            attributes: vec![Attribute::Read("OBJNAM")],
+            objects: vec![Thing {
+                class: 71,
+                at: None,
+            }],
+        };
+        for text in ["île", "orléans"] {
+            let found = hits(&words, text, &Wanted::default());
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!(hit(&words, found[0].2).value, name);
+        }
+    }
+
+    /// A chart that the app refuses for a damaged update is on the page as it was before that, and is
+    /// looked through like that, with the same numbers for its objects.
+    #[test]
+    fn a_refused_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("US5SEAGK.000");
+        std::fs::copy(Path::new(FOLDER).join("US5SEAGK.000"), &path).unwrap();
+        std::fs::write(dir.path().join("US5SEAGK.001"), "not an update").unwrap();
+        assert!(enc::read_file(&path).is_err());
+        let found = in_cell(&path, &text("magnolia bluff"));
+        assert_eq!((found.charts, found.groups.len()), (1, 2));
+        let cell = crate::cell::read(&path, true).unwrap();
+        for hit in found.groups.iter().flat_map(|g| &g.hits) {
+            let named = |(_, v): &(Attribute, String)| v == "Magnolia Bluff";
+            let object = &cell.objects[hit.object.unwrap()];
+            assert!(object.attributes.iter().any(named));
+        }
     }
 
     /// A chart that changed is read again.

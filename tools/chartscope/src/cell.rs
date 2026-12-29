@@ -84,6 +84,14 @@ pub enum Attribute {
     NotRead(u16),
 }
 
+/// A cell the app refuses for one of its updates, as it was before that update.
+pub fn before_refusal(path: &Path) -> Result<enc::Cell, enc::Error> {
+    let base = std::fs::read(path)?;
+    let files = apply(&base, path)?.files;
+    let files: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    enc::read_with_updates(&base, &files)
+}
+
 /// The cell with its updates applied, or its base file only.
 pub fn read(path: &Path, with_updates: bool) -> Result<Cell, enc::Error> {
     let base = std::fs::read(path)?;
