@@ -161,10 +161,6 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
     // By the chart's own limits: a chart with one known city shown early mustn't take a coarser
     // chart's other towns away from that zoom.
     let starts = layer_starts(&items, first);
-    let items: Vec<_> = items
-        .into_iter()
-        .map(|i| cities::shown_sooner(i, first))
-        .collect();
     let names = repeated_names::pieces(cell, &items, first);
     Summary {
         index,
@@ -615,16 +611,22 @@ fn settle_names(summaries: &mut [Summary]) {
 }
 
 /// The cell's names, with the zooms they really show from: a harbor chart's sooner where
-/// [`shown_sooner`] shows them sooner.
+/// [`shown_sooner`] shows them sooner, then a listed city's. In the order of [`own_items`]: the
+/// other way around, a city would seem to show up to two zooms before it does.
 fn names_shown_sooner(s: &Summary, summaries: &[Summary]) -> Vec<repeated_names::Piece> {
     let mut names = s.names.clone();
+    let first = f64::from(*s.zooms.start());
     if s.sooner {
-        let first = f64::from(*s.zooms.start());
         let middle = middle_charts(summaries, s);
         for name in &mut names {
             if !under(&middle, name.at) {
                 name.from = (name.from - f64::from(HARBOR_SOONER)).max(first);
             }
+        }
+    }
+    for name in &mut names {
+        if let Some(city) = name.city_from {
+            name.from = name.from.min(f64::from(city).max(first));
         }
     }
     names
@@ -1887,5 +1889,24 @@ mod tests {
         );
         assert!(summaries[0].later.is_empty());
         assert_eq!(summaries[1].later.len(), 1);
+    }
+
+    #[test]
+    fn a_citys_name_shows_from_the_same_zoom_in_the_summary_and_on_the_map() {
+        // Everett is worth showing from zoom 6. Its harbor chart (of a scale that starts at zoom
+        // 5) hides it for longer, also with its details two zooms sooner.
+        let attrs = [("OBJNAM", "Everett"), ("SCAMIN", "45000")];
+        let town = named(11, "BUAARE", &attrs, [-122.3, 47.9, -122.2, 48.0]);
+        let cover = [-122.5, 47.8, -122.0, 48.1];
+        for sooner in [&[][..], &[0]] {
+            let (cells, summaries) =
+                settled(vec![(1_000_000, 5, cover, vec![town.clone()])], sooner);
+            assert_eq!(*summaries[0].zooms.start(), 5);
+            let (_, items, _) = cut_cell(&summaries, 0, &|i| Ok(cells[i].clone())).unwrap();
+            let name = items.iter().find(|i| i.layer == Layer::Names).unwrap();
+            let minz = name.properties.iter().find(|(k, _)| k == "minz").unwrap();
+            assert_eq!(minz.1, tile::Value::Number(6.0));
+            assert_eq!(summaries[0].names[0].from, 6.0);
+        }
     }
 }

@@ -17,19 +17,24 @@ const CITIES: &str = include_str!("../data/cities.tsv");
 /// chart's piece of a city can be at its edge, and other towns share the names (Portland).
 const SAME_CITY_M: f64 = 40_000.0;
 
+/// The zoom a listed city's name is worth showing from; None for anything else. The ranks are
+/// made to be the zooms the cities show from on a map whose world is 256 px wide at zoom 0;
+/// MapLibre's is 512, one zoom less.
+pub fn worth_showing_from(item: &Item) -> Option<u8> {
+    item.properties.iter().find_map(|(k, v)| match v {
+        Value::Int(rank) if k == "rank" => u8::try_from(*rank).ok().map(|r| r.saturating_sub(1)),
+        _ => None,
+    })
+}
+
 /// A listed city's name shown from the zoom it's worth showing at, where its chart hides it for
 /// longer; never before the chart's `first` zoom. NOAA's overview chart hides every town alike,
-/// Seattle too, until zoom 7. The ranks are made to be the zooms the cities show from on a map
-/// whose world is 256 px wide at zoom 0; MapLibre's is 512, one zoom less.
+/// Seattle too, until zoom 7.
 pub fn shown_sooner(mut item: Item, first: u8) -> Item {
-    let rank = item.properties.iter().find_map(|(k, v)| match v {
-        Value::Int(rank) if k == "rank" => u8::try_from(*rank).ok(),
-        _ => None,
-    });
-    let Some(rank) = rank else {
+    let Some(from) = worth_showing_from(&item) else {
         return item;
     };
-    let from = rank.saturating_sub(1).max(first);
+    let from = from.max(first);
     for (k, v) in &mut item.properties {
         if let Value::Number(z) = v
             && k == "minz"

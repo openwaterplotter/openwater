@@ -37,6 +37,8 @@ pub struct Piece {
     chart: (u8, u8),
     /// The zoom its name shows from: its display limit, or the cell's first zoom if that's later.
     pub from: f64,
+    /// For a listed city, the zoom it's worth showing from ([`crate::cities`]), not yet in `from`.
+    pub city_from: Option<u8>,
     /// [west, south, east, north].
     around: [f64; 4],
     /// Where its name is written.
@@ -67,6 +69,7 @@ pub fn pieces(cell: &Cell, items: &[Item], first: u8) -> Vec<Piece> {
                 kind: kind.to_string(),
                 chart: (cell.id.intended_use, first),
                 from: shown_from(i).map_or(f64::from(first), |z| z.max(f64::from(first))),
+                city_from: crate::cities::worth_showing_from(i),
                 around,
                 at,
             })
@@ -234,6 +237,7 @@ mod tests {
             kind: "land".to_string(),
             chart: (intended_use, 11),
             from: 11.0,
+            city_from: None,
             around,
             at: Pos {
                 lon: around[0],
