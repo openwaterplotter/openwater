@@ -602,6 +602,28 @@ const STEPS = [
       p("Zoom out and in again to compare a coarse chart with the detailed ones over it. A coarse chart is made with fewer depths and a simpler coastline, so it can be read from far out."),
     ],
   },
+  {
+    title: "Search, and where names come from",
+    file: "set",
+    frame: "#find-part",
+    enter: () => {
+      clicked = null;
+      active.set.selected = null;
+      $("contents").checked = false;
+      $("contents").onchange();
+      glide({ ...placeToShow(active.set), zoom: 8.5 });
+      $("find").value = "island";
+    },
+    text: async () => {
+      await searchCharts();
+      return [
+        p("Charts have no loose text on them. Every name belongs to an object, in its attribute OBJNAM, and the app decides where to write it."),
+        p("The land's names are in three classes. An island's is on the land itself (LNDARE). A town's is on its built-up area (BUAARE). Points, hills, parks and peninsulas have a land region (LNDRGN), drawn over the land. Names of waters are in SEAARE."),
+        p("The search on the left looked for island in everything your charts say. Open a group to mark its results on the map, and click a result to see the object in its chart."),
+        p("Try the name of a place you know, or a kind of object, such as land region."),
+      ];
+    },
+  },
 ];
 
 /** A place that several charts cover: the tour's buoy, or where the user's own charts are. */
@@ -644,7 +666,7 @@ async function startTour(step = 0) {
     // To put the page back as it was.
     saved: {
       files: [...files], shown: files.filter((f) => f.shown), active, level, clicked,
-      view: { ...view }, fade: $("fade").checked, contents: $("contents").checked,
+      view: { ...view }, fade: $("fade").checked, contents: $("contents").checked, find: $("find").value,
     },
   };
   await showStep(step);
@@ -658,6 +680,10 @@ async function endTour() {
   $("card").hidden = $("spot").hidden = true;
   $("fade").checked = saved.fade;
   $("contents").checked = saved.contents;
+  if ($("find").value !== saved.find) {
+    $("find").value = saved.find;
+    searchCharts();
+  }
   // With no files of the user's, the sample chart stays, to go on looking around in.
   if (saved.files.length) {
     for (const f of files.filter((f) => !saved.files.includes(f))) closeFile(f);

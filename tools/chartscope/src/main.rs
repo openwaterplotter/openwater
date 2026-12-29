@@ -20,6 +20,7 @@
 mod cell;
 mod downloads;
 mod files;
+mod find;
 mod mbtiles;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 mod mvt;

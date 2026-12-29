@@ -233,6 +233,7 @@ function listFiles() {
 
 function aboutFile() {
   $("about").hidden = !active?.info;
+  $("find-part").hidden = !active?.cell && !active?.set;
   $("level").replaceChildren(el("option", { value: "" }, "the map"));
   if (!active?.info) return;
   const [cell, set] = [Boolean(active.cell), Boolean(active.set)];
@@ -241,6 +242,7 @@ function aboutFile() {
   $("level-words").textContent = set ? "Charts for zoom" : "Tiles of zoom";
   $("level-label").dataset.tip = set ? SET_FACTS.level : FACTS.level;
   $("set-part").hidden = $("contents-label").hidden = !set;
+  aboutSearch();
   $("cell-part").hidden = $("around-label").hidden = !cell;
   $("layers-words").textContent = set ? "Charts by use" : cell ? "Object classes" : "Layers";
   $("layers-words").dataset.tip = set ? SET_FACTS.layers : cell ? CELL_FACTS.classes : FACTS.layers;
@@ -483,6 +485,7 @@ function paint() {
   } else if (active?.cell && lit) {
     paintLitObject(dpr);
   }
+  if (active?.set || active?.cell) paintFound();
   $("note").textContent = note;
   const z = active?.info ? levelOf(active) : null;
   $("where").textContent = `Map zoom ${view.zoom.toFixed(1)}${z === null ? "" : ` · tiles ${z}`} · ${pixelSize()} per pixel`;

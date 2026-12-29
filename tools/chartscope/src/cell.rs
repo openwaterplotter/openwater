@@ -77,7 +77,7 @@ pub enum Kind {
 }
 
 /// An acronym for those the app's reader knows, else the code.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(untagged)]
 pub enum Attribute {
     Read(&'static str),

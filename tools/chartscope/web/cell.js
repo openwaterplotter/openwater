@@ -47,7 +47,7 @@ async function readCell(file) {
   // Underneath first: what covers the cell, then other areas (large ones first), lines, points.
   const rank = (o) => (GROUND.has(o.acronym) && o.kind === "area" ? 0 : ["area", "line", "point"].indexOf(o.kind) + 1);
   const drawn = objects.filter((o) => o.box).sort((a, b) => rank(a) - rank(b) || sizeOf(b) - sizeOf(a));
-  file.cell = { corner, classes, drawn };
+  file.cell = { corner, objects, classes, drawn };
   file.info = info;
   file.layers = [...classes.keys()].sort();
 }
@@ -244,6 +244,26 @@ function reveal(object) {
   else goTo([lonOf(x0), latOf(y1), lonOf(x1), latOf(y0)]);
 }
 
+/** Goes to an object of the cell on the map and shows it in the panel, with nothing clicked. */
+function showObject(file, object) {
+  clicked = null;
+  file.picked = object;
+  file.hidden.delete(object.acronym);
+  if (object.box) {
+    const [x0, y0, x1, y1] = object.box;
+    if (x0 === x1 && y0 === y1) {
+      // Close enough for it to be drawn solid.
+      Object.assign(view, { x: x0, y: y0, zoom: Math.max(file.info.zooms[0] + 2, object.minz ?? 0) });
+    } else {
+      goTo([lonOf(x0), latOf(y1), lonOf(x1), latOf(y0)]);
+      view.zoom = Math.min(view.zoom - 0.6, file.info.zooms[1] + 1);
+    }
+  }
+  listLayers();
+  draw();
+  inspect();
+}
+
 function paintLitObject(dpr) {
   const { object, nth } = lit;
   g.save();
@@ -306,6 +326,7 @@ function inspectCell() {
   const { info, cell } = active;
   const parts = [];
   if (clicked) {
+    active.picked = null;
     const here = objectsAt(active, clicked);
     parts.push(
       el("h1", {}, `${latOf(clicked.y).toFixed(5)}, ${lonOf(clicked.x).toFixed(5)}`),
@@ -317,6 +338,10 @@ function inspectCell() {
       }));
     if (!here.length) { lit = null; draw(); }
     parts.splice(1, 0, ...aboutNeighbor(active, clicked));
+  } else if (active.picked) {
+    const box = objectBox(active.picked, null, true);
+    lightObject(active.picked, null, box);
+    parts.push(el("h2", {}, "Found"), box);
   } else {
     parts.push(el("p", { className: "muted" }, "Click the map to see the objects there."));
   }
