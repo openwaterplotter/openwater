@@ -61,15 +61,35 @@ pub(super) fn island_label_zoom(rings: &[Vec<Pos>], lat: f64) -> f64 {
 const ISLAND_LABEL_PX: f64 = 80.0;
 
 /// A land area's name that is an island's: "Whidbey Island", "San Juan Islands", "Isle Royale",
-/// "Strongtide Islet". Not the mainland's ("Washington") or a rock's ("Gull Rock").
+/// "Strongtide Islet", "Key Largo", "Whale Cay", "Cayo Coco", "Isla Guadalupe". Not the mainland's
+/// ("Washington") or a rock's ("Gull Rock"), or the state's: the charts write the island there as
+/// "Rhode Island (Aquidneck Island)".
 pub(super) fn is_island_name(name: &str) -> bool {
-    name.split(|c: char| !c.is_alphabetic()).any(|w| {
-        let w = w.to_ascii_lowercase();
-        matches!(
-            w.as_str(),
-            "island" | "islands" | "isle" | "isles" | "islet" | "islets"
-        )
-    })
+    if name == "Rhode Island" {
+        return false;
+    }
+    // The two islands of NOAA's charts with a name of their own that are miles long.
+    matches!(name, "Martha's Vineyard" | "Nomans Land")
+        || name.split(|c: char| !c.is_alphabetic()).any(|w| {
+            let w = w.to_ascii_lowercase();
+            matches!(
+                w.as_str(),
+                "island"
+                    | "islands"
+                    | "isle"
+                    | "isles"
+                    | "islet"
+                    | "islets"
+                    | "key"
+                    | "keys"
+                    | "cay"
+                    | "cays"
+                    | "cayo"
+                    | "cayos"
+                    | "isla"
+                    | "islas"
+            )
+        })
 }
 
 /// Shoelace area, in square degrees (only compared with each other).
@@ -373,12 +393,17 @@ fn place_name(out: &mut Out, wide: &CellWide, f: &Feature, geometry: &Geometry) 
         "BUAARE" => "town",
         _ => "landmark",
     };
-    let props = vec![
+    let mut props = vec![
         ("name", Value::Text(crate::names::display(name))),
         ("kind", Value::Text(kind.to_string())),
         // A landmark seen from afar (CONVIS 1): drawn bolder.
         ("conspicuous", Value::Bool(int(f, "CONVIS") == 1)),
     ];
+    if kind == "town"
+        && let Some(rank) = crate::cities::rank(name, at)
+    {
+        props.push(("rank", Value::Int(rank.into())));
+    }
     out.push(Layer::Names, props, Shape::Points(vec![at]));
 }
 

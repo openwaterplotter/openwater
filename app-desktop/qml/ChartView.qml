@@ -2101,8 +2101,9 @@ Item {
                                      : chart.namesShown
     }
 
-    // Over the colors: dark with a white edge, and larger. Otherwise as the styles have them
-    // (core/enc/src/style.rs, names; chart_styles.cpp, addWorldMap).
+    // Over the colors: dark with a white edge, the towns bold. Otherwise as the styles have them
+    // (core/enc/src/style.rs, names; chart_styles.cpp, addWorldMap); the sizes are the chart
+    // style's in both.
     LayerParameter {
         id: plainNamesInk
         styleId: "names"
@@ -2112,10 +2113,8 @@ Item {
                   "text-halo-color": Theme.m("#ffffff"),
                   "text-halo-width": chart.windPlain ? 2.4 : 1.2 })
         layout: chart.windPlain
-            ? ({ "text-size": ["match", ["get", "kind"], "town", 15, 14],
-                 "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Italic"]]] })
-            : ({ "text-size": ["match", ["get", "kind"], "town", 12, "sea", 12, "land", 11, 10],
-                 "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Regular"]],
+            ? ({ "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Italic"]]] })
+            : ({ "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Regular"]],
                                "landmark", ["case", ["get", "conspicuous"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
                                ["literal", ["Noto Sans Italic"]]] })
     }

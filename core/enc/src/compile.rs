@@ -9,12 +9,12 @@ use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
 use crate::palette::Palette;
 use crate::portrayal::Layer;
-use crate::{Cell, Geometry, coverage, portrayal, style, symbols, tile};
+use crate::{Cell, Geometry, cities, coverage, portrayal, repeated_names, style, symbols, tile};
 
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 61;
+pub const FORMAT: u32 = 62;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -146,6 +146,10 @@ struct Summary {
     bounds: [f64; 4],
     contours: Vec<f64>,
     symbols: Vec<symbols::MarkSymbol>,
+    /// Its towns' and land's names, to compare with the other cells' (repeated_names.rs).
+    names: Vec<repeated_names::Piece>,
+    /// The names that wait, as another piece of the same place has it: by feature, the zoom.
+    later: HashMap<usize, f64>,
 }
 
 fn summarize(index: usize, cell: &Cell) -> Summary {
@@ -153,12 +157,21 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
     let zooms = cell_zooms(cell);
     let items = portrayal::items(cell, zooms.clone());
     let cover = coverage::of_cell(cell);
+    let first = *zooms.start();
+    // By the chart's own limits: a chart with one known city shown early mustn't take a coarser
+    // chart's other towns away from that zoom.
+    let starts = layer_starts(&items, first);
+    let items: Vec<_> = items
+        .into_iter()
+        .map(|i| cities::shown_sooner(i, first))
+        .collect();
+    let names = repeated_names::pieces(cell, &items, first);
     Summary {
         index,
         scale: cell.scale,
         intended_use: cell.id.intended_use,
         sooner: false,
-        starts: layer_starts(&items, *zooms.start()),
+        starts,
         zooms,
         cover_box: coverage::bbox(&cover),
         fill_from: None,
@@ -170,6 +183,8 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
             .cloned()
             .collect(),
         bounds: b,
+        names,
+        later: HashMap::new(),
         contours: portrayal::contour_values(cell),
         symbols: portrayal::mark_symbols(std::slice::from_ref(cell)),
     }
@@ -249,6 +264,12 @@ pub fn compile_with(
         .map(|(i, e)| (i, e.to_string()))
         .collect();
     summaries.sort_by_key(|s| std::cmp::Reverse(s.scale));
+    let names: Vec<&[repeated_names::Piece]> =
+        summaries.iter().map(|s| s.names.as_slice()).collect();
+    let later = repeated_names::later(&names);
+    for (s, later) in summaries.iter_mut().zip(later) {
+        s.later = later;
+    }
     let fills: Vec<Option<u8>> = summaries
         .iter()
         .map(|s| {
@@ -499,6 +520,17 @@ fn own_items(
         } else {
             item
         };
+        let item = cities::shown_sooner(item, first);
+        let Some(mut item) = repeated_names::wait(item, &me.later) else {
+            continue;
+        };
+        if let Some(from) = same_name_from(&item, me, finer, finer_middle) {
+            item.maxzoom = item.maxzoom.min(from.saturating_sub(1));
+            if item.minzoom <= item.maxzoom {
+                items.push(item);
+            }
+            continue;
+        }
         if is_safety(&item) {
             // A tap lists what a boat could hit from the finest chart that covers the spot
             // from that chart's first zoom, whatever the chart's display limit says about when
@@ -551,6 +583,31 @@ fn own_items(
         items.extend(hide_where_finer_boxed(item, &starts));
     }
     (items, safety_index)
+}
+
+/// The zoom from which a finer chart shows the same town's or land's name; None if none does, or
+/// for any other item. Any finer chart, also one beside the name's spot: a town can cross a
+/// chart's edge, and is named in the chart that has the most of it.
+fn same_name_from(
+    item: &tile::Item,
+    me: &Summary,
+    finer: &[&Summary],
+    finer_middle: &[Option<Vec<Covering<'_>>>],
+) -> Option<u8> {
+    if item.layer != Layer::Names {
+        return None;
+    }
+    let mine = repeated_names::of(&me.names, item.source)?;
+    finer
+        .iter()
+        .zip(finer_middle)
+        .filter_map(|(f, f_middle)| {
+            let sooner = |p: &repeated_names::Piece, from: u8| {
+                give_way_from(from, *f.zooms.start(), f_middle.as_deref(), Some(p.at))
+            };
+            repeated_names::finer_from(mine, &f.names, &f.later, &sooner)
+        })
+        .min()
 }
 
 /// Intended use from which a chart is a harbor chart (S-57 INTU 5; 6 is berthing).

@@ -77,12 +77,12 @@ area, and barbs stay the precise one.
   on the chart, from eleven looks (thicker, white, dark with white edges). Zoomed far out (under
   zoom 6) the world map's shore is drawn the same way (desktop).
 - **Place names,** to find one's way: the chart's towns and land names and the world map's
-  cities, dark with a white edge, larger than on the chart and the towns bold; not sea names or
-  landmarks. Islands are named too, on the normal chart as well (`enc::compile::FORMAT` 52):
-  their name is on the land area itself, which otherwise has no label (Whidbey Island). Only names with Island, Isle or Islet (charts
-  name the mainland's land, "Washington", and rocks), and only once the island is about 80 px
-  across, or a group like the San Juans becomes a wall of names. *Known:* an island or town
-  that crosses several chart cells is named once per cell.
+  cities, dark with a white edge, the towns bold, at the chart's own sizes (FR-CHT-001); not sea
+  names or landmarks. Islands are named too, on the normal chart as well: their name is on the
+  land area itself, which otherwise has no label (Whidbey Island). Only names with a word for an
+  island in English or Spanish (Island, Isle, Islet, Key, Cay, Cayo, Isla), Martha's Vineyard and
+  Nomans Land: charts name the mainland's land too ("Washington"), and rocks. And only once the
+  island is about 80 px across, or a group like the San Juans becomes a wall of names.
 - **Bands, not blends:** one color for each 5 kn (5 mph, or 10 km/h, with those units), so 5 and
   10 kn are plainly different. They round as barbs do, so a barb and its color always agree:
   calm under 3 kn, then to the nearest 5, so the "10" band is 7.5 to 12.5 kn; the key labels

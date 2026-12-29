@@ -50,9 +50,9 @@ precedence = "override"
 SPDX-FileCopyrightText = "timezone-boundary-builder contributors; OpenStreetMap contributors"
 SPDX-License-Identifier = "ODbL-1.0"
 
-# The world map's outlines: Natural Earth, public domain.
+# The world map's outlines, and the charts' well-known cities: Natural Earth, public domain.
 [[annotations]]
-path = "style/basemap/*.geojson"
+path = ["style/basemap/*.geojson", "core/enc/data/cities.tsv"]
 precedence = "override"
 SPDX-FileCopyrightText = "Natural Earth (https://www.naturalearthdata.com)"
 SPDX-License-Identifier = "LicenseRef-Public-Domain"

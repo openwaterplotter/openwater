@@ -130,6 +130,7 @@ impl Layer {
                 ("name", "String"),
                 ("kind", "String"),
                 ("conspicuous", "Boolean"),
+                ("rank", "Number"),
             ],
             Layer::Overhead | Layer::OverheadLabels => OVERHEAD_FIELDS,
             Layer::Structures => &[("kind", "String"), ("watlev", "Number")],
@@ -888,6 +889,16 @@ mod tests {
         );
         assert_eq!(prop(&tower, "kind"), Some(&Value::Text("landmark".into())));
         assert_eq!(prop(&tower, "conspicuous"), Some(&Value::Bool(true)));
+        // A town on the list of cities says how well known it is; another has nothing to say.
+        let town = |name| {
+            let at = Pos {
+                lon: -122.33,
+                lat: 47.6,
+            };
+            item_of("BUAARE", 11, &[("OBJNAM", name)], Geometry::Point(at))
+        };
+        assert_eq!(prop(&town("Seattle"), "rank"), Some(&Value::Int(2)));
+        assert_eq!(prop(&town("Friday Harbor"), "rank"), None);
         // An island's name is on its land area: drawn, and named as land.
         let land = |attrs: &[(&'static str, &str)]| Cell {
             sounding_datum: 12,
@@ -922,11 +933,30 @@ mod tests {
                     .all(|i| i.layer != Layer::Names)
             );
         }
-        assert!(is_island_name("San Juan Islands") && is_island_name("Isle Royale"));
+        for name in [
+            "San Juan Islands",
+            "Isle Royale",
+            "Key Largo",
+            "Black Betsy Keys",
+            "Whale Cay",
+            "Cayo Coco",
+            "Isla Guadalupe",
+            "Martha's Vineyard",
+        ] {
+            assert!(is_island_name(name), "{name}");
+        }
         // A 0.01 degree island (about 0.6 nm) at the equator: 80 px across from zoom 12.5.
         assert!(matches!(prop(name, "minz"), Some(Value::Number(z)) if (z - 12.46).abs() < 0.01));
         assert!((island_label_zoom(std::slice::from_ref(&ring), 0.0) - 12.46).abs() < 0.01);
-        assert!(!is_island_name("Islandview") && !is_island_name("Point Wells"));
+        for name in [
+            "Islandview",
+            "Point Wells",
+            "Keystone",
+            "New York City",
+            "Rhode Island",
+        ] {
+            assert!(!is_island_name(name), "{name}");
+        }
     }
 
     #[test]

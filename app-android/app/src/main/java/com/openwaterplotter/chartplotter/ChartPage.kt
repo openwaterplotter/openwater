@@ -936,7 +936,6 @@ internal const val PlainLooks = """{"background": {"paint": {"background-color":
     "structures-edge": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
     "names": {"paint": {"text-color": "#1b1f24", "text-halo-width": 2.4},
         "layout": {"text-field": ["match", ["get", "kind"], ["town", "land"], ["get", "name"], ""],
-            "text-size": ["match", ["get", "kind"], "town", 15, 14],
             "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Italic"]]]}}}"""
 internal const val ChartLooks = """{"background": {"paint": {"background-color": "#d3d6d9"}},
     "coalne": {"paint": {"line-color": "#4d4031", "line-width": 1.2}},
@@ -945,7 +944,6 @@ internal const val ChartLooks = """{"background": {"paint": {"background-color":
     "names": {"paint": {"text-color": ["match", ["get", "kind"], "sea", "#2f5f8a", "land", "#6b5532", "#2b2f33"],
             "text-halo-width": 1.2},
         "layout": {"text-field": ["get", "name"],
-            "text-size": ["match", ["get", "kind"], "town", 12, "sea", 12, "land", 11, 10],
             "text-font": ["match", ["get", "kind"], "town", ["literal", ["Noto Sans Regular"]],
                 "landmark", ["case", ["get", "conspicuous"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
                 ["literal", ["Noto Sans Italic"]]]}}}"""
