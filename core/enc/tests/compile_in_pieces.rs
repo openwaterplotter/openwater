@@ -31,6 +31,46 @@ fn cells() -> Vec<Cell> {
     vec![overview, approach, harbour]
 }
 
+/// The zoom from which an item is drawn, in a cell whose first zoom is `first`.
+fn shown_from(i: &Item, first: u8) -> f64 {
+    let minz = i
+        .properties
+        .iter()
+        .find_map(|(k, v)| match (k.as_str(), v) {
+            ("minz", tile::Value::Number(z)) => Some(*z),
+            _ => None,
+        });
+    minz.unwrap_or(0.0).max(f64::from(first))
+}
+
+/// A town's or land's name: it stays until a finer chart shows the same one. The cells here are
+/// copies, so each has them all, as the same feature.
+fn is_place(i: &Item) -> bool {
+    matches!(compile::takeover_key(i), "names:town" | "names:land")
+}
+
+/// A known city's name, shown from the zoom its rank says if its chart hides it for longer
+/// (cities.rs).
+fn city_shown_sooner(mut i: Item, first: u8) -> Item {
+    let rank = i.properties.iter().find_map(|(k, v)| match v {
+        tile::Value::Int(rank) if k == "rank" => Some(*rank as u8),
+        _ => None,
+    });
+    let Some(from) = rank.map(|r| r.saturating_sub(1).max(first)) else {
+        return i;
+    };
+    for (k, v) in &mut i.properties {
+        if let tile::Value::Number(z) = v
+            && k == "minz"
+            && *z > f64::from(from)
+        {
+            *z = f64::from(from);
+            i.minzoom = from;
+        }
+    }
+    i
+}
+
 /// The old way: every cell's items at once, then tile::tile_all.
 fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
     let mut prepared: Vec<(&Cell, std::ops::RangeInclusive<u8>, Vec<coverage::Polygon>)> = cells
@@ -48,15 +88,7 @@ fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
         .map(|(items, (_, z, _))| {
             let mut m: HashMap<&str, f64> = HashMap::new();
             for i in items {
-                let minz = i
-                    .properties
-                    .iter()
-                    .find_map(|(k, v)| match (k.as_str(), v) {
-                        ("minz", tile::Value::Number(z)) => Some(*z),
-                        _ => None,
-                    })
-                    .unwrap_or(f64::from(*z.start()))
-                    .max(f64::from(*z.start()));
+                let minz = shown_from(i, *z.start());
                 let e = m.entry(compile::takeover_key(i)).or_insert(f64::MAX);
                 *e = e.min(minz);
             }
@@ -66,8 +98,29 @@ fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
         })
         .collect();
     let mut items = Vec::new();
-    for (i, ((c, _, _), mine)) in prepared.iter().zip(own).enumerate() {
+    for (i, ((c, _, _), mine)) in prepared.iter().zip(own.clone()).enumerate() {
         for item in mine {
+            let mut item = city_shown_sooner(item, *prepared[i].1.start());
+            if is_place(&item) {
+                let from = prepared
+                    .iter()
+                    .zip(&own)
+                    .filter(|((f, _, _), _)| f.scale < c.scale)
+                    .flat_map(|((_, z, _), items)| items.iter().map(|i| (i, *z.start())))
+                    .filter(|(f, _)| f.source == item.source && is_place(f))
+                    .map(|(f, first)| {
+                        let shown = city_shown_sooner(f.clone(), first);
+                        shown_from(&shown, first).ceil() as u8
+                    })
+                    .min();
+                if let Some(from) = from {
+                    item.maxzoom = item.maxzoom.min(from - 1);
+                }
+                if item.minzoom <= item.maxzoom {
+                    items.push(item);
+                }
+                continue;
+            }
             let finer: Vec<(&[coverage::Polygon], u8)> = prepared
                 .iter()
                 .zip(&starts)

@@ -97,7 +97,7 @@ chart of the folder, or with **Only this chart** in the one on the map:
 
 | Class | Named | What the names are | In the app |
 |---|---|---|---|
-| LNDARE, land area | 4,155 of 38,702 | Islands and keys, rocks, and the mainland by its state (Washington) | Areas with Island, Isle or Islet in the name |
+| LNDARE, land area | 4,155 of 38,702 | Islands and keys, rocks, and the mainland by its state (Washington) | Areas with a word for an island in the name: Island, Isle, Islet, Key, Cay, Cayo, Isla |
 | LNDRGN, land region | 6,783 of 27,445 | Points, hills, parks, peninsulas. The others only say what the ground is (CATLND) | All |
 | BUAARE, built-up area | 5,785 of 6,329 | Towns and parts of them | All |
 | SEAARE, sea area | 12,462 of 12,488 | Bays, straits, shoals, canyons | All |
@@ -105,8 +105,9 @@ chart of the folder, or with **Only this chart** in the one on the map:
 | RIVERS, LAKARE | 2,293 of 21,166 | Rivers, creeks, lakes | No |
 
 "All" is before SCAMIN, and of a place in several pieces only the large ones are named (`place_name` and `land` in
-`core/enc/src/portrayal/items.rs`). So islands with other names, such as Key Largo and Martha's Vineyard, have no label in the app
-except where a chart also has them as a town.
+`core/enc/src/portrayal/items.rs`). A well-known city shows sooner than its SCAMIN says (`cities.rs`), and a place that crosses
+several cells is named once (`repeated_names.rs`). Islands without such a word in their name have no label in the app, except
+Martha's Vineyard and Nomans Land, and where a chart also has them as a town.
 
 **Comparing files:** a click on a file shows it in place of the last one; its checkbox draws it as well, such as a cell
 over the tiles made from it. Raster files go underneath, the chosen file on top. The clicked place stays the same.

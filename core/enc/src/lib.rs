@@ -24,6 +24,7 @@
 
 pub mod ahead;
 pub mod catalogue;
+mod cities;
 pub mod compile;
 pub mod coverage;
 pub mod datum;
@@ -41,6 +42,7 @@ pub mod objects;
 pub mod palette;
 pub mod plan;
 pub mod portrayal;
+mod repeated_names;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 pub mod s57;
 pub mod style;

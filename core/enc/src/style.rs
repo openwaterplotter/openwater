@@ -740,13 +740,87 @@ fn area_symbols() -> Vec<Value> {
     ]
 }
 
+/// The least known city still written large: Natural Earth's "scalerank" (cities.rs), 0 New York
+/// to 7 Everett.
+const WELL_KNOWN: u8 = 6;
+
+/// The size of the names. A name's size says how well known the place is, never how large it is
+/// on the map: well-known cities at one size, larger zoomed out, all other towns, islands and
+/// points at another.
+fn name_size() -> Value {
+    let at = |city: f64| {
+        json!([
+            "match",
+            ["get", "kind"],
+            "town",
+            [
+                "case",
+                ["<=", ["coalesce", ["get", "rank"], 99], WELL_KNOWN],
+                city,
+                14
+            ],
+            "land",
+            14,
+            "sea",
+            12,
+            10
+        ])
+    };
+    json!([
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        8,
+        at(24.0),
+        13,
+        at(18.0)
+    ])
+}
+
+/// Where a name may go, in ems from its spot, nearest first: a town's or land's moves aside for
+/// what's drawn there; a sea name stays in its water, and a landmark's beside its dot. One
+/// offset for each anchor: MapLibre ignores a second one for the same.
+fn name_places() -> Value {
+    json!([
+        "match",
+        ["get", "kind"],
+        ["town", "land"],
+        [
+            "literal",
+            [
+                "center",
+                [0, 0],
+                "bottom",
+                [0, -0.3],
+                "top",
+                [0, 0.3],
+                "left",
+                [0.6, 0],
+                "right",
+                [-0.6, 0],
+                "top-left",
+                [0.4, 0.8],
+                "top-right",
+                [-0.4, 0.8],
+                "bottom-left",
+                [0.4, -0.8],
+                "bottom-right",
+                [-0.4, -0.8]
+            ]
+        ],
+        "sea",
+        ["literal", ["center", [0, 0]]],
+        ["literal", ["left", [0.6, 0]]]
+    ])
+}
+
 /// Place names.
 fn names() -> Vec<Value> {
     vec![
         // Names: sea areas, land regions, towns, landmarks. Before every other label in the
         // list, so MapLibre places them last: a name never pushes a sounding, a mark or a
-        // danger off the chart; it waits for room instead. Towns first among them, then water,
-        // then land, then landmarks.
+        // danger off the chart; it waits for room instead. Towns first among them, the best
+        // known before the others, then water, then land, then landmarks.
         json!({ "id": "names-dot", "type": "circle", "source": SRC, "source-layer": "names",
           "filter": ["all", scamin_filter(), ["==", ["get", "kind"], "landmark"]],
           "paint": { "circle-radius": ["case", ["get", "conspicuous"], 3, 2],
@@ -759,12 +833,12 @@ fn names() -> Vec<Value> {
                   "town", ["literal", ["Noto Sans Regular"]],
                   "landmark", ["case", ["get", "conspicuous"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
                   ["literal", ["Noto Sans Italic"]]],
-              "text-size": ["match", ["get", "kind"], "town", 12, "sea", 12, "land", 11, 10],
-              "text-max-width": 8,
-              "symbol-sort-key": ["match", ["get", "kind"], "town", 0, "sea", 1, "land", 2, 3],
-              // A landmark's name beside its dot; area names on their point.
-              "text-anchor": ["match", ["get", "kind"], "landmark", "left", "center"],
-              "text-offset": ["match", ["get", "kind"], "landmark", ["literal", [0.6, 0]], ["literal", [0, 0]]] },
+              "text-size": name_size(),
+              "text-max-width": ["match", ["get", "kind"], ["town", "land"], 6, 8],
+              "symbol-sort-key": ["match", ["get", "kind"],
+                  "town", ["/", ["min", ["coalesce", ["get", "rank"], 9], 9], 10],
+                  "sea", 1, "land", 2, 3],
+              "text-variable-anchor-offset": name_places() },
           "paint": { "text-color": ["match", ["get", "kind"],
                          "sea", colour::SEA_NAME, "land", colour::LAND_NAME, colour::TOWN_NAME],
                      "text-halo-color": "#ffffff", "text-halo-width": 1.2 } }),
@@ -1022,6 +1096,18 @@ mod tests {
         assert_eq!(pick_contour(&US5SEAGK, 10.0), 18.2);
         assert_eq!(pick_contour(&US5SEAGK, 500.0), 182.8);
         assert_eq!(pick_contour(&[], 7.0), 7.0);
+    }
+
+    #[test]
+    fn every_position_of_a_name_has_its_own_anchor() {
+        let places = name_places();
+        let list = places[3][1].as_array().unwrap();
+        let anchors: std::collections::HashSet<_> = list
+            .iter()
+            .step_by(2)
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert_eq!(anchors.len(), list.len() / 2);
     }
 
     #[test]
