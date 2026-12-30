@@ -51,8 +51,9 @@ With an MBTiles file in the window:
 - **A click** lists the features there and everything in the tile, with their properties. The place stays chosen when
   the level changes, so the same spot can be compared from zoom to zoom.
 - **Past the edge** draws the clicked tile's shapes where they go past its edge (the compiler's buffer).
-- **Fade below minz** (our chart sets) fades features whose `minz`, from the chart's SCAMIN, is above the map's zoom.
-  The app hides most of these; a few layers ignore `minz` (`core/enc/src/style.rs`).
+- **Fade below minz or room** (our chart sets) fades features whose `room`, the zoom from which they have room among
+  the others, is above the map's zoom; for names `minz`, from the chart's SCAMIN. The app hides these up to the zoom
+  where it shows all of a kind, and shows nothing before the zoom its kind starts at (`core/enc/src/detail.rs`).
 
 With an ENC cell (open its `.000` file; the app keeps its cells in `charts/cells`):
 - **The cell's facts:** scale, intended use, edition, datums, coverage, and the zoom levels the app makes tiles of it for.

@@ -45,8 +45,9 @@ pub enum ObjectsError {
 /// side have the depth). Depth areas and land are, for the look-ahead (FR-NAV-012), but a tap
 /// doesn't find them ([`query`] leaves them out: a tap explains symbols; tapping open water or
 /// land shows nothing).
-const NOT_INDEXED: [Layer; 4] = [
+const NOT_INDEXED: [Layer; 5] = [
     Layer::Coastline,
+    Layer::Streams,
     Layer::Contours,
     Layer::OverheadLabels,
     Layer::AreaLabels,
@@ -221,6 +222,7 @@ impl ObjectsWriter {
                         ("minz", Value::Number(z)) => Some(*z),
                         _ => None,
                     })
+                    .or_else(|| crate::detail::shown_from(item))
                     .unwrap_or(0.0)
             };
             let minz = scamin.max(f64::from(item.minzoom));

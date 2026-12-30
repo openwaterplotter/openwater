@@ -9,6 +9,7 @@
 //! shallower water, drying areas green, safety contour emphasised), not the IHO's colour
 //! tables (Q15).
 
+use crate::detail::{Kind, SHORE_M};
 use crate::explain::DepthUnit;
 use serde_json::{Value, json};
 
@@ -138,10 +139,10 @@ pub fn pick_contour(contours: &[f64], depth: f64) -> f64 {
         .unwrap_or(depth)
 }
 
-/// The depth areas layer's edge: the land's in `land`, none round water.
-pub fn land_edge(land: &str) -> Value {
-    json!(["case", ["has", "land"], land, "rgba(0, 0, 0, 0)"])
-}
+/// The depth and land areas' edge: none. One round water shows the tiles' seams, and a coarse
+/// chart's land has its edge under the finer chart's water, where it would show as a hairline.
+/// The coastline is drawn over the land's edge and smooths it.
+const NO_EDGE: &str = "rgba(0, 0, 0, 0)";
 
 pub fn depth_area_colour(s: &DepthSettings) -> Value {
     json!([
@@ -212,16 +213,251 @@ pub fn danger_is_isolated(safety_contour: f64) -> Value {
     ])
 }
 
-/// Rocks along the shore (in water shallower than 2 m by their depth area: the drying band and
-/// the shallows against the shore) only from zoom 13: zoomed out they'd trace every coastline
-/// with asterisks, and the shore band already says "don't go here". Rocks in open water keep
-/// their chart's SCAMIN. The look-ahead and a tap still see every rock.
-fn shore_rock_filter() -> Value {
+/// What each layer shows at the map's zoom, by the table (detail.rs): its whole filter, for the
+/// layers the table decides.
+fn table_filters() -> Vec<(&'static str, Value)> {
+    let point = json!(["==", ["geometry-type"], "Point"]);
+    let polygon = json!(["==", ["geometry-type"], "Polygon"]);
+    let line = json!(["==", ["geometry-type"], "LineString"]);
+    let kind = |k: &str| json!(["==", ["get", "kind"], k]);
+    let aids = json!([
+        "case",
+        ["has", "far"],
+        Kind::FarLights.shown(),
+        Kind::Marks.shown()
+    ]);
+    let shore_rock = json!([
+        "all",
+        kind("rock"),
+        ["<", ["coalesce", ["get", "area"], 99], SHORE_M]
+    ]);
+    let (lanes, limits) = (Kind::Lanes.shown(), Kind::Limits.shown());
+    let overhead = Kind::Overhead.shown();
+    let wires = Kind::Overhead.shown_later(WIRES_LATER);
+    let by_scheme = json!(["case", lane_part(), lanes, limits]);
+    let watlev = |values: &[u8]| json!(["match", ["get", "watlev"], values, true, false]);
+    let structures = Kind::Structures.shown();
+    let piles = Kind::Piles.shown();
+    let symbol_pile = json!([
+        "match",
+        ["get", "kind"],
+        ["dolphin", "deviation dolphin", "mooring buoy"],
+        true,
+        false
+    ]);
+    vec![
+        ("depcnt", Kind::DepthLines.shown()),
+        ("soundg", Kind::DepthNumbers.shown()),
+        (
+            "areas-zone",
+            json!([
+                "all",
+                lanes,
+                polygon,
+                [
+                    "match",
+                    ["get", "kind"],
+                    ["separation zone", "roundabout"],
+                    true,
+                    false
+                ]
+            ]),
+        ),
+        (
+            "areas-separation-line",
+            json!(["all", lanes, kind("separation line")]),
+        ),
+        ("areas-lane-edge", json!(["all", lanes, kind("lane edge")])),
+        (
+            "areas-tss-boundary",
+            json!(["all", lanes, kind("tss boundary")]),
+        ),
+        ("areas-ferry", json!(["all", limits, kind("ferry route")])),
+        (
+            "areas-anchorage",
+            json!(["all", limits, polygon, kind("anchorage")]),
+        ),
+        (
+            "areas-cable",
+            json!([
+                "all",
+                Kind::Limits.shown_later(CABLES_LATER),
+                kind("submarine cable")
+            ]),
+        ),
+        (
+            "areas-pipeline",
+            json!([
+                "all",
+                Kind::Limits.shown_later(CABLES_LATER),
+                kind("submarine pipeline")
+            ]),
+        ),
+        (
+            "areas-limit",
+            // A precautionary area's limit comes as lines of its own, without the cuts where two
+            // charts meet (items.rs).
+            json!([
+                "all",
+                by_scheme,
+                ["!", quiet_area()],
+                [
+                    "==",
+                    ["geometry-type"],
+                    ["case", kind("precautionary"), "LineString", "Polygon"]
+                ],
+                [
+                    "!",
+                    [
+                        "match",
+                        ["get", "kind"],
+                        [
+                            "separation zone",
+                            "roundabout",
+                            "tss lane",
+                            "anchorage",
+                            "cable area",
+                            "pipeline area"
+                        ],
+                        true,
+                        false
+                    ]
+                ]
+            ]),
+        ),
+        (
+            "areas-limit-quiet",
+            json!([
+                "all",
+                Kind::Limits.shown_later(QUIET_LATER),
+                polygon,
+                quiet_area()
+            ]),
+        ),
+        (
+            "areas-label",
+            json!([
+                "all",
+                by_scheme,
+                ["!=", ["get", "symbol"], "ar-arrow"],
+                [
+                    "any",
+                    Kind::Limits.shown_later(QUIET_SYMBOLS_LATER),
+                    [
+                        "!",
+                        [
+                            "any",
+                            quiet_area(),
+                            [
+                                "match",
+                                ["get", "kind"],
+                                ["cable area", "pipeline area"],
+                                true,
+                                false
+                            ]
+                        ]
+                    ]
+                ]
+            ]),
+        ),
+        (
+            "areas-arrow",
+            json!([
+                "all",
+                Kind::Lanes.shown_later(ARROWS_LATER),
+                ["==", ["get", "symbol"], "ar-arrow"]
+            ]),
+        ),
+        (
+            "structures-area",
+            json!(["all", structures, polygon, ["!=", ["get", "watlev"], 3]]),
+        ),
+        (
+            "structures-edge",
+            json!([
+                "all",
+                structures,
+                ["!=", ["geometry-type"], "Point"],
+                ["!", watlev(&[3, 4, 5])]
+            ]),
+        ),
+        (
+            "structures-edge-tidal",
+            json!([
+                "all",
+                structures,
+                ["!=", ["geometry-type"], "Point"],
+                watlev(&[3, 4, 5])
+            ]),
+        ),
+        (
+            "structures-dot",
+            json!(["all", piles, point, ["!", symbol_pile]]),
+        ),
+        (
+            "structures-point",
+            json!(["all", piles, point, symbol_pile]),
+        ),
+        ("overhead-area", json!(["all", overhead, polygon])),
+        ("overhead-outline", json!(["all", overhead, polygon])),
+        (
+            "overhead-bridge",
+            json!(["all", overhead, line, kind("bridge")]),
+        ),
+        ("overhead-pipe", json!(["all", wires, line, kind("pipe")])),
+        ("overhead-cable", json!(["all", wires, line, kind("cable")])),
+        (
+            "overhead-conveyor",
+            json!(["all", wires, line, kind("conveyor")]),
+        ),
+        ("overhead-pylon", json!(["all", piles, point])),
+        ("overhead-label", Kind::Clearances.shown()),
+        (
+            "dangers-area",
+            json!([
+                "all",
+                Kind::Dangers.shown(),
+                ["!=", ["geometry-type"], "Point"]
+            ]),
+        ),
+        (
+            "dangers",
+            json!([
+                "all",
+                point,
+                [
+                    "case",
+                    shore_rock,
+                    Kind::ShoreRocks.shown(),
+                    Kind::Dangers.shown()
+                ]
+            ]),
+        ),
+        ("lights", aids.clone()),
+        (
+            "lights-label",
+            json!(["all", Kind::Marks.shown_later(LIGHT_WORDS_LATER), aids]),
+        ),
+        ("marks", aids),
+    ]
+}
+
+/// How many zoom levels after the rest of their kind: submarine cables and pipelines; overhead
+/// cables, pipes and conveyors, after bridges; the limits of areas that only inform, and their
+/// symbols; traffic lanes' arrows; what lights say.
+const CABLES_LATER: f64 = 1.0;
+const WIRES_LATER: f64 = 2.0;
+const QUIET_LATER: f64 = 3.0;
+const QUIET_SYMBOLS_LATER: f64 = 2.0;
+const ARROWS_LATER: f64 = 2.0;
+const LIGHT_WORDS_LATER: f64 = 3.0;
+
+/// A traffic separation scheme's part, or a precautionary area.
+fn lane_part() -> Value {
     json!([
         "any",
-        ["!=", ["get", "kind"], "rock"],
-        [">=", ["zoom"], 13],
-        [">=", ["coalesce", ["get", "area"], 99], 2]
+        scheme_part(),
+        ["==", ["get", "kind"], "precautionary"]
     ])
 }
 
@@ -319,10 +555,6 @@ pub fn danger_priority(safety_contour: f64) -> Value {
     ])
 }
 
-/// The first zoom at which a traffic separation scheme is drawn: the buoys' first, the approach
-/// charts' (FR-CHT-001), so its lanes and circles show with the marks that go with them.
-const SCHEME_ZOOM: u8 = 10;
-
 /// A traffic separation scheme's part: its lanes, separation zones and lines, boundary,
 /// roundabouts, inshore traffic zones, the lanes' and zones' edges, and the precautionary
 /// areas that touch it ("scheme", items.rs). A precautionary area on its own isn't.
@@ -350,11 +582,6 @@ fn scheme_part() -> Value {
             ["has", "scheme"]
         ]
     ])
-}
-
-/// Anything but a traffic scheme's part, which waits for [`SCHEME_ZOOM`].
-fn scheme_filter() -> Value {
-    json!(["any", ["!", scheme_part()], [">=", ["zoom"], SCHEME_ZOOM]])
 }
 
 /// An area that only informs (a caution area, a reserve with nothing restricted): its limit and
@@ -484,7 +711,8 @@ pub fn depth_restyle(
     json!({
         "under": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area] } },
         "depare": { "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, area],
-                               "fill-outline-color": land_edge(colour::LAND) } },
+                               "fill-outline-color": NO_EDGE } },
+        "streams": { "paint": { "line-color": area, "line-width": 1.2 } },
         "depcnt": { "paint": { "line-color": contour_colour(&s), "line-width": contour_width(&s) } },
         "soundg": { "paint": { "text-color": sounding_ink },
                     "layout": { "text-field": sounding_text, "text-font": sounding_font } },
@@ -560,9 +788,10 @@ pub fn style(
         deep_contour: pick_contour(contours, 30.0),
         safety_depth,
     };
+    let mut filters: std::collections::HashMap<&str, Value> = table_filters().into_iter().collect();
     // In drawing order: MapLibre draws the list first to last and places labels last to
     // first, so a label later in the list wins the room.
-    let layers = [
+    let mut layers = [
         sea_and_land(&s),
         area_lines(),
         structures(),
@@ -579,6 +808,15 @@ pub fn style(
         lane_arrows(),
     ]
     .concat();
+    for layer in &mut layers {
+        let by_table = layer
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| filters.remove(id));
+        if let (Some(filter), Some(layer)) = (by_table, layer.as_object_mut()) {
+            layer.insert("filter".to_string(), filter);
+        }
+    }
     json!({
         "version": 8,
         "name": "ChartPlotter chart, day (spike S2)",
@@ -602,15 +840,20 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
                      "fill-antialias": false } }),
         // Depth areas and land areas (flagged "land") in one layer, each chart's together,
         // coarsest first (compile::tile_layer): a finer chart's water covers a coarser one's
-        // land. Only the land's edge is smoothed: an edge drawn round each depth area shows
-        // the tiles' seams.
+        // land.
         json!({ "id": "depare", "type": "fill", "source": SRC, "source-layer": "depare",
           "paint": { "fill-color": ["case", ["has", "land"], colour::LAND, depth_area_colour(s)],
-                     "fill-outline-color": land_edge(colour::LAND) } }),
+                     "fill-outline-color": NO_EDGE,
+                     // Smoothed one by one, the land under two areas side by side shows between them.
+                     "fill-antialias": false } }),
         json!({ "id": "depcnt", "type": "line", "source": SRC, "source-layer": "depcnt",
           "paint": { "line-color": contour_colour(s), "line-width": contour_width(s) } }),
         json!({ "id": "coalne", "type": "line", "source": SRC, "source-layer": "coalne",
           "paint": { "line-color": colour::COAST, "line-width": 1.2 } }),
+        // Over the coastline: a creek a pixel wide would be only its two banks.
+        json!({ "id": "streams", "type": "line", "source": SRC, "source-layer": "streams",
+          "layout": { "line-cap": "round", "line-join": "round" },
+          "paint": { "line-color": depth_area_colour(s), "line-width": 1.2 } }),
     ]
 }
 
@@ -622,47 +865,32 @@ fn area_lines() -> Vec<Value> {
         // magenta dashes, ferry routes dash-dot. Under the harbour structures and the charts'
         // points; what each area is by its symbol (below) and on tap. One line layer per dash
         // pattern (no data expressions for line-dasharray).
-        json!({ "id": "areas-zone", "type": "fill", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
-          "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["match", ["get", "kind"], ["separation zone", "roundabout"], true, false]],
+        json!({ "id": "areas-zone", "type": "fill", "source": SRC, "source-layer": "areas",
           "paint": { "fill-color": look::ZONE_FILL.0, "fill-opacity": look::ZONE_FILL.1 } }),
-        json!({ "id": "areas-separation-line", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
-          "filter": ["==", ["get", "kind"], "separation line"],
+        json!({ "id": "areas-separation-line", "type": "line", "source": SRC, "source-layer": "areas",
           "paint": look::SEPARATION_LINE.paint() }),
         // Lanes' and separation zones' edges, thin and solid: where lanes meet at a junction
         // buoy NOAA cuts them round a circle, which is how the circle shows.
-        json!({ "id": "areas-lane-edge", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
-          "filter": ["==", ["get", "kind"], "lane edge"],
+        json!({ "id": "areas-lane-edge", "type": "line", "source": SRC, "source-layer": "areas",
           "paint": look::LANE_EDGE.paint() }),
-        json!({ "id": "areas-tss-boundary", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": SCHEME_ZOOM,
-          "filter": ["==", ["get", "kind"], "tss boundary"],
+        json!({ "id": "areas-tss-boundary", "type": "line", "source": SRC, "source-layer": "areas",
           "paint": look::TSS_BOUNDARY.paint() }),
         // Few lines: anchorages thin green dashes; cable and pipeline areas no outline, the
         // cables themselves wavy (pipelines dashed); caution areas and restricted areas with
-        // nothing restricted (reserves: "i") only from zoom 14; the rest lighter. Each from
-        // the zoom its chart's SCAMIN says: NOAA shows major cables at every scale and most
-        // cable areas only from about 1:30,000.
-        json!({ "id": "areas-ferry", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": 11,
-          "filter": ["==", ["get", "kind"], "ferry route"],
+        // nothing restricted (reserves: "i") only from zoom 13; the rest lighter.
+        json!({ "id": "areas-ferry", "type": "line", "source": SRC, "source-layer": "areas",
           "paint": look::FERRY.paint() }),
         json!({ "id": "areas-anchorage", "type": "line", "source": SRC, "source-layer": "areas",
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Polygon"], ["==", ["get", "kind"], "anchorage"]],
           "paint": look::ANCHORAGE_LIMIT.paint() }),
         json!({ "id": "areas-cable", "type": "line", "source": SRC, "source-layer": "areas",
-          "filter": ["all", scamin_filter(), ["==", ["get", "kind"], "submarine cable"]],
           "paint": { "line-pattern": "ar-cable-wave", "line-width": 6, "line-opacity": 0.6 } }),
         json!({ "id": "areas-pipeline", "type": "line", "source": SRC, "source-layer": "areas",
-          "filter": ["all", scamin_filter(), ["==", ["get", "kind"], "submarine pipeline"]],
           "paint": look::PIPELINE.paint() }),
         json!({ "id": "areas-limit", "type": "line", "source": SRC, "source-layer": "areas",
           // A precautionary area's limit comes as lines of its own, without the cuts where two
           // charts meet (items.rs).
-          "filter": ["all", scamin_filter(), scheme_filter(), ["!", quiet_area()],
-                     ["==", ["geometry-type"], ["case", ["==", ["get", "kind"], "precautionary"], "LineString", "Polygon"]],
-                     ["!", ["match", ["get", "kind"], ["separation zone", "roundabout", "tss lane", "anchorage",
-                                                      "cable area", "pipeline area"], true, false]]],
           "paint": look::LIMIT.paint() }),
-        json!({ "id": "areas-limit-quiet", "type": "line", "source": SRC, "source-layer": "areas", "minzoom": 14,
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Polygon"], quiet_area()],
+        json!({ "id": "areas-limit-quiet", "type": "line", "source": SRC, "source-layer": "areas",
           "paint": look::LIMIT_QUIET.paint() }),
     ]
 }
@@ -676,15 +904,12 @@ fn structures() -> Vec<Value> {
         // submerged edges dashed. One line layer per dash pattern (MapLibre Native takes no
         // data expression for line-dasharray).
         json!({ "id": "structures-area", "type": "fill", "source": SRC, "source-layer": "structures",
-          "filter": ["all", ["==", ["geometry-type"], "Polygon"], ["!=", ["get", "watlev"], 3]],
           "paint": { "fill-color": ["match", ["get", "watlev"], [4, 5], colour::DRYING, colour::LAND] } }),
         json!({ "id": "structures-edge", "type": "line", "source": SRC, "source-layer": "structures",
-          "filter": ["all", ["!=", ["geometry-type"], "Point"], ["!", ["match", ["get", "watlev"], [3, 4, 5], true, false]]],
           "paint": { "line-color": colour::STRUCTURE_EDGE,
                      "line-width": ["case", ["==", ["geometry-type"], "Polygon"],
                                     look::STRUCTURE_AREA_EDGE.width, look::STRUCTURE_LINE.width] } }),
         json!({ "id": "structures-edge-tidal", "type": "line", "source": SRC, "source-layer": "structures",
-          "filter": ["all", ["!=", ["geometry-type"], "Point"], ["match", ["get", "watlev"], [3, 4, 5], true, false]],
           "paint": look::STRUCTURE_TIDAL.paint() }),
     ]
 }
@@ -697,25 +922,18 @@ fn overhead() -> Vec<Value> {
         // heavy dashes, pylons as a ringed dot. One line layer per dash pattern: MapLibre
         // Native takes no data expression for line-dasharray, and drops a layer that has one.
         json!({ "id": "overhead-area", "type": "fill", "source": SRC, "source-layer": "overhead",
-          "filter": ["==", ["geometry-type"], "Polygon"],
           "paint": { "fill-color": colour::BRIDGE } }),
         json!({ "id": "overhead-outline", "type": "line", "source": SRC, "source-layer": "overhead",
-          "filter": ["==", ["geometry-type"], "Polygon"],
           "paint": look::BRIDGE_OUTLINE.paint() }),
         json!({ "id": "overhead-bridge", "type": "line", "source": SRC, "source-layer": "overhead",
-          "filter": ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "kind"], "bridge"]],
           "paint": look::BRIDGE_LINE.paint() }),
         json!({ "id": "overhead-pipe", "type": "line", "source": SRC, "source-layer": "overhead",
-          "filter": ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "kind"], "pipe"]],
           "paint": look::PIPE.paint() }),
         json!({ "id": "overhead-cable", "type": "line", "source": SRC, "source-layer": "overhead",
-          "filter": ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "kind"], "cable"]],
           "paint": look::CABLE.paint() }),
         json!({ "id": "overhead-conveyor", "type": "line", "source": SRC, "source-layer": "overhead",
-          "filter": ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "kind"], "conveyor"]],
           "paint": look::CONVEYOR.paint() }),
         json!({ "id": "overhead-pylon", "type": "symbol", "source": SRC, "source-layer": "overhead",
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Point"]],
           "layout": { "icon-image": "ov-pylon", "icon-allow-overlap": true } }),
     ]
 }
@@ -728,9 +946,6 @@ fn area_symbols() -> Vec<Value> {
         // drawn (soundings crowd most areas, and a lane without its arrow says nothing), under
         // every label above it in the list, and never pushing one off the chart.
         json!({ "id": "areas-label", "type": "symbol", "source": SRC, "source-layer": "areas-label",
-          "filter": ["all", scamin_filter(), scheme_filter(), ["!=", ["get", "symbol"], "ar-arrow"],
-                     ["any", [">=", ["zoom"], 13],
-                             ["!", ["any", quiet_area(), ["match", ["get", "kind"], ["cable area", "pipeline area"], true, false]]]]],
           "layout": { "icon-image": ["get", "symbol"],
                       "icon-rotate": ["coalesce", ["get", "orient"], 0],
                       "icon-rotation-alignment": "map",
@@ -853,12 +1068,13 @@ fn depths(s: &DepthSettings) -> Vec<Value> {
                       "text-font": ["Noto Sans Regular"], "text-size": 10 },
           "paint": { "text-color": colour::CONTOUR, "text-halo-color": "#ffffff", "text-halo-width": 1 } }),
         json!({ "id": "soundg", "type": "symbol", "source": SRC, "source-layer": "soundg",
-          "filter": scamin_filter(),
           "layout": {
               // S-52 shows tenths below 31 m; whole metres deeper.
               "text-field": ["case", ["<", ["get", "depth"], 31],
                   ["number-format", ["get", "depth"], { "min-fraction-digits": 1, "max-fraction-digits": 1 }],
                   ["number-format", ["get", "depth"], { "max-fraction-digits": 0 }]],
+              // Where two would touch, the one that has had room longer.
+              "symbol-sort-key": ["coalesce", ["get", "room"], 0],
               "text-font": ["Noto Sans Regular"], "text-size": 11, "text-allow-overlap": false },
           "paint": { "text-color": sounding_colour(s) } }),
     ]
@@ -870,12 +1086,8 @@ fn structure_points() -> Vec<Value> {
         // Piles, posts and bollards as dots; dolphins, deviation dolphins and mooring buoys
         // as their symbols (F20-F22, Q40). After the soundings in the list, so placed first.
         json!({ "id": "structures-dot", "type": "circle", "source": SRC, "source-layer": "structures",
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Point"],
-                     ["!", ["match", ["get", "kind"], ["dolphin", "deviation dolphin", "mooring buoy"], true, false]]],
           "paint": { "circle-radius": 2, "circle-color": colour::STRUCTURE_EDGE } }),
         json!({ "id": "structures-point", "type": "symbol", "source": SRC, "source-layer": "structures",
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Point"],
-                     ["match", ["get", "kind"], ["dolphin", "deviation dolphin", "mooring buoy"], true, false]],
           "layout": { "icon-image": ["match", ["get", "kind"], "dolphin", "st-dolphin",
                                      "deviation dolphin", "st-deviation", "st-mooring-buoy"],
                       "icon-allow-overlap": true } }),
@@ -890,8 +1102,7 @@ fn clearances() -> Vec<Value> {
         // ("overhead-label"); after the soundings in the list, so placed before them. With the
         // opening bridge's bull's-eye or the radar starburst (ECDIS), which stay when the words
         // don't fit. In metres here; [`depth_restyle`] writes them in the user's unit.
-        json!({ "id": "overhead-label", "type": "symbol", "source": SRC, "source-layer": "overhead-label", "minzoom": 12,
-          "filter": scamin_filter(),
+        json!({ "id": "overhead-label", "type": "symbol", "source": SRC, "source-layer": "overhead-label",
           "layout": { "text-field": clearance_text(), "icon-image": overhead_icon(), "text-optional": true,
                       "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, -1.2],
                       "text-max-width": 16 },
@@ -905,7 +1116,6 @@ fn danger_lines() -> Vec<Value> {
         // Dangers (FR-CHT-001): areas and lines dotted; points as their ECDIS symbols (below,
         // after the lights' labels so those can't hide them).
         json!({ "id": "dangers-area", "type": "line", "source": SRC, "source-layer": "dangers",
-          "filter": ["all", scamin_filter(), ["!=", ["geometry-type"], "Point"]],
           "paint": { "line-color": colour::DANGER_OUTLINE, "line-width": 1.2, "line-dasharray": [1, 2] } }),
     ]
 }
@@ -916,15 +1126,14 @@ fn lights() -> Vec<Value> {
         // Lights: a flare in the light's colour (Chart No. 1 P1, ECDIS), from the light's
         // position; under the marks (drawn later), so it sticks out from its buoy. Never
         // hides anything, never hidden.
-        json!({ "id": "lights", "type": "symbol", "source": SRC, "source-layer": "lights", "filter": scamin_filter(),
+        json!({ "id": "lights", "type": "symbol", "source": SRC, "source-layer": "lights",
           "layout": { "icon-image": ["match", ["get", "colour"], 3, "lt-red", 4, "lt-green",
                                      [1, 6, 11], "lt-yellow", "lt-magenta"],
                       "icon-allow-overlap": true, "icon-ignore-placement": true } }),
         // A light's description ("Fl G 4s") beside its mark, from zoom 13. It may overlap its
         // own mark (otherwise it was dropped next to nearly every buoy), but still keeps
         // later labels such as soundings off it.
-        json!({ "id": "lights-label", "type": "symbol", "source": SRC, "source-layer": "lights", "minzoom": 13,
-          "filter": scamin_filter(),
+        json!({ "id": "lights-label", "type": "symbol", "source": SRC, "source-layer": "lights",
           "layout": { "text-field": ["get", "desc"], "text-font": ["Noto Sans Regular"], "text-size": 11,
                       "text-anchor": "left", "text-offset": [1.3, -0.6],
                       "text-allow-overlap": true },
@@ -942,7 +1151,6 @@ fn danger_points(s: &DepthSettings) -> Vec<Value> {
         // zoomed in: two clear symbols beat six piled up. Placed before every label but the
         // marks'.
         json!({ "id": "dangers", "type": "symbol", "source": SRC, "source-layer": "dangers",
-          "filter": ["all", scamin_filter(), ["==", ["geometry-type"], "Point"], shore_rock_filter()],
           "layout": { "icon-image": danger_icon(s.safety_contour),
                       "symbol-sort-key": danger_priority(s.safety_contour),
                       "text-field": danger_text(s.safety_contour),
@@ -964,7 +1172,6 @@ fn marks() -> Vec<Value> {
         // more important one is drawn (cardinal and isolated danger, then lateral and safe
         // water, then special, then daymarks) and the others wait until zoomed in.
         json!({ "id": "marks", "type": "symbol", "source": SRC, "source-layer": "marks",
-          "filter": scamin_filter(),
           "layout": { "icon-image": ["get", "icon"], "icon-padding": 1,
                       "symbol-sort-key": mark_priority(),
                       "text-field": ["step", ["zoom"], "", 15, ["coalesce", ["get", "name"],
@@ -983,8 +1190,7 @@ fn lane_arrows() -> Vec<Value> {
         // zoom 12, centred, sharp. Last in the list, so placed before every other symbol, and
         // kept apart from each other only: the same lane on two or three charts would put
         // arrows side by side. Never hide another symbol.
-        json!({ "id": "areas-arrow", "type": "symbol", "source": SRC, "source-layer": "areas-label", "minzoom": 12,
-          "filter": ["==", ["get", "symbol"], "ar-arrow"],
+        json!({ "id": "areas-arrow", "type": "symbol", "source": SRC, "source-layer": "areas-label",
           "layout": { "icon-image": "ar-arrow",
                       "icon-rotate": ["coalesce", ["get", "orient"], 0],
                       "icon-rotation-alignment": "map",
@@ -1043,14 +1249,21 @@ mod tests {
             "areas-lane-edge",
             "areas-tss-boundary",
         ] {
-            assert_eq!(layer(id)["minzoom"], SCHEME_ZOOM, "{id}");
+            let filter = layer(id)["filter"].as_array().unwrap().clone();
+            assert!(filter.contains(&Kind::Lanes.shown()), "{id}");
         }
-        // Layers that draw other areas too hide only the scheme's parts.
+        // Layers that draw other areas too go by which it is.
         for id in ["areas-limit", "areas-label"] {
             let filter = layer(id)["filter"].as_array().unwrap().clone();
-            assert!(filter.contains(&scheme_filter()), "{id}");
+            let by_scheme = json!([
+                "case",
+                lane_part(),
+                Kind::Lanes.shown(),
+                Kind::Limits.shown()
+            ]);
+            assert!(filter.contains(&by_scheme), "{id}");
         }
-        assert!(layer("areas-arrow")["minzoom"].as_u64().unwrap() >= u64::from(SCHEME_ZOOM));
+        assert!(Kind::Lanes.show().from >= Kind::Marks.show().from);
     }
 
     #[test]
@@ -1169,6 +1382,6 @@ mod tests {
         );
         let depare = &style["layers"][at("depare")]["paint"];
         assert_eq!(depare["fill-color"][2], colour::LAND);
-        assert_eq!(depare["fill-outline-color"], land_edge(colour::LAND));
+        assert_eq!(depare["fill-outline-color"], NO_EDGE);
     }
 }

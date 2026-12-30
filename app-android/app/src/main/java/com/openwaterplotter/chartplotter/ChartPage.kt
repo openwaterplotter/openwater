@@ -932,6 +932,7 @@ internal const val PlainLooks = """{"background": {"paint": {"background-color":
     "depare": {"paint": {"fill-color": ["case", ["has", "land"], "#1b1f24", "#ffffff"],
         "fill-outline-color": "rgba(0, 0, 0, 0)"}},
     "under": {"paint": {"fill-color": ["case", ["has", "land"], "#1b1f24", "#ffffff"]}},
+    "streams": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
     "coalne": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
     "structures-edge": {"paint": {"line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1.5]}},
     "names": {"paint": {"text-color": "#1b1f24", "text-halo-width": 2.4},

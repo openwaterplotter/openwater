@@ -16,12 +16,16 @@ complex code base for each platform. We also need MBTiles, which are tile-native
 ## Decision
 Compile ENCs **once at import time** into **Mapbox Vector Tiles stored in MBTiles**, with one
 set per installed chart collection. Each feature carries pre-evaluated S-52 properties: symbol
-name, colour token, line style, display category, depth values and SCAMIN. They are rendered
+name, colour token, line style, display category, depth values and the zoom from which it has room. They are rendered
 by **MapLibre Native** with a **generated style** for each palette (day/dusk/night).
 
 - Settings that depend on the user (safety contour/depth, shallow/deep contours, display category, text/soundings, units) are applied with **MapLibre style expressions** over feature properties. Changing a setting therefore restyles the chart instantly, without recompiling.
 - Geometry-generating symbology (centred area symbols, complex line styles, and light sectors when they're drawn) is produced at compile time. Light sectors aren't drawn yet: a light is its flare, its sectors are in the tap card's words (FR-CHT-007, R2).
-- Best-scale selection and cell overlap are handled at compile time: each tile zoom band takes the most detailed usable band for each area, and lower-scale data is clipped where better data exists.
+- Best-scale selection and cell overlap are handled at compile time, by kind of thing (FR-CHT-002, issue #99):
+  - **What shows from which zoom** is our own table (`detail.rs`). SCAMIN differs from chart to chart by up to five zoom levels for the same kind of thing, so where two charts met, the detail jumped. Names still go by it.
+  - **Buoys, lights and point dangers** come from the most detailed chart covering them, at every zoom. Over all charts together, the compiler finds the zoom from which each has room among the more important ones around it (`rooms.rs`), and the style compares that with the table. Another table is another style, without compiling again.
+  - **Land and depths** come from the chart whose scale suits the zoom, coarsest drawn first. A coarser chart borrows a finer one's water where it has land, or one depth range for a whole river, until the finer one starts.
+  - **Land and water are simplified together** for each zoom (`water.rs`): edges two areas share only once, so no gaps open between them, and never so far that edges cross, which MapLibre fills with false triangles. Water too narrow for its area to show is a line in a layer of its own.
 - The S-57 reader is written in Rust (`enc::iso8211`, `enc::s57`). GDAL's S-57 driver is used in **tests only**, as an independent oracle. This keeps GDAL out of the Android and Pi binaries.
 - Import can run on the device, or on the desktop with the resulting MBTiles copied to the Pi (NFR-PERF-007).
 
@@ -32,5 +36,5 @@ by **MapLibre Native** with a **generated style** for each palette (day/dusk/nig
 ## Consequences
 - ✅ One renderer for every chart type. GPU-accelerated, tested at scale, with smooth zoom and rotation.
 - ✅ Opens a path to S-101 later: only a new reader and portrayal step are needed. The tile output stays the same.
-- ⚠️ Some S-52 behaviour is hard to express in a MapLibre style (e.g. exact SCAMIN semantics, text grouping, symbol rotation relative to north-up vs course-up). Expect approximations. Document deviations from S-52 in a conformance table.
+- ⚠️ Some S-52 behaviour is hard to express in a MapLibre style (e.g. text grouping, symbol rotation relative to north-up vs course-up). Expect approximations. Document deviations from S-52 in a conformance table.
 - ⚠️ Import is CPU-heavy. It needs progress reporting, resume and incremental application of ENC updates.

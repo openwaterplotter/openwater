@@ -5,16 +5,20 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::detail::{self, Kind};
 use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
 use crate::palette::Palette;
 use crate::portrayal::Layer;
-use crate::{Cell, Geometry, cities, coverage, portrayal, repeated_names, style, symbols, tile};
+use crate::rooms::{self, Near, Place, Spot};
+use crate::{
+    Cell, Geometry, cities, coverage, portrayal, repeated_names, style, symbols, tile, water,
+};
 
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 63;
+pub const FORMAT: u32 = 64;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -127,7 +131,12 @@ struct Summary {
     scale: u32,
     /// S-57's intended use (INTU): 1 overview to 6 berthing; 3 coastal, 4 approach, 5 harbor.
     intended_use: u8,
+    /// The zoom its scale is made for ([`zoom_range`]).
+    natural: f64,
     zooms: std::ops::RangeInclusive<u8>,
+    /// The first zoom its scale suits. Before it ([`start_where_coarser_end`]) it's drawn simply
+    /// (water.rs).
+    own_from: u8,
     coverage: Vec<coverage::Polygon>,
     /// Around the coverage (coverage::bbox), to rule most finer cells out quickly.
     cover_box: [f64; 4],
@@ -150,24 +159,91 @@ struct Summary {
     names: Vec<repeated_names::Piece>,
     /// The names that wait, as another piece of the same place has it: by feature, the zoom.
     later: HashMap<usize, f64>,
+    /// Its buoys, beacons and lights, and its dangers charted as points; those no finer chart
+    /// covers, once [`settle_rooms`] has run.
+    aids: Vec<Place>,
+    dangers: Vec<Place>,
+    /// From which zoom each of those has room (rooms.rs), by position.
+    aid_rooms: HashMap<rooms::Key, (f32, bool)>,
+    danger_rooms: HashMap<rooms::Key, f32>,
+    /// The depths a coarser chart without its own there shows until this one starts
+    /// ([`fill_depths`]).
+    depths: Vec<Depth>,
+    /// The water a coarser chart leaves out, for it to show until this one starts
+    /// ([`borrow_water`]); only where no finer chart is, once [`settle_water`] has run.
+    water: water::Water,
+}
+
+/// A depth number: its position, its depth in metres, whether a predicted tide can be added.
+#[derive(Clone, Copy)]
+struct Depth {
+    at: crate::Pos,
+    depth: f64,
+    /// The least its depth area says (metres).
+    around: Option<f64>,
+    tidal: bool,
+}
+
+/// The depth number an item is; None for any other.
+fn depth_of(item: &tile::Item) -> Option<Depth> {
+    let (Layer::Soundings, tile::Shape::Points(points)) = (item.layer, &item.shape) else {
+        return None;
+    };
+    Some(Depth {
+        at: *points.first()?,
+        depth: item.properties.iter().find_map(|(k, v)| match v {
+            tile::Value::Number(d) if k == "depth" => Some(*d),
+            _ => None,
+        })?,
+        around: item.properties.iter().find_map(|(k, v)| match v {
+            tile::Value::Number(d) if k == "area" => Some(*d),
+            _ => None,
+        }),
+        tidal: item.properties.iter().any(|(k, _)| k == "tidal"),
+    })
+}
+
+/// From which zoom each of `depths` has room ([`Spot::depth`]).
+fn depth_rooms(depths: &[Depth]) -> Vec<f32> {
+    let spots: Vec<Spot> = depths
+        .iter()
+        .map(|d| Spot::depth(d.at, d.depth, d.around))
+        .collect();
+    let show = Kind::DepthNumbers.show();
+    rooms::rooms(&spots, show.apart, show.from - 1.0..=f64::from(MAX_ZOOM))
 }
 
 fn summarize(index: usize, cell: &Cell) -> Summary {
     let b = bounds(cell);
     let zooms = cell_zooms(cell);
-    let items = portrayal::items(cell, zooms.clone());
+    // From zoom 0, as its first isn't settled yet ([`start_where_coarser_end`]).
+    let items = portrayal::items(cell, 0..=*zooms.end());
     let cover = coverage::of_cell(cell);
-    let first = *zooms.start();
     // By the chart's own limits: a chart with one known city shown early mustn't take a coarser
     // chart's other towns away from that zoom.
-    let starts = layer_starts(&items, first);
-    let names = repeated_names::pieces(cell, &items, first);
+    let starts = layer_starts(&items, 0);
+    let names = repeated_names::pieces(cell, &items, 0);
+    let depths: Vec<Depth> = items.iter().filter_map(depth_of).collect();
+    let depths = depths
+        .iter()
+        .zip(depth_rooms(&depths))
+        .filter(|(_, room)| *room <= f32::from(*zooms.start()))
+        .map(|(d, _)| *d)
+        .collect();
     Summary {
         index,
         scale: cell.scale,
         intended_use: cell.id.intended_use,
         sooner: false,
         starts,
+        natural: natural_zoom(cell.scale, (b[1] + b[3]) / 2.0),
+        aids: rooms::aids(cell, &items),
+        dangers: rooms::dangers(&items),
+        aid_rooms: HashMap::new(),
+        danger_rooms: HashMap::new(),
+        depths,
+        water: water::Water::of(&items, &coverage::bbox(&cover), *zooms.start()),
+        own_from: *zooms.start(),
         zooms,
         cover_box: coverage::bbox(&cover),
         fill_from: None,
@@ -183,6 +259,17 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
         later: HashMap::new(),
         contours: portrayal::contour_values(cell),
         symbols: portrayal::mark_symbols(std::slice::from_ref(cell)),
+    }
+}
+
+impl Summary {
+    /// Where and from when it takes over from a coarser chart.
+    fn takes_over(&self) -> Finer<'_> {
+        Finer {
+            coverage: &self.coverage,
+            bbox: self.cover_box,
+            start: *self.zooms.start(),
+        }
     }
 }
 
@@ -260,6 +347,9 @@ pub fn compile_with(
         .map(|(i, e)| (i, e.to_string()))
         .collect();
     summaries.sort_by_key(|s| std::cmp::Reverse(s.scale));
+    start_where_coarser_end(&mut summaries);
+    settle_rooms(&mut summaries)?;
+    settle_water(&mut summaries)?;
     let fills: Vec<Option<u8>> = summaries
         .iter()
         .map(|s| {
@@ -422,7 +512,7 @@ fn metadata(
 /// features (tile::part).
 type Piece = (tile::TileId, u8, Vec<u8>);
 
-/// Each tile's features per layer, in item order (as tile::tile_all orders them).
+/// Each tile's features per layer, in item order.
 type Tiles = BTreeMap<(tile::TileId, u8), Vec<tile::TileFeature>>;
 
 /// Cell `k` (in drawing order) cut into its tile pieces, with its items for the object
@@ -454,25 +544,81 @@ fn cut_cell(
         .iter()
         .map(|f| f.sooner.then(|| middle_charts(summaries, f)))
         .collect();
-    let (mut items, safety_index) = own_items(&cell, me, &finer, &middle, &finer_middle);
-    let fill = fill_below(&cell, me);
-    let mut tiles = Tiles::new();
+    let (mut items, safety_index, shore) = own_items(&cell, me, &finer, &middle, &finer_middle);
+    let mut fill = fill_below(&cell, me);
+    fill.extend(fill_depths(me, &finer, &items));
+    let lenders = lenders(me, &finer, &items);
+    let kept = shore_kept(me, &items, &shore, &lenders.taken);
+    let started: Vec<Finer> = finer.iter().map(|f| f.takes_over()).collect();
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut encode = |tiles: Tiles| {
+        pieces.extend(
+            tiles
+                .into_iter()
+                .map(|((id, layer), features)| (id, layer, tile::part::encode(&features))),
+        );
+    };
     let first = *me.zooms.start();
-    let zooms = me.fill_from.unwrap_or(first).min(first)..=*me.zooms.end();
-    // Item by item, each zoom in turn: a tile holds one zoom, so its features keep the items'
-    // order (the drawing order) as when cut zoom by zoom.
-    for item in fill.iter().chain(&items) {
-        let Some((layer, properties)) = tile_layer(item) else {
-            continue;
+    let lowest = items.iter().map(|i| i.minzoom).min().unwrap_or(first);
+    // The cell's land first, and the water it says next to nothing of; then what it takes from
+    // finer charts; then its own water over that.
+    let below = |i: &tile::Item| {
+        i.layer == Layer::Land || (i.layer == Layer::DepthAreas && water::is_vague(&i.properties))
+    };
+    // One zoom at a time, as what's drawn simply and what's borrowed is made for each: a chart of a
+    // whole coast takes in the water of hundreds.
+    for z in me.fill_from.unwrap_or(first).min(first).min(lowest)..=*me.zooms.end() {
+        let mut simple = own_simply(me, z, &started, &shore);
+        simple.sort_by_key(|i| !below(i));
+        let split = simple.partition_point(below);
+        let (simple_below, simple_above) = simple.split_at(split);
+        let borrowed = borrow_water(me, z, &lenders, &shore);
+        // Its areas as `simple` has them; its shore too until its own zooms, then as `kept` has it.
+        let own = |i: &&tile::Item| {
+            i.minzoom <= z
+                && z <= i.maxzoom
+                && match (i.layer, &i.shape) {
+                    (Layer::DepthAreas | Layer::Land, tile::Shape::Area(_)) => z < first,
+                    (Layer::Coastline | Layer::Structures, _) => {
+                        z < water::FROM || z >= me.own_from && (i.source == KEPT || !is_shore(i))
+                    }
+                    _ => true,
+                }
         };
-        let layer = layer.number();
-        for z in zooms
-            .clone()
-            .filter(|z| item.minzoom <= *z && *z <= item.maxzoom)
-        {
-            for (id, geometry) in tile::cut(&item.shape, z) {
+        let order = items
+            .iter()
+            .filter(|i| below(i))
+            .chain(&fill)
+            .filter(own)
+            .map(|i| (i, false))
+            .chain(
+                simple_below
+                    .iter()
+                    .chain(&borrowed)
+                    .chain(simple_above)
+                    .map(|i| (i, true)),
+            )
+            .chain(
+                items
+                    .iter()
+                    .filter(|i| !below(i))
+                    .chain(&kept)
+                    .filter(own)
+                    .map(|i| (i, false)),
+            );
+        let mut tiles = Tiles::new();
+        for (item, simplified) in order {
+            let Some((layer, properties)) = tile_layer(item) else {
+                continue;
+            };
+            let cut = if simplified {
+                tile::cut_as_is(&item.shape, z)
+            } else {
+                tile::cut(&item.shape, z)
+            };
+            for (id, geometry) in cut {
                 tiles
-                    .entry((id, layer))
+                    .entry((id, layer.number()))
                     .or_default()
                     .push(tile::TileFeature {
                         properties: properties.to_vec(),
@@ -480,12 +626,11 @@ fn cut_cell(
                     });
             }
         }
+        encode(tiles);
     }
+    let mut tiles = Tiles::new();
     fill_above(&mut tiles, summaries, me, &finer, &items);
-    let pieces = tiles
-        .into_iter()
-        .map(|((id, layer), features)| (id, layer, tile::part::encode(&features)))
-        .collect();
+    encode(tiles);
     // The index: the same items as the map's, but the safety ones as `safety_index` has them.
     items.retain(|i| !is_safety(i));
     items.extend(safety_index);
@@ -494,18 +639,82 @@ fn cut_cell(
 
 /// The cell's items at its own zooms, each hidden where a finer cell takes its layer over;
 /// and the object index's own copies of the safety items, hidden only where a finer cell
-/// starts. `middle`: the coastal and approach charts over a harbor chart ([`shown_sooner`]).
+/// starts; and its shore. `middle`: the coastal and approach charts over a harbor chart
+/// ([`shown_sooner`]).
 fn own_items(
     cell: &Cell,
     me: &Summary,
     finer: &[&Summary],
     middle: &[Covering<'_>],
     finer_middle: &[Option<Vec<Covering<'_>>>],
-) -> (Vec<tile::Item>, Vec<tile::Item>) {
+) -> (Vec<tile::Item>, Vec<tile::Item>, water::Shore) {
     let first = *me.zooms.start();
     let mut items = Vec::new();
     let mut safety_index = Vec::new();
-    for item in portrayal::items(cell, me.zooms.clone()) {
+    let from_first: Vec<Finer> = finer.iter().map(|f| f.takes_over()).collect();
+    let mine = portrayal::items(cell, me.zooms.clone());
+    let depths: Vec<Depth> = mine.iter().filter_map(depth_of).collect();
+    let mut depth_rooms = depth_rooms(&depths).into_iter();
+    let contours: Vec<&Vec<Vec<crate::Pos>>> = mine
+        .iter()
+        .filter_map(|i| match &i.shape {
+            tile::Shape::Lines(lines) if i.layer == Layer::Contours => Some(lines),
+            _ => None,
+        })
+        .collect();
+    let shore = water::Shore::of(&mine, &me.cover_box);
+    let mut line_rooms =
+        water::line_rooms(&contours, &shore, Kind::DepthLines.show().apart).into_iter();
+    for item in mine {
+        if item.layer != Layer::Names {
+            let feature = cell.features.get(item.source);
+            let depth_room = match (item.layer, &item.shape) {
+                (Layer::Contours, tile::Shape::Lines(_)) => line_rooms.next(),
+                _ => depth_of(&item).and_then(|_| depth_rooms.next()),
+            };
+            let Some((item, from_finest)) = by_table(item, me, feature, depth_room) else {
+                continue;
+            };
+            if is_safety(&item) {
+                // A tap lists what a boat could hit from the finest chart that covers the spot,
+                // from that chart's first zoom: a bridge's piers mustn't be listed from one zoom
+                // and the bridge, with its clearance, only from a later one.
+                let mut whole = item.clone();
+                whole.minzoom = whole.minzoom.min(first);
+                if from_finest && let Some(kind) = detail::kind_of(&item) {
+                    // Also one the map has no room for yet.
+                    whole.minzoom = whole.minzoom.min(kind.show().from as u8);
+                }
+                if from_finest {
+                    safety_index.push(whole);
+                } else {
+                    safety_index.extend(hide_where_finer(whole, &from_first));
+                }
+            }
+            if from_finest {
+                items.push(item);
+                continue;
+            }
+            let precautionary = cell.features.get(item.source).and_then(precautionary_area);
+            match precautionary {
+                None => items.extend(hide_where_finer(item, &from_first)),
+                // A precautionary area's limit and triangle give way only to a chart that has
+                // the area too: its polygon stays, and would be left without either.
+                Some(mine) => {
+                    let same: Vec<Finer> = finer
+                        .iter()
+                        .filter(|f| {
+                            f.precautionary
+                                .iter()
+                                .any(|theirs| coverage::areas_overlap(mine, theirs))
+                        })
+                        .map(|f| f.takes_over())
+                        .collect();
+                    items.extend(hide_where_finer(item, &same));
+                }
+            }
+            continue;
+        }
         let item = if me.sooner {
             shown_sooner(item, first, middle)
         } else {
@@ -522,47 +731,15 @@ fn own_items(
             }
             continue;
         }
-        if is_safety(&item) {
-            // A tap lists what a boat could hit from the finest chart that covers the spot
-            // from that chart's first zoom, whatever the chart's display limit says about when
-            // to draw it: a bridge's piers mustn't be listed from one zoom and the bridge, with
-            // its clearance, only from a later one.
-            let mut whole = item.clone();
-            whole.minzoom = first;
-            let from_first: Vec<Finer> = finer
-                .iter()
-                .map(|f| Finer {
-                    coverage: f.coverage.as_slice(),
-                    bbox: f.cover_box,
-                    start: *f.zooms.start(),
-                })
-                .collect();
-            safety_index.extend(hide_where_finer_boxed(whole, &from_first));
-        }
         let key = takeover_key(&item);
         let at = matches!(item.shape, tile::Shape::Points(_)).then(|| spot(&item.shape));
-        let precautionary = cell.features.get(item.source).and_then(precautionary_area);
         let starts: Vec<Finer> = finer
             .iter()
             .zip(finer_middle)
             .filter_map(|(f, f_middle)| {
-                // A precautionary area's limit and triangle give way only to a chart that has
-                // the area too: its polygon stays, and would be left without either.
-                if let Some(mine) = precautionary
-                    && !f
-                        .precautionary
-                        .iter()
-                        .any(|theirs| coverage::areas_overlap(mine, theirs))
-                {
-                    return None;
-                }
-                let start = match f.starts.get(key) {
-                    Some(&z) => z,
-                    // A name gives way only to a name of its kind: a harbor cell without
-                    // the town's name mustn't take the town's name away.
-                    None if key.contains(':') => return None,
-                    None => *f.zooms.start(),
-                };
+                // A name gives way only to a name of its kind: a harbor cell without the town's
+                // name mustn't take the town's name away.
+                let start = *f.starts.get(key)?;
                 let start = give_way_from(start, *f.zooms.start(), f_middle.as_deref(), at);
                 Some(Finer {
                     coverage: f.coverage.as_slice(),
@@ -571,9 +748,84 @@ fn own_items(
                 })
             })
             .collect();
-        items.extend(hide_where_finer_boxed(item, &starts));
+        items.extend(hide_where_finer(item, &starts));
     }
-    (items, safety_index)
+    (items, safety_index, shore)
+}
+
+/// The zoom from which a feature is `px` pixels across, to the half level.
+fn size_room(geometry: &Geometry, px: f64) -> f32 {
+    let (Geometry::Lines(parts) | Geometry::Area(parts)) = geometry else {
+        return 0.0;
+    };
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for p in parts.iter().flatten() {
+        let s = Spot::new(*p, 0.0);
+        b = [b[0].min(s.x), b[1].min(s.y), b[2].max(s.x), b[3].max(s.y)];
+    }
+    let across = (b[2] - b[0]).max(b[3] - b[1]).max(1e-9);
+    let zoom = (px / (512.0 * across)).log2();
+    ((zoom * 2.0).ceil() / 2.0).clamp(0.0, f64::from(MAX_ZOOM)) as f32
+}
+
+/// An item other than a name, by the table of what shows when (detail.rs) instead of its
+/// chart's display limit (SCAMIN); and whether it comes from the finest chart that covers it at
+/// every zoom. Buoys, lights and point dangers do (None: a finer chart covers this one), so each
+/// is one object with one zoom to show from, wherever it is. The sea, the land and what's drawn
+/// with them come from the chart made for the zoom, `depth_room` for its depth
+/// numbers and contours.
+fn by_table(
+    mut item: tile::Item,
+    me: &Summary,
+    feature: Option<&crate::Feature>,
+    depth_room: Option<f32>,
+) -> Option<(tile::Item, bool)> {
+    let first = *me.zooms.start();
+    let end = *me.zooms.end();
+    item.properties
+        .retain(|(k, _)| k != "minz" && !(k == "area" && item.layer == Layer::Soundings));
+    let at = match &item.shape {
+        tile::Shape::Points(points) => points.first().map(|p| portrayal::position_key(*p)),
+        _ => None,
+    };
+    let mut from_finest = false;
+    let mut room = depth_room;
+    match (item.layer, at) {
+        (Layer::Marks | Layer::Lights, Some(at)) => {
+            let &(r, far) = me.aid_rooms.get(&at)?;
+            room = Some(r);
+            from_finest = true;
+            if far {
+                item.properties
+                    .push(("far".to_string(), tile::Value::Bool(true)));
+            }
+        }
+        (Layer::Dangers, Some(at)) => {
+            room = Some(*me.danger_rooms.get(&at)?);
+            from_finest = true;
+        }
+        _ => {}
+    }
+    let lowest = if from_finest { 0 } else { first };
+    let kind = detail::kind_of(&item);
+    let show = kind.map(Kind::show);
+    if kind == Some(Kind::Limits) {
+        // An area by its size. Not a ferry route or a cable: each chart has its own piece of one,
+        // and it would come and go along its way.
+        let area = feature.filter(|f| matches!(f.geometry, Geometry::Area(_)));
+        room = area.map(|f| size_room(&f.geometry, detail::LIMIT_SIZE));
+    }
+    item.minzoom = show.map_or(first, |s| {
+        s.in_tiles(f64::from(room.unwrap_or(0.0)))
+            .max(lowest)
+            .min(end)
+    });
+    item.maxzoom = end;
+    if let Some(room) = room {
+        item.properties
+            .push(("room".to_string(), tile::Value::Number(f64::from(room))));
+    }
+    Some((item, from_finest))
 }
 
 /// The zoom from which a finer chart shows the same town's or land's name; None if none does, or
@@ -588,6 +840,132 @@ fn same_name_from(item: &tile::Item, me: &Summary, finer: &[&Summary]) -> Option
         .iter()
         .filter_map(|f| repeated_names::finer_from(mine, &f.names, &f.later))
         .min()
+}
+
+/// The first zoom of a chart that has nothing coarser under it.
+const ALONE_FROM: u8 = 8;
+/// No chart starts sooner than this for want of a coarser one: a harbor chart over a 1:3,500,000
+/// one would otherwise put its thousands of areas in a few tiles.
+const START_FLOOR: u8 = 6;
+/// A chart starts sooner once this share of it would otherwise show a coarser chart enlarged.
+const GAP_SHARE: f64 = 0.1;
+
+/// Each chart's first zoom, where the charts over it leave a gap (#97): a chart is drawn from
+/// where the next coarser one over the same water reaches its own scale, or the map would show
+/// that one enlarged several times until the finer chart starts (the Delaware below Philadelphia:
+/// a 1:1,200,000 chart, then nothing until the harbor charts at zoom 11). `summaries` coarsest
+/// first; their names' and layers' first zooms follow.
+fn start_where_coarser_end(summaries: &mut [Summary]) {
+    let starts: Vec<u8> = summaries
+        .iter()
+        .map(|s| {
+            let first = *s.zooms.start();
+            let coarser: Vec<&Summary> = summaries
+                .iter()
+                .filter(|c| c.scale > s.scale && coverage::boxes_meet(&c.cover_box, &s.cover_box))
+                .collect();
+            let points = samples(&s.coverage, &s.cover_box);
+            let mut gaps: Vec<u8> = points
+                .iter()
+                .filter_map(|&p| {
+                    // Coarsest first: the last that covers the point is the next coarser.
+                    let next = coarser
+                        .iter()
+                        .rev()
+                        .find(|c| under(&[(c.coverage.as_slice(), c.cover_box)], p));
+                    let reached = next.map_or(f64::from(ALONE_FROM), |c| c.natural.floor());
+                    (f64::from(first) - reached > 1.0).then_some(reached.max(0.0) as u8)
+                })
+                .collect();
+            gaps.sort_unstable();
+            if (gaps.len() as f64) < GAP_SHARE * points.len() as f64 {
+                return first;
+            }
+            gaps.get(gaps.len() / 2)
+                .map_or(first, |z| (*z).max(START_FLOOR).min(first))
+        })
+        .collect();
+    for (s, first) in summaries.iter_mut().zip(starts) {
+        s.zooms = first..=*s.zooms.end();
+        for z in s.starts.values_mut() {
+            *z = (*z).max(first);
+        }
+        for name in &mut s.names {
+            name.drawn_from(first);
+        }
+    }
+}
+
+/// A chart's buoys, beacons and lights, and its point dangers.
+type Places = (Vec<Place>, Vec<Place>);
+
+/// From which zoom each buoy, light and point danger has room (rooms.rs), over all charts
+/// together, each from the finest chart that covers it.
+fn settle_rooms(summaries: &mut [Summary]) -> Result<(), CompileError> {
+    let all: Vec<usize> = (0..summaries.len()).collect();
+    let mut kept: Vec<Places> = Vec::with_capacity(all.len());
+    for chunk in all.chunks(threads()) {
+        kept.extend(in_parallel(chunk, &|k| {
+            let Some(me) = summaries.get(k) else {
+                return Ok((Vec::new(), Vec::new()));
+            };
+            let finer: Vec<Covering<'_>> = summaries
+                .iter()
+                .skip(k + 1)
+                .filter(|f| f.scale < me.scale && coverage::boxes_meet(&f.cover_box, &me.bounds))
+                .map(|f| (f.coverage.as_slice(), f.cover_box))
+                .collect();
+            let keep = |places: &[Place]| {
+                places
+                    .iter()
+                    .filter(|p| !under(&finer, p.at))
+                    .copied()
+                    .collect()
+            };
+            Ok((keep(&me.aids), keep(&me.dangers)))
+        })?);
+    }
+    let room = |pick: &(dyn Fn(&Places) -> &Vec<Place> + Sync), aids: bool| {
+        let (kind, apart) = if aids {
+            (Kind::FarLights, detail::AIDS_APART)
+        } else {
+            (Kind::Dangers, detail::DANGERS_APART)
+        };
+        let spots: Vec<Spot> = kept
+            .iter()
+            .flat_map(pick)
+            .map(|p| {
+                let mut s = Spot::new(p.at, p.rank);
+                if aids && !p.far {
+                    // Not in a far light's way before it's shown itself.
+                    s.from = (Kind::Marks.show().from - 1.0) as f32;
+                }
+                s
+            })
+            .collect();
+        rooms::rooms(&spots, apart, kind.show().from - 1.0..=f64::from(MAX_ZOOM))
+    };
+    let (aids, dangers) = std::thread::scope(|scope| {
+        let aids = scope.spawn(|| room(&|k| &k.0, true));
+        let dangers = room(&|k| &k.1, false);
+        (aids.join().unwrap_or_default(), dangers)
+    });
+    let (mut aids, mut dangers) = (aids.into_iter(), dangers.into_iter());
+    for (s, (mine, risks)) in summaries.iter_mut().zip(&kept) {
+        s.aid_rooms = mine
+            .iter()
+            .zip(aids.by_ref())
+            .map(|(p, room)| (p.key, (room, p.far)))
+            .collect();
+        s.danger_rooms = risks
+            .iter()
+            .zip(dangers.by_ref())
+            .map(|(p, room)| (p.key, room))
+            .collect();
+        s.aids = Vec::new();
+        s.dangers = Vec::new();
+    }
+    Ok(())
 }
 
 /// Which of the names of places in several pieces wait for another (repeated_names.rs), once
@@ -784,8 +1162,362 @@ fn fill_below(cell: &Cell, me: &Summary) -> Vec<tile::Item> {
         .collect()
 }
 
-/// Above its last zoom, where finer charts have tiles: only depth areas and land, in the
-/// tiles [`gaps_above`] leaves.
+/// How much farther than two depth numbers from each other one from a finer chart stays from this
+/// chart's own.
+const FILL_DEPTHS_APART: f64 = 1.3;
+
+/// Depth numbers from the finer charts, where this chart is the one drawn and has none of its
+/// own: a coarse chart often leaves a whole bay without. Never one that says more water than
+/// this chart does there (deeper than its depth area, or on its land), and always the shallowest
+/// around. `items` are this chart's own.
+fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<tile::Item> {
+    let show = Kind::DepthNumbers.show();
+    let first = *me.zooms.start();
+    let low = f64::from(first).max(show.from - 1.0);
+    let charts: Vec<&&Summary> = finer
+        .iter()
+        .filter(|f| *f.zooms.start() > first && coverage::boxes_meet(&f.cover_box, &me.cover_box))
+        .collect();
+    if charts.iter().all(|f| f.depths.is_empty()) {
+        return Vec::new();
+    }
+    let reach = rooms::world(show.apart * FILL_DEPTHS_APART, low);
+    let own: Vec<Spot> = items
+        .iter()
+        .filter_map(depth_of)
+        .map(|d| Spot::new(d.at, d.depth as f32))
+        .collect();
+    let mut near = Near::new(reach);
+    for (i, s) in (0..).zip(&own) {
+        near.add(s, i);
+    }
+    // The depth areas and the land (None), with the box around each.
+    type Deepest<'a> = (&'a [Vec<crate::Pos>], [f64; 4], Option<f64>);
+    let areas: Vec<Deepest> = items
+        .iter()
+        .filter_map(|i| {
+            let tile::Shape::Area(rings) = &i.shape else {
+                return None;
+            };
+            let deepest = match i.layer {
+                Layer::Land => None,
+                Layer::DepthAreas => i.properties.iter().find_map(|(k, v)| match v {
+                    tile::Value::Number(d) if k == "drval2" => Some(*d),
+                    _ => None,
+                }),
+                _ => return None,
+            };
+            Some((rings.as_slice(), line_box(rings.first()?), deepest))
+        })
+        .collect();
+    let agrees = |d: &Depth| {
+        let mut wet = false;
+        for (rings, bx, deepest) in &areas {
+            if coverage::box_has(bx, d.at) && coverage::in_area(rings, d.at) {
+                match deepest {
+                    Some(deepest) if *deepest >= d.depth => wet = true,
+                    _ => return false,
+                }
+            }
+        }
+        wet
+    };
+    let mut found: Vec<(Depth, u8)> = Vec::new();
+    let mut spots = Vec::new();
+    for d in charts.iter().flat_map(|f| &f.depths) {
+        let mut spot = Spot::depth(d.at, d.depth, d.around);
+        let closest = near
+            .around(&spot)
+            .filter_map(|i| own.get(i as usize))
+            .map(|o| o.off2(&spot))
+            .fold(reach * reach, f64::min)
+            .sqrt();
+        let from = low + (reach / closest.max(1e-12)).log2();
+        // Until a finer chart is the one drawn here.
+        let Some(start) = charts
+            .iter()
+            .filter(|f| under(&[(f.coverage.as_slice(), f.cover_box)], d.at))
+            .map(|f| *f.zooms.start())
+            .min()
+        else {
+            continue;
+        };
+        let until = start.saturating_sub(1).min(*me.zooms.end());
+        if from.ceil() > f64::from(until)
+            || !under(&[(me.coverage.as_slice(), me.cover_box)], d.at)
+            || !agrees(d)
+        {
+            continue;
+        }
+        spot.from = from as f32;
+        spots.push(spot);
+        found.push((*d, until));
+    }
+    let rooms = rooms::rooms(&spots, show.apart, low..=f64::from(MAX_ZOOM));
+    found
+        .into_iter()
+        .zip(rooms)
+        .filter(|((_, until), room)| *room <= f32::from(*until))
+        .map(|((d, until), room)| {
+            let room = f64::from(room);
+            let mut properties = vec![
+                ("depth".to_string(), tile::Value::Number(d.depth)),
+                ("room".to_string(), tile::Value::Number(room)),
+            ];
+            if d.tidal {
+                properties.push(("tidal".to_string(), tile::Value::Int(1)));
+            }
+            tile::Item {
+                layer: Layer::Soundings,
+                properties,
+                shape: tile::Shape::Points(vec![d.at]),
+                minzoom: show.in_tiles(room).max(first).min(until),
+                maxzoom: until,
+                source: 0,
+            }
+        })
+        .collect()
+}
+
+/// Each chart's water only where no finer chart is, which has it better.
+fn settle_water(summaries: &mut [Summary]) -> Result<(), CompileError> {
+    let all: Vec<usize> = (0..summaries.len()).collect();
+    let mut settled = Vec::with_capacity(all.len());
+    for chunk in all.chunks(threads()) {
+        settled.extend(in_parallel(chunk, &|k| {
+            let Some(me) = summaries.get(k) else {
+                return Ok(water::Water::default());
+            };
+            let over: Vec<Covering<'_>> = summaries
+                .iter()
+                .skip(k + 1)
+                .filter(|f| f.scale < me.scale && coverage::boxes_meet(&f.cover_box, &me.bounds))
+                .map(|f| (f.coverage.as_slice(), f.cover_box))
+                .collect();
+            Ok(me.water.changed(|z, mut drawn| {
+                let clear = |lines: &[water::Line]| -> Vec<water::Line> {
+                    lines
+                        .iter()
+                        .flat_map(|s| water::line_parts(s, z, |p| !under(&over, p)))
+                        .collect()
+                };
+                drawn
+                    .areas
+                    .retain(|a| a.rings.iter().flatten().any(|&p| !under(&over, p)));
+                water::Drawn {
+                    streams: clear(&drawn.streams),
+                    banks: clear(&drawn.banks),
+                    areas: drawn.areas,
+                }
+            }))
+        })?);
+    }
+    for (s, water) in summaries.iter_mut().zip(settled) {
+        s.water = water;
+    }
+    Ok(())
+}
+
+/// A bank from a finer chart stays this many pixels from a chart's own shore.
+const SHORES_APART: f64 = 1.5;
+
+/// The finer charts a chart takes water from ([`borrow_water`]), and what it takes it for.
+struct Lenders<'a> {
+    from: Vec<Lender<'a>>,
+    /// Those that take over its water that [`water::is_vague`].
+    taken: Vec<Finer<'a>>,
+    /// Where it has water of its own that says more.
+    wet: water::Wet,
+}
+
+struct Lender<'a> {
+    water: &'a water::Water,
+    /// Up to this zoom: from the next it's drawn itself.
+    until: u8,
+    /// Its land too, where this chart says next to nothing, as that chart's shore isn't quite where
+    /// this one's is.
+    instead: bool,
+    /// Charts between the two, which are drawn over this one once they start.
+    between: Vec<Finer<'a>>,
+}
+
+fn lenders<'a>(me: &Summary, finer: &[&'a Summary], items: &[tile::Item]) -> Lenders<'a> {
+    let first = (*me.zooms.start()).max(water::FROM);
+    let vague = water::Wet::of(items, &me.cover_box, water::is_vague);
+    let mut from = Vec::new();
+    let mut taken = Vec::new();
+    for f in finer {
+        let mut until = f.zooms.start().saturating_sub(1).min(*me.zooms.end());
+        if until < first || !coverage::boxes_meet(&f.cover_box, &me.cover_box) {
+            continue;
+        }
+        let between: Vec<Finer> = finer
+            .iter()
+            .filter(|c| c.scale > f.scale && coverage::boxes_meet(&c.cover_box, &f.cover_box))
+            .map(|c| c.takes_over())
+            .collect();
+        for c in &between {
+            if covers_all(c.coverage, &c.bbox, f.cover_box) {
+                until = until.min(c.start.saturating_sub(1));
+            }
+        }
+        if until < first {
+            continue;
+        }
+        let water = f.water.at(until);
+        let mut points = water.areas.iter().flat_map(|a| a.rings.iter().flatten());
+        let instead = points.any(|&p| vague.has(p));
+        if instead {
+            taken.push(Finer {
+                start: first,
+                ..f.takes_over()
+            });
+        }
+        from.push(Lender {
+            water: &f.water,
+            until,
+            instead,
+            between,
+        });
+    }
+    let wet = water::Wet::of(items, &me.cover_box, |p| !water::is_vague(p));
+    Lenders { from, taken, wet }
+}
+
+/// At zoom `z`, the water finer charts have where this one has land, or water that
+/// [`water::is_vague`], until they start: under this chart's own water, so its shape and depths stay
+/// as this chart has them where it has any.
+fn borrow_water(me: &Summary, z: u8, lenders: &Lenders, shore: &water::Shore) -> Vec<tile::Item> {
+    let mut out = Vec::new();
+    if z < *me.zooms.start() || lenders.from.iter().all(|f| f.until < z) {
+        return out;
+    }
+    let mine = [(me.coverage.as_slice(), me.cover_box)];
+    let left_out = |p: crate::Pos| !lenders.wet.has(p) && under(&mine, p);
+    // Beside this chart's own shore a bank would be a second one.
+    let beside = shore.near(z, SHORES_APART, false);
+    for f in lenders.from.iter().filter(|f| z <= f.until) {
+        let theirs = f.water.at(z);
+        for a in theirs.areas {
+            let wanted = if a.land {
+                f.instead
+            } else {
+                a.rings.iter().flatten().any(|&p| left_out(p))
+            };
+            if wanted {
+                out.push(area(a, z));
+            }
+        }
+        let lines = [
+            (theirs.streams, Layer::Streams),
+            (theirs.banks, Layer::Coastline),
+        ];
+        for (lines, layer) in lines {
+            for l in &lines {
+                let wanted = |p| left_out(p) && (layer == Layer::Streams || !beside(p));
+                for l in water::line_parts(l, z, wanted) {
+                    out.extend(hide_where_finer(line(l, z, layer), &f.between));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What marks an item [`shore_kept`] made.
+const KEPT: usize = usize::MAX;
+
+/// Lines along the shore: the coastline, and the piers and seawalls charted as lines.
+fn is_shore(item: &tile::Item) -> bool {
+    matches!(item.layer, Layer::Coastline | Layer::Structures)
+        && matches!(item.shape, tile::Shape::Lines(_))
+}
+
+/// This chart's shore lines without what lies along water a finer chart has better (`taken`),
+/// which would be a second shore beside that chart's.
+fn shore_kept(
+    me: &Summary,
+    items: &[tile::Item],
+    shore: &water::Shore,
+    taken: &[Finer],
+) -> Vec<tile::Item> {
+    let lines = items.iter().filter(|i| is_shore(i));
+    let kept = |i: tile::Item| tile::Item { source: KEPT, ..i };
+    if taken.is_empty() {
+        return lines.cloned().map(kept).collect();
+    }
+    let own = shore.near(*me.zooms.end(), 2.0, false);
+    let covers: Vec<Covering<'_>> = taken.iter().map(|t| (t.coverage, t.bbox)).collect();
+    lines
+        .flat_map(|i| {
+            let tile::Shape::Lines(lines) = &i.shape else {
+                return None;
+            };
+            let lines: Vec<Vec<crate::Pos>> = lines
+                .iter()
+                .flat_map(|l| water::parts(l, |p| own(p) || !under(&covers, p)))
+                .collect();
+            (!lines.is_empty()).then(|| {
+                kept(tile::Item {
+                    shape: tile::Shape::Lines(lines),
+                    ..i.clone()
+                })
+            })
+        })
+        .collect()
+}
+
+/// This chart's land and water at zoom `z`, each area simplified with its neighbours: one by one,
+/// gaps open between them and edges cross. Also its narrow water, and until its own zooms its
+/// shore, until a finer chart starts (`started`).
+fn own_simply(me: &Summary, z: u8, started: &[Finer], shore: &water::Shore) -> Vec<tile::Item> {
+    let first = *me.zooms.start();
+    let mut out: Vec<tile::Item> = Vec::new();
+    if z >= first {
+        out.extend(shore.areas(z).into_iter().map(|a| area(a, z)));
+    }
+    if (water::FROM..=water::TO).contains(&z) {
+        let (streams, mut banks) = shore.lines(z);
+        if !(first..me.own_from).contains(&z) {
+            banks.clear();
+        }
+        let lines = streams
+            .into_iter()
+            .map(|s| line(s, z, Layer::Streams))
+            .chain(banks.into_iter().map(|b| line(b, z, Layer::Coastline)));
+        out.extend(lines.flat_map(|l| hide_where_finer(l, started)));
+    }
+    out
+}
+
+fn area(a: water::Area, z: u8) -> tile::Item {
+    tile::Item {
+        layer: if a.land {
+            Layer::Land
+        } else {
+            Layer::DepthAreas
+        },
+        properties: a.properties,
+        shape: tile::Shape::Area(a.rings),
+        minzoom: z,
+        maxzoom: z,
+        source: 0,
+    }
+}
+
+fn line(l: water::Line, z: u8, layer: Layer) -> tile::Item {
+    tile::Item {
+        layer,
+        properties: l.properties,
+        shape: tile::Shape::Lines(vec![l.line]),
+        minzoom: z,
+        maxzoom: z,
+        source: 0,
+    }
+}
+
+/// Above its last zoom, where finer charts have tiles: all it draws at its last, in the tiles
+/// [`gaps_above`] leaves; its depth areas and land under the finer charts'.
 fn fill_above(
     tiles: &mut Tiles,
     summaries: &[Summary],
@@ -799,17 +1531,20 @@ fn fill_above(
         if only.is_empty() {
             continue;
         }
-        let layer = Layer::Under.number();
-        for item in items.iter().filter(|i| {
-            matches!(i.layer, Layer::DepthAreas | Layer::Land)
-                && matches!(i.shape, tile::Shape::Area(_))
-        }) {
+        for item in items.iter().filter(|i| i.maxzoom >= end) {
+            let (layer, properties) = match (item.layer, &item.shape) {
+                (Layer::DepthAreas | Layer::Land, tile::Shape::Area(_)) => {
+                    (Layer::Under, under_properties(item))
+                }
+                (Layer::Land, _) => continue,
+                _ => (item.layer, item.properties.clone()),
+            };
             for (id, geometry) in tile::cut_in(&item.shape, z, Some(&only)) {
                 tiles
-                    .entry((id, layer))
+                    .entry((id, layer.number()))
                     .or_default()
                     .push(tile::TileFeature {
-                        properties: under_properties(item),
+                        properties: properties.clone(),
                         geometry,
                     });
             }
@@ -870,7 +1605,7 @@ fn under_properties(item: &tile::Item) -> Vec<(String, tile::Value)> {
 /// ([`under_properties`]), so the map draws each chart's land and water together, coarsest
 /// chart first, and a finer chart's water covers a coarser chart's land (FR-CHT-002): on
 /// NOAA's ocean chart Lake Washington is land.
-pub fn tile_layer(item: &tile::Item) -> Option<(Layer, Properties<'_>)> {
+fn tile_layer(item: &tile::Item) -> Option<(Layer, Properties<'_>)> {
     use std::borrow::Cow;
     match (item.layer, &item.shape) {
         (Layer::Land, tile::Shape::Area(_)) => {
@@ -882,7 +1617,7 @@ pub fn tile_layer(item: &tile::Item) -> Option<(Layer, Properties<'_>)> {
 }
 
 /// An item's properties as a tile layer has them: its own, or a copy with more.
-pub type Properties<'a> = std::borrow::Cow<'a, [(String, tile::Value)]>;
+type Properties<'a> = std::borrow::Cow<'a, [(String, tile::Value)]>;
 
 /// What a tap should always list from the best chart there ([`objects::is_safety`]).
 fn is_safety(item: &tile::Item) -> bool {
@@ -1146,7 +1881,7 @@ fn write_sprites(
 /// own. A town's name in a harbor cell shows only from zoom 15 (its SCAMIN), its landmarks'
 /// names from 12; taken over per layer, the coarser cell's town name would give way at 12 and
 /// the town have no name at 12-14.
-pub fn takeover_key(item: &tile::Item) -> &'static str {
+fn takeover_key(item: &tile::Item) -> &'static str {
     let kind = item.properties.iter().find(|(k, _)| k == "kind");
     // Submarine cables and pipelines likewise: an approach chart takes over at zoom 11 but
     // shows its own cables only from 12-14 (SCAMIN), and the coarser chart's would vanish at 11.
@@ -1228,8 +1963,15 @@ fn has_uncovered_part(
     own_box: &[f64; 4],
     coarser: &[Covering<'_>],
 ) -> bool {
+    samples(own, own_box)
+        .into_iter()
+        .any(|p| !under(coarser, p))
+}
+
+/// Points spread over a chart's coverage; none without an outline.
+fn samples(own: &[coverage::Polygon], own_box: &[f64; 4]) -> Vec<crate::Pos> {
     if own.is_empty() || own_box[0] > own_box[2] {
-        return false;
+        return Vec::new();
     }
     let inside = |n: usize| -> Vec<crate::Pos> {
         let step = |lo: f64, hi: f64, i: usize| lo + (hi - lo) * (i as f64 + 0.5) / n as f64;
@@ -1248,27 +1990,14 @@ fn has_uncovered_part(
     if points.len() < FILL_SAMPLES * 2 {
         points = inside(FILL_SAMPLES * FINER_SAMPLES);
     }
-    points.into_iter().any(|p| !under(coarser, p))
+    points
 }
 
 /// A finer cell's coverage, its bounding box, and the zoom from which it takes over.
-pub struct Finer<'a> {
+struct Finer<'a> {
     pub coverage: &'a [coverage::Polygon],
     pub bbox: [f64; 4],
     pub start: u8,
-}
-
-/// [`hide_where_finer_boxed`] for coverage without boxes.
-pub fn hide_where_finer(item: tile::Item, finer: &[(&[coverage::Polygon], u8)]) -> Vec<tile::Item> {
-    let finer: Vec<Finer> = finer
-        .iter()
-        .map(|&(coverage, start)| Finer {
-            coverage,
-            bbox: coverage::bbox(coverage),
-            start,
-        })
-        .collect();
-    hide_where_finer_boxed(item, &finer)
 }
 
 /// Split or limit one item of a coarser cell against finer cells' coverage. Points (and
@@ -1279,7 +2008,7 @@ pub fn hide_where_finer(item: tile::Item, finer: &[(&[coverage::Polygon], u8)]) 
 /// A set has hundreds of finer cells and almost none are near any one point or line, so each
 /// is first ruled out by its bounding box: without that, this was nine tenths of the time
 /// compiling a chart set.
-pub fn hide_where_finer_boxed(item: tile::Item, finer: &[Finer]) -> Vec<tile::Item> {
+fn hide_where_finer(item: tile::Item, finer: &[Finer]) -> Vec<tile::Item> {
     use tile::Shape;
     match &item.shape {
         // A bridge is an area, and in two charts of different scales it would be drawn twice,
@@ -1375,6 +2104,12 @@ fn line_box(line: &[crate::Pos]) -> [f64; 4] {
     b
 }
 
+/// The zoom at which a screen pixel shows about the detail a chart at 1:`scale` holds.
+fn natural_zoom(scale: u32, lat: f64) -> f64 {
+    let scale = f64::from(scale.max(1));
+    (559_082_264.0 * lat.to_radians().cos().max(0.01) / scale).log2()
+}
+
 /// The zoom levels to make tiles for, from the cell's compilation scale (ADR-0003: each
 /// zoom band from the cell that suits it). The cell's *natural* zoom is where a screen
 /// pixel shows about the detail its scale holds: map scale at zoom z is roughly
@@ -1386,8 +2121,7 @@ fn line_box(line: &[crate::Pos]) -> [f64; 4] {
 /// e.g. an ocean overview at 1:3,500,000 gets zoom 3-8, a harbour cell at 1:12,000 zoom
 /// 11-16. Without this, a small-scale cell compiled at harbour zooms means millions of tiles.
 pub fn zoom_range(scale: u32, lat: f64) -> std::ops::RangeInclusive<u8> {
-    let scale = f64::from(scale.max(1));
-    let natural = (559_082_264.0 * lat.to_radians().cos().max(0.01) / scale).log2();
+    let natural = natural_zoom(scale, lat);
     let max = (natural.ceil() + 1.0).clamp(0.0, f64::from(MAX_ZOOM)) as u8;
     max.saturating_sub(LEVELS_BELOW)..=max
 }
@@ -1472,12 +2206,12 @@ mod tests {
         let cover: &'static [coverage::Polygon] = Box::leak(finer_cover.into_boxed_slice());
         let away: &'static [coverage::Polygon] = Box::leak(elsewhere.into_boxed_slice());
         // Inside a finer chart: shown until the zoom before it starts.
-        let out = hide_where_finer_boxed(bridge(Layer::Overhead), &finer(cover));
+        let out = hide_where_finer(bridge(Layer::Overhead), &finer(cover));
         assert_eq!(out.iter().map(|i| i.maxzoom).collect::<Vec<_>>(), [11]);
         // Not inside one, or another kind of area: left alone.
-        let out = hide_where_finer_boxed(bridge(Layer::Overhead), &finer(away));
+        let out = hide_where_finer(bridge(Layer::Overhead), &finer(away));
         assert_eq!(out.iter().map(|i| i.maxzoom).collect::<Vec<_>>(), [14]);
-        let out = hide_where_finer_boxed(bridge(Layer::DepthAreas), &finer(cover));
+        let out = hide_where_finer(bridge(Layer::DepthAreas), &finer(cover));
         assert_eq!(out.iter().map(|i| i.maxzoom).collect::<Vec<_>>(), [14]);
         // A finer chart that starts before the bridge's first zoom hides it altogether.
         let early = [Finer {
@@ -1485,7 +2219,7 @@ mod tests {
             bbox: coverage::bbox(cover),
             start: 9,
         }];
-        assert!(hide_where_finer_boxed(bridge(Layer::Overhead), &early).is_empty());
+        assert!(hide_where_finer(bridge(Layer::Overhead), &early).is_empty());
     }
 
     #[test]
@@ -1520,7 +2254,7 @@ mod tests {
         let shown = |areas: &[[f64; 4]]| {
             let harbor = chart(12_000, [0.45, 0.0, 1.0, 1.0], areas);
             let me = summarize(0, &coarse);
-            let (items, _) = own_items(&coarse, &me, &[&summarize(1, &harbor)], &[], &[None]);
+            let (items, ..) = own_items(&coarse, &me, &[&summarize(1, &harbor)], &[], &[None]);
             let tops = |layer, lines: bool| -> Vec<u8> {
                 let mut z: Vec<u8> = items
                     .iter()
@@ -1783,7 +2517,7 @@ mod tests {
         assert_eq!(town.maxzoom, 14, "until the harbor cell's own 'Seattle'");
     }
 
-    /// Settled summaries of made-up charts: each its scale, intended use, coverage and features.
+    /// Settled summaries of made-up charts, coarsest first: each its scale, intended use, coverage and features.
     type Chart = (u32, u8, [f64; 4], Vec<crate::Feature>);
     fn settled(charts: Vec<Chart>, sooner: &[usize]) -> (Vec<Cell>, Vec<Summary>) {
         let cells: Vec<Cell> = charts
@@ -1807,6 +2541,7 @@ mod tests {
             .enumerate()
             .map(|(i, c)| summarize(i, c))
             .collect();
+        start_where_coarser_end(&mut summaries);
         for &i in sooner {
             summaries[i].sooner = true;
         }

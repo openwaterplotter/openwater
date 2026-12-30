@@ -45,6 +45,14 @@ pub struct Piece {
     pub at: Pos,
 }
 
+impl Piece {
+    /// Its cell's first zoom, once that's known.
+    pub fn drawn_from(&mut self, first: u8) {
+        self.chart.1 = first;
+        self.from = self.from.max(f64::from(first));
+    }
+}
+
 /// A piece and its cell.
 type InCell<'a> = (usize, &'a Piece);
 

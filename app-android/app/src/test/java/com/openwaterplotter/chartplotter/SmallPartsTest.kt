@@ -34,8 +34,8 @@ class SmallPartsTest {
     @Test fun all_the_winds_plain_chart_changes_is_put_back() {
         val plain = JSONObject(PlainLooks)
         val chart = JSONObject(ChartLooks)
-        // These two the depths' looks put back (enc::style, for the units and the safety depth).
-        for (layer in plain.keys().asSequence().filter { it != "depare" && it != "under" }) {
+        // These the depths' looks put back (enc::style, for the units and the safety depth).
+        for (layer in plain.keys().asSequence().filter { it !in setOf("depare", "under", "streams") }) {
             for (part in plain.getJSONObject(layer).keys()) {
                 val changed = plain.getJSONObject(layer).getJSONObject(part).keys().asSequence().toSet()
                 assertEquals(layer, changed, chart.getJSONObject(layer).getJSONObject(part).keys().asSequence().toSet())

@@ -28,6 +28,7 @@ mod cities;
 pub mod compile;
 pub mod coverage;
 pub mod datum;
+pub mod detail;
 pub mod explain;
 pub mod geo;
 // The modules that read chart files, untrusted input, also deny unchecked integer arithmetic
@@ -43,11 +44,13 @@ pub mod palette;
 pub mod plan;
 pub mod portrayal;
 mod repeated_names;
+mod rooms;
 #[cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 pub mod s57;
 pub mod style;
 pub mod symbols;
 pub mod tile;
+mod water;
 
 use std::path::Path;
 

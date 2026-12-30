@@ -22,6 +22,7 @@ const PAGE = 100;
 /** Our compiler's layers (enc::portrayal::Layer), in colors that tell them apart. */
 const COLORS = {
   under: "#9db8c9", depare: "#4a90c4", lndare: "#c9a227", depcnt: "#5b7fa6", coalne: "#3d3d3d",
+  streams: "#1098ad",
   soundg: "#1f5f99", dangers: "#d6336c", marks: "#2b8a3e", lights: "#ae3ec9", names: "#495057",
   overhead: "#e8590c", "overhead-label": "#f08c00", structures: "#8d6748", areas: "#c2255c",
   "areas-label": "#e64980",
@@ -246,9 +247,9 @@ function aboutFile() {
   $("cell-part").hidden = $("around-label").hidden = !cell;
   $("layers-words").textContent = set ? "Charts by use" : cell ? "Object classes" : "Layers";
   $("layers-words").dataset.tip = set ? SET_FACTS.layers : cell ? CELL_FACTS.classes : FACTS.layers;
-  $("fade-words").textContent = cell || set ? "Fade below SCAMIN" : "Fade below minz";
+  $("fade-words").textContent = cell || set ? "Fade below SCAMIN" : "Fade below minz or room";
   $("fade-label").dataset.tip = cell || set ? CELL_FACTS.fade : FACTS.fade;
-  // Among tiles, only our compiler's have minz.
+  // Among tiles, only our compiler's have them.
   $("fade-label").hidden = set ? !$("contents").checked : !cell && !metadataJson(active.info).chartplotter;
   $("layers-part").hidden = !cell && !set && active.info.format !== "vector";
   listLayers();
@@ -398,12 +399,12 @@ function pathOf(feature, path = new Path2D()) {
   return path;
 }
 
-/** A layer's shapes, joined into one path for each color, kind and `minz`, so a tile with thousands of
+/** A layer's shapes, joined into one path for each color, kind and `minz` or `room`, so a tile with thousands of
  *  features draws quickly. */
 function groupsOf(layer) {
   const groups = new Map();
   for (const f of layer.features) {
-    const minz = Number(property(f, "minz") ?? 0);
+    const minz = Number(property(f, "minz") ?? property(f, "room") ?? 0);
     // Our compiler puts land in the depth areas' layer, marked.
     const color = colorOf(layer.name === "depare" && property(f, "land") ? "lndare" : layer.name);
     const key = `${color}/${f.kind}/${minz}`;
