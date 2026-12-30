@@ -329,7 +329,6 @@ function inspectCell() {
     active.picked = null;
     const here = objectsAt(active, clicked);
     parts.push(
-      el("h1", {}, `${latOf(clicked.y).toFixed(5)}, ${lonOf(clicked.x).toFixed(5)}`),
       el("h2", {}, `Under the click (${here.length})`),
       ...here.slice(0, PAGE).map(({ object, nth }, i) => {
         const box = objectBox(object, nth, i === 0);
@@ -337,7 +336,7 @@ function inspectCell() {
         return box;
       }));
     if (!here.length) { lit = null; draw(); }
-    parts.splice(1, 0, ...aboutNeighbor(active, clicked));
+    parts.splice(0, 0, ...aboutNeighbor(active, clicked));
   } else if (active.picked) {
     const box = objectBox(active.picked, null, true);
     lightObject(active.picked, null, box);
@@ -352,6 +351,6 @@ function inspectCell() {
     swatch.style.background = objects[0].color;
     parts.push(pagedBox([swatch, className(objects[0].code)], objects, (o) => objectBox(o)));
   }
-  $("right").replaceChildren(...parts);
+  $("inspected").replaceChildren(...parts);
   if (clicked) draw();
 }
