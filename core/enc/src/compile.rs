@@ -2565,6 +2565,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chart_starts_where_the_next_coarser_one_reaches_its_scale() {
+        // As on the Delaware: a harbor chart with only a 1:700,000 one over it, which reaches its
+        // own scale at zoom 9.6. By its own scale the harbor chart would start at 11.
+        let cover = [0.0, 0.0, 0.2, 0.2];
+        let ocean = || (700_000, 2, cover, vec![]);
+        let harbor = || (12_000, 5, cover, vec![]);
+        let start = |charts, i: usize| *settled(charts, &[]).1[i].zooms.start();
+        assert_eq!(start(vec![ocean(), harbor()], 1), 9);
+        // With an approach chart in between, or over nearly all of it, there's no gap.
+        let approach = |east| (45_000, 4, [0.0, 0.0, east, 0.2], vec![]);
+        assert_eq!(start(vec![ocean(), approach(0.2), harbor()], 2), 11);
+        assert_eq!(start(vec![ocean(), approach(0.195), harbor()], 2), 11);
+        // Over half of it, there is.
+        assert_eq!(start(vec![ocean(), approach(0.1), harbor()], 2), 9);
+    }
+
+    #[test]
     fn a_place_keeps_a_name_where_a_finer_chart_hides_its_main_one() {
         // An island over two approach charts, 0.18 degrees long: it fills the screen at zoom
         // 11.9. A harbor chart covers the larger piece, with a name from its first zoom (11), but
