@@ -21,16 +21,18 @@ function paintHere() {
   const z = setZoom();
   const stack = known ? chartsAt(known, clicked ?? view) : [];
   const simple = Boolean(active?.set) && !active.set.detailed;
-  const now = JSON.stringify([active?.path, z, level, clicked, simple, known?.mine?.name, stack.map((c) => c.name)]);
+  const now = JSON.stringify([active?.path, Boolean(known), z, level, clicked, simple, known?.mine?.name, stack.map((c) => c.name)]);
   if (now === hereShown) return;
   hereShown = now;
-  $("here").replaceChildren(...(known ? aboutHere(stack, known.mine, z, simple) : []));
+  $("here").replaceChildren(...(known ? aboutHere(stack, known.mine, z, simple) : active?.cell && clicked ? [whereHeading()] : []));
 }
+
+const whereHeading = () => el("h1", {}, clicked ? `${latOf(clicked.y).toFixed(5)}, ${lonOf(clicked.x).toFixed(5)}` : "Middle of the map");
 
 function aboutHere(stack, mine, z, simple) {
   // Of a fixed height down to the list: a row mustn't move between the clicks of a double-click.
   const parts = [
-    el("h1", {}, clicked ? `${latOf(clicked.y).toFixed(5)}, ${lonOf(clicked.x).toFixed(5)}` : "Middle of the map"),
+    whereHeading(),
     el("h2", {}, term(`Charts here (${stack.length})`, SET_FACTS.here)),
   ];
   if (!stack.length) return [...parts, el("p", { className: "muted" }, "None of these charts covers this place.")];
@@ -93,11 +95,12 @@ function zoomGrid(stack, mine, now) {
 }
 
 /** Among all charts: the chart, and with it the others of its use, over the rest. For the one the app
- *  uses, the map as the app has it. */
+ *  uses, the map as the app has it. The map isn't moved, also when the chart isn't on screen. */
 function showOnTop(chart, used) {
-  active.set.raised = used ? null : useOf(chart);
+  Object.assign(active.set, { raised: used ? null : useOf(chart), selected: chart, pointed: null });
   if (active.hidden.delete(useOf(chart))) listLayers();
-  chooseChart(chart);
+  draw();
+  inspect();
 }
 
 /** Looks inside a chart with the map left where it is. */

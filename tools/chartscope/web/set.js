@@ -101,8 +101,11 @@ const chartsAt = (set, { x, y }) => set.charts.filter((c) => covers(c, x, y)).re
 /** The chart the app uses at a place, given those that cover it. */
 const usedOf = (stack, z) => stack.find((c) => begun(c, z)) ?? null;
 
+/** The use drawn on top of the others, if it's shown at all. */
+const raisedOf = (file) => (file.hidden.has(file.set.raised) ? null : file.set.raised);
+
 /** The chart a click chooses: of the use drawn on top if there's one, else the one the app uses. */
-const pickedOf = (set, stack, z) => stack.find((c) => useOf(c) === set.raised) ?? usedOf(stack, z);
+const pickedOf = (file, stack, z) => stack.find((c) => useOf(c) === raisedOf(file)) ?? usedOf(stack, z);
 
 /** Around the charts, without the ocean ones, which go far beyond the rest. */
 function boxOfSet(set) {
@@ -213,7 +216,8 @@ function paintSet(file, dpr) {
   const seen = worldOnScreen();
   const scale = TILE_PX * 2 ** view.zoom;
   const here = set.charts.filter((c) => !file.hidden.has(useOf(c)) && meet(c.box, seen));
-  const raised = (c) => useOf(c) === set.raised;
+  const onTop = raisedOf(file);
+  const raised = (c) => useOf(c) === onTop;
   const drawn = here.filter((c) => begun(c, z) && !raised(c));
   // Of those that lie over each other within one use, the chosen one on top.
   drawn.push(...here.filter(raised).sort((a, b) => (a === set.selected) - (b === set.selected)));
@@ -270,7 +274,7 @@ function paintSet(file, dpr) {
   paintLater(later, scale, taken);
   paintPlaces(used, scale, taken);
   if (file === active && clicked) paintClick(scale);
-  const count = set.raised ? `${set.raised} charts on top. The app uses others at zoom ${z}.`
+  const count = onTop ? `${onTop} charts on top. The app uses others at zoom ${z}.`
     : `${used.size} chart${used.size === 1 ? "" : "s"} used on screen at zoom ${z}.`;
   if (!wanted) return count;
   if (!contents) return `${count} Zoom in to see their depths and marks (up to ${MOST_CONTENTS} charts).`;
@@ -499,7 +503,7 @@ function aboutNeighbor(file, at) {
 canvas.ondblclick = (e) => {
   const at = worldAt(e.offsetX, e.offsetY);
   const chart = active?.cell ? neighborAt(active, at)
-    : active?.set ? pickedOf(active.set, chartsAt(active.set, at), setZoom()) : null;
+    : active?.set ? pickedOf(active, chartsAt(active.set, at), setZoom()) : null;
   if (chart) openFile(chart.file, true);
 };
 
@@ -586,7 +590,7 @@ function inspectSet() {
   const parts = [];
   const stack = clicked ? chartsAt(set, clicked) : [];
   // A new place: its chart is chosen. Not when only the zoom changed.
-  if (clicked && set.clicked !== clicked) set.selected = pickedOf(set, stack, z) ?? stack.at(-1) ?? null;
+  if (clicked && set.clicked !== clicked) set.selected = pickedOf(active, stack, z) ?? stack.at(-1) ?? null;
   set.clicked = clicked;
   if (set.selected) parts.push(...aboutChart(set, set.selected));
   else if (!clicked) parts.push(el("p", { className: "muted" }, "Click the map to see which charts cover a place, and which one the app uses there."));
