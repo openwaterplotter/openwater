@@ -28,6 +28,8 @@ const NEXT_TO = 50;
 const SAMPLES = 12;
 /** A chart's place names are shown once it's this wide or high on screen, in pixels. */
 const NAMES_FROM = 220;
+/** The name of a chart that comes in closer is shown once the chart is this wide on screen, in pixels. */
+const LATER_NAMES_FROM = 100;
 
 const isSet = (path) => !isCell(path) && !/\.mbtiles$/i.test(path);
 const chartScale = (chart) => `1:${chart.scale.toLocaleString()}`;
@@ -48,7 +50,9 @@ async function readSet(file) {
   const { charts, unread } = await askSet(file.path);
   if (!charts.length) throw new Error("There are no ENC cells in this folder that can be read.");
   file.name = "All charts";
-  file.set = { charts, unread, selected: null, pointed: null, clicked: null };
+  // raised: the use drawn on top of the others, whatever the app uses at this zoom; null, none.
+  // detailed: whether the map now has all that's in the charts, or only a simple picture of them.
+  file.set = { charts, unread, selected: null, raised: null, detailed: false, pointed: null, clicked: null };
   file.info = { size: charts.reduce((sum, c) => sum + c.size, 0) };
   file.layers = [...new Set(file.set.charts.map(useOf))];
 }
@@ -96,6 +100,9 @@ const chartsAt = (set, { x, y }) => set.charts.filter((c) => covers(c, x, y)).re
 
 /** The chart the app uses at a place, given those that cover it. */
 const usedOf = (stack, z) => stack.find((c) => begun(c, z)) ?? null;
+
+/** The chart a click chooses: of the use drawn on top if there's one, else the one the app uses. */
+const pickedOf = (set, stack, z) => stack.find((c) => useOf(c) === set.raised) ?? usedOf(stack, z);
 
 /** Around the charts, without the ocean ones, which go far beyond the rest. */
 function boxOfSet(set) {
@@ -206,14 +213,18 @@ function paintSet(file, dpr) {
   const seen = worldOnScreen();
   const scale = TILE_PX * 2 ** view.zoom;
   const here = set.charts.filter((c) => !file.hidden.has(useOf(c)) && meet(c.box, seen));
-  const drawn = here.filter((c) => begun(c, z));
+  const raised = (c) => useOf(c) === set.raised;
+  const drawn = here.filter((c) => begun(c, z) && !raised(c));
+  // Of those that lie over each other within one use, the chosen one on top.
+  drawn.push(...here.filter(raised).sort((a, b) => (a === set.selected) - (b === set.selected)));
   const used = usedOnScreen(drawn);
   const wanted = $("contents").checked;
   const contents = wanted && used.size <= MOST_CONTENTS;
+  set.detailed = contents;
   const alpha = g.globalAlpha;
   g.save();
   const large = (c) => Math.max(c.box[2] - c.box[0], c.box[3] - c.box[1]) * scale >= 6;
-  const later = here.filter((c) => !begun(c, z) && large(c));
+  const later = here.filter((c) => !begun(c, z) && !raised(c) && large(c));
   // Paler, those that come at a closer zoom: seen where no other chart is used yet.
   for (const chart of later) {
     const px = intoCell(chart, dpr);
@@ -238,7 +249,9 @@ function paintSet(file, dpr) {
     }
     g.strokeStyle = useColor(chart);
     g.lineWidth = 1.5 * px;
+    if (!begun(chart, z)) g.setLineDash([3 * px, 3 * px]);
     g.stroke(chart.path);
+    g.setLineDash([]);
   }
   for (const chart of later) {
     const px = intoCell(chart, dpr);
@@ -253,10 +266,12 @@ function paintSet(file, dpr) {
   if (file === active) paintChosen(set, dpr);
   g.restore();
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const taken = paintNames(used, scale);
+  const taken = paintNames(used, scale, contents ? null : set.selected);
+  paintLater(later, scale, taken);
   paintPlaces(used, scale, taken);
   if (file === active && clicked) paintClick(scale);
-  const count = `${used.size} chart${used.size === 1 ? "" : "s"} used on screen at zoom ${z}.`;
+  const count = set.raised ? `${set.raised} charts on top. The app uses others at zoom ${z}.`
+    : `${used.size} chart${used.size === 1 ? "" : "s"} used on screen at zoom ${z}.`;
   if (!wanted) return count;
   if (!contents) return `${count} Zoom in to see their depths and marks (up to ${MOST_CONTENTS} charts).`;
   const problems = [...used.keys()].filter((c) => c.contents?.error).length;
@@ -298,9 +313,9 @@ function paintChosen(set, dpr) {
   if (set.pointed) outline(set.pointed.path, intoCell(set.pointed, dpr));
 }
 
-/** Charts' names and scales, each where its chart is used, near the middle of that. Returns the
- *  boxes on screen they take up. */
-function paintNames(used, scale) {
+/** Charts' names and scales, each where its chart is used, near the middle of that. Under that of
+ *  `simple`, the chosen one, that it's not drawn whole. Returns the boxes on screen they take up. */
+function paintNames(used, scale, simple = null) {
   g.textAlign = "center";
   g.textBaseline = "middle";
   const taken = [];
@@ -312,20 +327,53 @@ function paintNames(used, scale) {
     const at = places.reduce((best, p) => (far(p) < far(best) ? p : best));
     const x = canvas.clientWidth / 2 + (at[0] - view.x) * scale;
     const y = canvas.clientHeight / 2 + (at[1] - view.y) * scale;
-    const box = [x - 36, y - 15, x + 36, y + 15];
+    const box = chart === simple ? [x - 48, y - 15, x + 48, y + 29] : [x - 36, y - 15, x + 36, y + 15];
     if (taken.some((t) => meet(t, box))) continue;
     taken.push(box);
     g.fillStyle = "rgba(255,255,255,.88)";
-    g.fillRect(box[0], box[1], 72, 30);
+    g.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
     g.fillStyle = useColor(chart);
     g.font = "600 12px system-ui, sans-serif";
     g.fillText(chart.name, x, y - 6);
     g.fillStyle = "#1b1f24";
     g.font = "11px system-ui, sans-serif";
     g.fillText(chartScale(chart), x, y + 8);
+    if (chart === simple) g.fillText("simple picture", x, y + 21);
   }
   g.textAlign = "start";
   return taken;
+}
+
+/** The names of the charts that come in closer, each in the middle of what's on screen of it. */
+function paintLater(charts, scale, taken) {
+  const seen = worldOnScreen();
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (const chart of charts) {
+    if ((chart.box[2] - chart.box[0]) * scale < LATER_NAMES_FROM) continue;
+    const places = samplesOf(chart).filter(([x, y]) => within(seen, x, y));
+    if (!places.length) continue;
+    const middle = [0, 1].map((i) => places.reduce((sum, p) => sum + p[i], 0) / places.length);
+    const far = (p) => Math.hypot(p[0] - middle[0], p[1] - middle[1]);
+    const at = places.reduce((best, p) => (far(p) < far(best) ? p : best));
+    const x = canvas.clientWidth / 2 + (at[0] - view.x) * scale;
+    const y = canvas.clientHeight / 2 + (at[1] - view.y) * scale;
+    const box = [x - 38, y - 15, x + 38, y + 15];
+    if (taken.some((t) => meet(t, box))) continue;
+    taken.push(box);
+    g.fillStyle = "rgba(255,255,255,.8)";
+    g.fillRect(box[0], box[1], 76, 30);
+    g.strokeStyle = g.fillStyle = useColor(chart);
+    g.lineWidth = 1;
+    g.setLineDash([3, 3]);
+    g.strokeRect(box[0], box[1], 76, 30);
+    g.setLineDash([]);
+    g.font = "12px system-ui, sans-serif";
+    g.fillText(chart.name, x, y - 6);
+    g.font = "11px system-ui, sans-serif";
+    g.fillText(`from zoom ${chart.zooms[0]}`, x, y + 8);
+  }
+  g.textAlign = "start";
 }
 
 /** The names of waters, land and towns, each from the chart used there, where there's room. */
@@ -373,9 +421,9 @@ function paintClick(scale) {
 /** A cell's name as the set has it. */
 const ownName = (file) => file.info.name.replace(/\.000$/, "");
 
-/** Finds the charts around a cell, for paintAround(). Without them the cell is shown alone. */
+/** Finds the charts around a cell, for paintAround() and "Charts here" (here.js). Without them the cell is shown alone. */
 async function readAround(file) {
-  if (file.around || !$("around").checked) return;
+  if (file.around) return;
   const folder = await folderOfCharts(file).catch(() => null);
   if (!folder) return;
   file.around = (await askSet(folder)).charts;
@@ -447,16 +495,15 @@ function aboutNeighbor(file, at) {
   ];
 }
 
-/** Looks inside the chart under a double-click: a neighbor, or among all charts the one used there. */
+/** Looks inside the chart under a double-click: a neighbor, or among all charts the one a click chooses. */
 canvas.ondblclick = (e) => {
   const at = worldAt(e.offsetX, e.offsetY);
   const chart = active?.cell ? neighborAt(active, at)
-    : active?.set ? usedOf(chartsAt(active.set, at), setZoom()) : null;
+    : active?.set ? pickedOf(active.set, chartsAt(active.set, at), setZoom()) : null;
   if (chart) openFile(chart.file, true);
 };
 
 $("around").onchange = () => {
-  if (active?.cell) readAround(active);
   draw();
   inspect();
 };
@@ -531,36 +578,6 @@ function goToChart(chart) {
   view.zoom = clampZoom(view.zoom - 0.8);
 }
 
-/** Which chart is used at each zoom, as a grid: a row for each chart, a column for each zoom. */
-function zoomGrid(stack, now) {
-  const first = Math.min(...stack.map((c) => c.zooms[0]));
-  const last = Math.max(...stack.map((c) => c.zooms[1]));
-  const zooms = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const mark = (e, z) => { if (z === now) e.classList.add("now"); return e; };
-  const cell = (chart, z) => {
-    const used = usedOf(stack, z) === chart;
-    const tiles = begun(chart, z) && z <= chart.zooms[1];
-    const box = el("i", { className: used ? (tiles ? "used" : "used larger") : tiles ? "tiles" : "" });
-    if (used || tiles) box.style.color = useColor(chart);
-    const td = el("td", {}, box);
-    td.dataset.tip = `${chart.name} at zoom ${z}: ${used ? (tiles ? "the app uses this one." : "the app uses this one, its last tiles drawn larger.")
-      : tiles ? "it has tiles, but a more detailed chart is used here." : begun(chart, z) ? "past its last tiles." : "not yet."}`;
-    return mark(td, z);
-  };
-  const pick = (z) => {
-    const b = el("button", { onclick: () => setLevel(level === z ? null : z) }, String(z));
-    b.dataset.tip = "Show the charts used at this zoom, whatever the map's zoom is. Click again to follow the map.";
-    return mark(el("th", {}, b), z);
-  };
-  return el("table", { className: "zoom-grid" },
-    el("tr", {}, el("th", {}, "Zoom"), ...zooms.map(pick)),
-    ...stack.map((c) => {
-      const name = el("button", { onclick: () => chooseChart(c) }, c.name);
-      name.style.color = useColor(c);
-      return el("tr", {}, el("td", {}, name), ...zooms.map((z) => cell(c, z)));
-    }));
-}
-
 const about = (share) => (share > 0.97 ? "all" : `about ${Math.max(5, Math.round(share * 20) * 5)}%`);
 
 function inspectSet() {
@@ -568,25 +585,12 @@ function inspectSet() {
   const z = setZoom();
   const parts = [];
   const stack = clicked ? chartsAt(set, clicked) : [];
-  const used = usedOf(stack, z);
   // A new place: its chart is chosen. Not when only the zoom changed.
-  if (clicked && set.clicked !== clicked) set.selected = used ?? stack.at(-1) ?? null;
+  if (clicked && set.clicked !== clicked) set.selected = pickedOf(set, stack, z) ?? stack.at(-1) ?? null;
   set.clicked = clicked;
-  if (clicked) {
-    parts.push(el("h1", {}, `${latOf(clicked.y).toFixed(5)}, ${lonOf(clicked.x).toFixed(5)}`),
-      el("p", {}, !stack.length ? "None of these charts covers this place."
-        : used ? `At zoom ${z} the app uses ${used.name} here.`
-          : `At zoom ${z} none of the charts here has begun. The app draws only the depth areas and land of the coarsest one.`),
-      ...(stack.length ? [
-        el("h2", {}, term(`Charts here (${stack.length})`, SET_FACTS.here)), zoomGrid(stack, z),
-        el("p", { className: "muted legend" }, el("i", { className: "used" }), " used ",
-          el("i", { className: "used larger" }), " used, drawn larger ", el("i", { className: "tiles" }), " a more detailed one is used"),
-        ...(stack.length > 1 ? [el("p", { className: "muted" }, "Some things stay longer: a coarser chart's depths, buoys and names are kept until the detailed chart shows its own.")] : []),
-      ] : []));
-  }
   if (set.selected) parts.push(...aboutChart(set, set.selected));
   else if (!clicked) parts.push(el("p", { className: "muted" }, "Click the map to see which charts cover a place, and which one the app uses there."));
-  $("right").replaceChildren(...parts);
+  $("inspected").replaceChildren(...parts);
 }
 
 function aboutChart(set, chart) {
