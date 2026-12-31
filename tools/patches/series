@@ -16,6 +16,10 @@ commit c3485f3
 # context is current: destroying a dashboard's chart tile on the GUI thread, with no context,
 # crashed.
 .                       maplibre-native-qt-renderer-on-render-thread.patch
+# The wrapper Qt gets around the map's texture each frame is freed when the next one comes. They
+# piled up: about 3 MB an hour with the boat moving, so a Pi left on ran out of memory in some ten
+# days (NFR-REL-001; maplibre/maplibre-native-qt#257, not fixed upstream).
+.                       maplibre-native-qt-free-texture-wrappers.patch
 # A map is never created with an empty size: a chart tile not laid out yet made MapLibre throw
 # "failed to resize: size is empty", uncaught, and the app ended at start.
 .                       maplibre-native-qt-map-minimum-size.patch
