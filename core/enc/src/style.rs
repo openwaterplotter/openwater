@@ -1073,8 +1073,9 @@ fn depths(s: &DepthSettings) -> Vec<Value> {
               "text-field": ["case", ["<", ["get", "depth"], 31],
                   ["number-format", ["get", "depth"], { "min-fraction-digits": 1, "max-fraction-digits": 1 }],
                   ["number-format", ["get", "depth"], { "max-fraction-digits": 0 }]],
-              // Where two would touch, the one that has had room longer.
-              "symbol-sort-key": ["coalesce", ["get", "room"], 0],
+              // Where two would touch, the shallower: a shoal shows close to deeper ones
+              // (depth_numbers.rs), which mustn't push it off.
+              "symbol-sort-key": ["get", "depth"],
               "text-font": ["Noto Sans Regular"], "text-size": 11, "text-allow-overlap": false },
           "paint": { "text-color": sounding_colour(s) } }),
     ]

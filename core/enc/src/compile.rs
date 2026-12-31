@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::depth_numbers::{self, DepthNumber};
 use crate::detail::{self, Kind};
 use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
@@ -18,7 +19,7 @@ use crate::{
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 66;
+pub const FORMAT: u32 = 67;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -203,14 +204,15 @@ fn depth_of(item: &tile::Item) -> Option<Depth> {
     })
 }
 
-/// From which zoom each of `depths` has room ([`Spot::depth`]).
-fn depth_rooms(depths: &[Depth]) -> Vec<f32> {
-    let spots: Vec<Spot> = depths
+/// From which zoom each of a chart's `depths` has room (depth_numbers.rs).
+fn depth_rooms(depths: &[Depth], coverage: &[coverage::Polygon]) -> Vec<f32> {
+    let numbers: Vec<DepthNumber> = depths
         .iter()
-        .map(|d| Spot::depth(d.at, d.depth, d.around))
+        .map(|d| DepthNumber::new(d.at, d.depth, d.around))
         .collect();
     let show = Kind::DepthNumbers.show();
-    rooms::rooms(&spots, show.apart, show.from - 1.0..=f64::from(MAX_ZOOM))
+    let zooms = show.from - 1.0..=f64::from(MAX_ZOOM);
+    depth_numbers::rooms(&numbers, show.apart, zooms, coverage)
 }
 
 fn summarize(index: usize, cell: &Cell) -> Summary {
@@ -226,7 +228,7 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
     let depths: Vec<Depth> = items.iter().filter_map(depth_of).collect();
     let depths = depths
         .iter()
-        .zip(depth_rooms(&depths))
+        .zip(depth_rooms(&depths, &cover))
         .filter(|(_, room)| *room <= f32::from(*zooms.start()))
         .map(|(d, _)| *d)
         .collect();
@@ -665,7 +667,7 @@ fn own_items(
     let from_first: Vec<Finer> = finer.iter().map(|f| f.takes_over()).collect();
     let mine = portrayal::items(cell, me.zooms.clone());
     let depths: Vec<Depth> = mine.iter().filter_map(depth_of).collect();
-    let mut depth_rooms = depth_rooms(&depths).into_iter();
+    let mut depth_rooms = depth_rooms(&depths, &me.coverage).into_iter();
     let contours: Vec<&Vec<Vec<crate::Pos>>> = mine
         .iter()
         .filter_map(|i| match &i.shape {
@@ -1237,13 +1239,14 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
         wet
     };
     let mut found: Vec<(Depth, u8)> = Vec::new();
-    let mut spots = Vec::new();
+    let mut numbers = Vec::new();
     for d in lending().flat_map(|f| &f.depths) {
-        let mut spot = Spot::depth(d.at, d.depth, d.around);
+        let mut number = DepthNumber::new(d.at, d.depth, d.around);
+        let spot = &number.spot;
         let closest = near
-            .around(&spot)
+            .around(spot)
             .filter_map(|i| own.get(i as usize))
-            .map(|o| o.off2(&spot))
+            .map(|o| o.off2(spot))
             .fold(reach * reach, f64::min)
             .sqrt();
         let from = low + (reach / closest.max(1e-12)).log2();
@@ -1264,11 +1267,12 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
         {
             continue;
         }
-        spot.from = from as f32;
-        spots.push(spot);
+        number.spot.from = from as f32;
+        numbers.push(number);
         found.push((*d, until));
     }
-    let rooms = rooms::rooms(&spots, show.apart, low..=f64::from(MAX_ZOOM));
+    let zooms = low..=f64::from(MAX_ZOOM);
+    let rooms = depth_numbers::rooms(&numbers, show.apart, zooms, &me.coverage);
     found
         .into_iter()
         .zip(rooms)

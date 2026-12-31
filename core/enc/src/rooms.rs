@@ -1,11 +1,12 @@
-//! From which zoom each buoy, light, danger and depth number has room on the map among the more
-//! important ones around it, for the table of what shows when (detail.rs). Worked out when charts
+//! From which zoom each buoy, light and danger has room on the map among the more
+//! important ones around it, for the table of what shows when (detail.rs); depth numbers have rules of their own
+//! (depth_numbers.rs). Worked out when charts
 //! are compiled, over all of them together, so a chart's edge makes no difference.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::detail::{FAR_NM, SHORE_M};
+use crate::detail::FAR_NM;
 use crate::portrayal::{Layer, position_key};
 use crate::tile::{Item, Shape, Value};
 use crate::{Cell, Pos};
@@ -18,9 +19,6 @@ pub struct Spot {
     pub y: f64,
     pub rank: f32,
     pub from: f32,
-    /// A depth number's depth (metres), when it's outside the shallows along the shore: where it's
-    /// the shallowest around, it goes before all others.
-    pub shoal: Option<f32>,
 }
 
 impl Spot {
@@ -31,29 +29,24 @@ impl Spot {
             y: 0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * std::f64::consts::PI),
             rank,
             from: 0.0,
-            shoal: None,
         }
     }
 
-    /// A depth number. In its own depth area the shallowest first, so it says how deep the area
-    /// is at least; the deepest area first, as that's where boats go; the shallows along the
-    /// shore last, which the colors show already. Shallowest of all first would put a row of
-    /// 0.3 along each shore and leave the channels without a number. `around`: the least its depth
-    /// area says; None when it's in none.
-    pub fn depth(p: Pos, depth: f64, around: Option<f64>) -> Spot {
-        let around = around.unwrap_or(0.0);
-        let shore = around < SHORE_M;
-        let mut spot = Spot::new(
-            p,
-            if shore {
-                1.0e6 + depth as f32
-            } else {
-                // Within an area by the depth, which is under 1 there.
-                (-around + (depth - around).clamp(0.0, 9.0e3) / 1.0e4) as f32
-            },
-        );
-        spot.shoal = (!shore).then_some(depth as f32);
-        spot
+    /// The more important first, and the same order whatever chart comes first.
+    pub fn before(&self, o: &Spot) -> std::cmp::Ordering {
+        self.rank
+            .total_cmp(&o.rank)
+            .then(self.x.total_cmp(&o.x))
+            .then(self.y.total_cmp(&o.y))
+    }
+
+    /// The position this far from it, in the world's units.
+    pub fn moved(&self, dx: f64, dy: f64) -> Pos {
+        let y = std::f64::consts::PI * (1.0 - 2.0 * (self.y + dy));
+        Pos {
+            lon: (self.x + dx) * 360.0 - 180.0,
+            lat: y.sinh().atan().to_degrees(),
+        }
     }
 
     /// How far another place is, squared, in the world's units.
@@ -250,55 +243,21 @@ pub fn dangers(items: &[Item]) -> Vec<Place> {
 }
 
 /// How finely [`rooms`] looks, in zoom levels.
-const STEP: f64 = 0.5;
-
-/// Which of `spots` are depths shallower than all others within about `side`: the shallowest of
-/// its square and the eight around it.
-fn shoals(spots: &[Spot], side: f64) -> Vec<bool> {
-    if spots.iter().all(|s| s.shoal.is_none()) {
-        return Vec::new();
-    }
-    let square = |s: &Spot| ((s.x / side).floor() as i64, (s.y / side).floor() as i64);
-    let mut least: HashMap<(i64, i64), f32> = HashMap::new();
-    for s in spots {
-        if let Some(d) = s.shoal {
-            let e = least.entry(square(s)).or_insert(f32::MAX);
-            *e = e.min(d);
-        }
-    }
-    spots
-        .iter()
-        .map(|s| {
-            let (x, y) = square(s);
-            s.shoal.is_some_and(|d| {
-                (-1..=1).all(|dx| {
-                    (-1..=1).all(|dy| least.get(&(x + dx, y + dy)).is_none_or(|l| *l >= d))
-                })
-            })
-        })
-        .collect()
-}
+pub const STEP: f64 = 0.5;
 
 /// From which zoom each of `spots` has room, `apart` pixels from every one shown by then
-/// that's at least as important; for depth numbers from any, but for a shoal, which only another as
-/// shallow keeps waiting. Zoom by zoom from the first of `zooms`, the most important first; one that's
-/// shown stays. So a place is never left without: whatever is left out has a more important one
-/// close by. One without room by the last zoom gets that.
+/// that's at least as important. Zoom by zoom from the first of `zooms`, the most important first;
+/// one that's shown stays. So a place is never left without: whatever is left out has a more
+/// important one close by. One without room by the last zoom gets that.
 pub fn rooms(spots: &[Spot], apart: f64, zooms: std::ops::RangeInclusive<f64>) -> Vec<f32> {
     let last = *zooms.end();
     let mut out = vec![last as f32; spots.len()];
     let mut waiting: Vec<u32> = (0..u32::try_from(spots.len()).unwrap_or(u32::MAX)).collect();
     let at = |i: u32| spots.get(i as usize);
     waiting.sort_by(|a, b| match (at(*a), at(*b)) {
-        (Some(a), Some(b)) => a
-            .rank
-            .total_cmp(&b.rank)
-            // The same order whatever chart comes first.
-            .then(a.x.total_cmp(&b.x))
-            .then(a.y.total_cmp(&b.y)),
+        (Some(a), Some(b)) => a.before(b),
         _ => std::cmp::Ordering::Equal,
     });
-    let depths = spots.iter().any(|s| s.shoal.is_some());
     let mut shown: Vec<u32> = Vec::new();
     let mut zoom = *zooms.start();
     while zoom < last && !waiting.is_empty() {
@@ -309,30 +268,15 @@ pub fn rooms(spots: &[Spot], apart: f64, zooms: std::ops::RangeInclusive<f64>) -
                 near.add(s, i);
             }
         }
-        // The shoals: shallower than all around them, two spacings each way at least.
-        let shoals = shoals(spots, 2.0 * side);
-        let shoal = |i: u32| shoals.get(i as usize).copied().unwrap_or(false);
-        let mut order: Vec<u32> = waiting.iter().copied().filter(|i| shoal(*i)).collect();
-        order.extend(waiting.iter().copied().filter(|i| !shoal(*i)));
-        waiting = order;
         waiting.retain(|&i| {
             let Some(me) = at(i) else { return false };
             if f64::from(me.from) > zoom {
                 return true;
             }
-            let others = || {
-                near.around(me)
-                    .filter_map(at)
-                    .filter(|o| o.off2(me) < side * side)
-            };
-            let taken = if shoal(i) {
-                // Nothing deeper keeps a shoal off the map.
-                others().any(|o| o.shoal.is_some_and(|d| me.shoal.is_some_and(|m| d <= m)))
-            } else if depths {
-                others().next().is_some()
-            } else {
-                others().any(|o| o.rank <= me.rank)
-            };
+            let taken = near
+                .around(me)
+                .filter_map(at)
+                .any(|o| o.rank <= me.rank && o.off2(me) < side * side);
             if !taken {
                 near.add(me, i);
                 shown.push(i);
@@ -357,7 +301,6 @@ mod tests {
             y: 0.5,
             rank,
             from: 0.0,
-            shoal: None,
         }
     }
 
@@ -387,21 +330,5 @@ mod tests {
         // More of them the closer in.
         let count = |z: f32| zooms.iter().filter(|r| **r <= z).count();
         assert!(count(8.0) < count(11.0) && count(11.0) < count(14.0));
-    }
-
-    #[test]
-    fn a_shoal_shows_though_deeper_water_had_room_first() {
-        let at = |i: u32| Pos {
-            lon: -75.0 + f64::from(i) * 1e-4,
-            lat: 39.0,
-        };
-        // A 3 m bank in 20 m of water, whose own area is found last by the depth of the areas.
-        let spots: Vec<Spot> = (0..300)
-            .map(|i| match i {
-                140 => Spot::depth(at(i), 3.0, Some(2.0)),
-                _ => Spot::depth(at(i), 20.0 + f64::from(i % 9), Some(20.0)),
-            })
-            .collect();
-        assert_eq!(rooms(&spots, 36.0, 8.0..=16.0)[140], 8.0);
     }
 }
