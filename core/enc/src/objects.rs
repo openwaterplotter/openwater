@@ -102,6 +102,10 @@ pub(crate) fn datum_at(cell: &Cell, areas: &[DatumArea<'_>], p: Pos) -> u8 {
         .map_or(cell.sounding_datum, |a| a.2)
 }
 
+/// The [`Item::source`] of a depth number that another chart lent ([`crate::compile`]): the index
+/// has it only for [`tidal_soundings_shown`].
+pub const LENT: usize = usize::MAX - 1;
+
 /// Writes the object index into an MBTiles file (made by `mbtiles::create`), one cell at a
 /// time as the compiler gets to it, in one transaction: nothing is kept unless
 /// [`ObjectsWriter::finish`] is reached.
@@ -147,6 +151,10 @@ impl ObjectsWriter {
         let mut written: HashMap<usize, i64> = HashMap::new();
         for item in items {
             if NOT_INDEXED.contains(&item.layer) {
+                continue;
+            }
+            if item.source == LENT {
+                self.lent(item)?;
                 continue;
             }
             let Some(f) = cell.features.get(item.source) else {
@@ -284,6 +292,32 @@ impl ObjectsWriter {
                     .unwrap_or(datum);
             }
             self.row(&row, shape, &encode(&parts), datum, b)?;
+        }
+        Ok(())
+    }
+
+    /// A lent depth ([`LENT`]). Its row names no feature (none has number 0), so no tap or list,
+    /// which all ask for the feature and its chart, finds it.
+    fn lent(&mut self, item: &Item) -> Result<(), ObjectsError> {
+        let tile::Shape::Points(points) = &item.shape else {
+            return Ok(());
+        };
+        let from = crate::detail::shown_from(item).unwrap_or(0.0);
+        let row = Row {
+            feature: 0,
+            layer: item.layer,
+            props: r#"{"tidal":1}"#,
+            zooms: (from.max(f64::from(item.minzoom)), f64::from(item.maxzoom)),
+        };
+        for p in points {
+            let datum = 0; // Not known here, and no VERDAT code.
+            self.row(
+                &row,
+                0,
+                &encode(&[vec![*p]]),
+                datum,
+                [p.lon, p.lat, p.lon, p.lat],
+            )?;
         }
         Ok(())
     }

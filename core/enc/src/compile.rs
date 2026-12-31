@@ -18,7 +18,7 @@ use crate::{
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 64;
+pub const FORMAT: u32 = 65;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -573,14 +573,19 @@ fn cut_cell(
         let split = simple.partition_point(below);
         let (simple_below, simple_above) = simple.split_at(split);
         let borrowed = borrow_water(me, z, &lenders, &shore);
+        let off_shore = if (first.max(water::FROM)..me.own_from).contains(&z) {
+            structures_off_shore(&kept, z, &shore)
+        } else {
+            Vec::new()
+        };
         // Its areas as `simple` has them; its shore too until its own zooms, then as `kept` has it.
         let own = |i: &&tile::Item| {
             i.minzoom <= z
                 && z <= i.maxzoom
                 && match (i.layer, &i.shape) {
                     (Layer::DepthAreas | Layer::Land, tile::Shape::Area(_)) => z < first,
-                    (Layer::Coastline | Layer::Structures, _) => {
-                        z < water::FROM || z >= me.own_from && (i.source == KEPT || !is_shore(i))
+                    (Layer::Coastline | Layer::Structures, tile::Shape::Lines(_)) => {
+                        z < water::FROM || z >= me.own_from && i.source == KEPT
                     }
                     _ => true,
                 }
@@ -604,6 +609,7 @@ fn cut_cell(
                     .filter(|i| !below(i))
                     .chain(&kept)
                     .filter(own)
+                    .chain(&off_shore)
                     .map(|i| (i, false)),
             );
         let mut tiles = Tiles::new();
@@ -634,6 +640,11 @@ fn cut_cell(
     // The index: the same items as the map's, but the safety ones as `safety_index` has them.
     items.retain(|i| !is_safety(i));
     items.extend(safety_index);
+    // Its borrowed depths only for the message on purple ones (FR-ENV-004).
+    items.extend(
+        fill.into_iter()
+            .filter(|i| depth_of(i).is_some_and(|d| d.tidal)),
+    );
     Ok((cell, items, pieces))
 }
 
@@ -1176,9 +1187,10 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
     let low = f64::from(first).max(show.from - 1.0);
     let charts: Vec<&&Summary> = finer
         .iter()
-        .filter(|f| *f.zooms.start() > first && coverage::boxes_meet(&f.cover_box, &me.cover_box))
+        .filter(|f| coverage::boxes_meet(&f.cover_box, &me.cover_box))
         .collect();
-    if charts.iter().all(|f| f.depths.is_empty()) {
+    let lending = || charts.iter().filter(|f| *f.zooms.start() > first);
+    if lending().all(|f| f.depths.is_empty()) {
         return Vec::new();
     }
     let reach = rooms::world(show.apart * FILL_DEPTHS_APART, low);
@@ -1224,7 +1236,7 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
     };
     let mut found: Vec<(Depth, u8)> = Vec::new();
     let mut spots = Vec::new();
-    for d in charts.iter().flat_map(|f| &f.depths) {
+    for d in lending().flat_map(|f| &f.depths) {
         let mut spot = Spot::depth(d.at, d.depth, d.around);
         let closest = near
             .around(&spot)
@@ -1233,7 +1245,8 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
             .fold(reach * reach, f64::min)
             .sqrt();
         let from = low + (reach / closest.max(1e-12)).log2();
-        // Until a finer chart is the one drawn here.
+        // Until a finer chart is the one drawn here: any of them, also one that starts no later than
+        // this one and so lends nothing.
         let Some(start) = charts
             .iter()
             .filter(|f| under(&[(f.coverage.as_slice(), f.cover_box)], d.at))
@@ -1273,7 +1286,7 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
                 shape: tile::Shape::Points(vec![d.at]),
                 minzoom: show.in_tiles(room).max(first).min(until),
                 maxzoom: until,
-                source: 0,
+                source: objects::LENT,
             }
         })
         .collect()
@@ -1467,16 +1480,39 @@ fn shore_kept(
         .collect()
 }
 
+/// The piers and breakwaters charted as lines that reach out from the shore, for the zooms at which
+/// the shore is drawn simply: a seawall along it would be a second shore beside that one.
+fn structures_off_shore(kept: &[tile::Item], z: u8, shore: &water::Shore) -> Vec<tile::Item> {
+    // Also of vague water: the simple shore is drawn along that too.
+    let beside = shore.near(z, SHORES_APART, true);
+    kept.iter()
+        .filter(|i| i.layer == Layer::Structures && i.minzoom <= z && z <= i.maxzoom)
+        .filter_map(|i| {
+            let tile::Shape::Lines(lines) = &i.shape else {
+                return None;
+            };
+            let lines: Vec<Vec<crate::Pos>> = lines
+                .iter()
+                .flat_map(|l| water::pieces(l, |p| !beside(p)))
+                .collect();
+            (!lines.is_empty()).then(|| tile::Item {
+                shape: tile::Shape::Lines(lines),
+                ..i.clone()
+            })
+        })
+        .collect()
+}
+
 /// This chart's land and water at zoom `z`, each area simplified with its neighbours: one by one,
-/// gaps open between them and edges cross. Also its narrow water, and until its own zooms its
-/// shore, until a finer chart starts (`started`).
+/// gaps open between them and edges cross. Also its narrow water, from the first zoom it draws any
+/// water at, and until its own zooms its shore, until a finer chart starts (`started`).
 fn own_simply(me: &Summary, z: u8, started: &[Finer], shore: &water::Shore) -> Vec<tile::Item> {
     let first = *me.zooms.start();
     let mut out: Vec<tile::Item> = Vec::new();
     if z >= first {
         out.extend(shore.areas(z).into_iter().map(|a| area(a, z)));
     }
-    if (water::FROM..=water::TO).contains(&z) {
+    if z >= me.fill_from.unwrap_or(first).min(first) && (water::FROM..=water::TO).contains(&z) {
         let (streams, mut banks) = shore.lines(z);
         if !(first..me.own_from).contains(&z) {
             banks.clear();
@@ -2579,6 +2615,128 @@ mod tests {
         assert_eq!(start(vec![ocean(), approach(0.195), harbor()], 2), 11);
         // Over half of it, there is.
         assert_eq!(start(vec![ocean(), approach(0.1), harbor()], 2), 9);
+    }
+
+    /// What chart `k` has in layer `layer` of the tiles at zoom `z`.
+    fn drawn(
+        (cells, summaries): &(Vec<Cell>, Vec<Summary>),
+        k: usize,
+        layer: Layer,
+        z: u8,
+    ) -> Vec<tile::TileFeature> {
+        let (_, _, pieces) = cut_cell(summaries, k, &|i| Ok(cells[i].clone())).unwrap();
+        pieces
+            .iter()
+            .filter(|(id, l, _)| id.z == z && *l == layer.number())
+            .flat_map(|(_, _, bytes)| tile::part::decode(bytes).unwrap())
+            .collect()
+    }
+
+    fn water(drval2: &str, at: [f64; 4]) -> crate::Feature {
+        named(42, "DEPARE", &[("DRVAL1", "5"), ("DRVAL2", drval2)], at)
+    }
+
+    fn with(class: &'static str, geometry: Geometry) -> crate::Feature {
+        crate::Feature {
+            geometry,
+            ..named(1, class, &[], [0.0; 4])
+        }
+    }
+
+    const BAY: [f64; 4] = [0.01, 0.01, 0.39, 0.39];
+
+    /// A bay with one depth, on a harbor chart only, under a 1:700,000 chart that starts at zoom 6.
+    fn bay_with_a_depth(between: Option<Chart>) -> (Vec<Cell>, Vec<Summary>) {
+        let depth = vec![(crate::Pos { lon: 0.2, lat: 0.2 }, 8.0)];
+        let depth = with("SOUNDG", Geometry::Soundings(depth));
+        let mut charts = vec![(700_000, 2, BAY, vec![water("20", BAY)])];
+        charts.extend(between);
+        charts.push((12_000, 5, BAY, vec![water("10", BAY), depth]));
+        settled(charts, &[])
+    }
+
+    #[test]
+    fn a_borrowed_depth_shows_only_where_its_borrower_is_the_chart_drawn() {
+        let numbers = |charts, z| drawn(&charts, 0, Layer::Soundings, z).len();
+        assert_eq!(numbers(bay_with_a_depth(None), 8), 1);
+        // A coastal chart over the bay starts at 6 too: it's the one drawn there.
+        let coastal = (180_000, 3, BAY, vec![water("20", BAY)]);
+        let charts = bay_with_a_depth(Some(coastal));
+        assert_eq!(charts.1[1].zooms.start(), charts.1[0].zooms.start());
+        assert_eq!(drawn(&charts, 1, Layer::Soundings, 8).len(), 1);
+        assert_eq!(numbers(charts, 8), 0);
+    }
+
+    #[test]
+    fn the_tide_message_knows_borrowed_depths_and_a_tap_does_not() {
+        let (cells, summaries) = bay_with_a_depth(None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lent.mbtiles");
+        let mut index = objects::ObjectsWriter::open(&path, MAX_ZOOM).unwrap();
+        let (cell, items, _) = cut_cell(&summaries, 0, &|i| Ok(cells[i].clone())).unwrap();
+        index.add(&cell, &items).unwrap();
+        index.finish().unwrap();
+        let shown = |zoom| objects::tidal_soundings_shown(&path, [0.1, 0.1, 0.3, 0.3], zoom);
+        assert!(
+            !shown(7.5).unwrap(),
+            "in the tiles, but the map shows none yet"
+        );
+        assert!(shown(8.5).unwrap());
+        // From the harbor chart's first zoom the depth is that chart's.
+        assert!(!shown(f64::from(*summaries[1].zooms.start())).unwrap());
+        let at = crate::Pos { lon: 0.2, lat: 0.2 };
+        assert!(objects::query(&path, at, 8.5, 500.0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn narrow_water_starts_with_its_chart() {
+        // A creek 100 m wide, on a chart that starts at 9.
+        let creek = [0.05, 0.1, 0.15, 0.101];
+        let harbor = (12_000, 5, [0.0, 0.0, 0.2, 0.2], vec![water("10", creek)]);
+        let ocean = (700_000, 2, [0.0, 0.0, 0.2, 0.2], vec![]);
+        let (cells, mut summaries) = settled(vec![ocean, harbor], &[]);
+        assert_eq!(*summaries[1].zooms.start(), 9);
+        let items = portrayal::items(&cells[1], summaries[1].zooms.clone());
+        let shore = water::Shore::of(&items, &summaries[1].cover_box);
+        let streams = |me: &Summary, z| {
+            let simple = own_simply(me, z, &[], &shore);
+            simple.iter().filter(|i| i.layer == Layer::Streams).count()
+        };
+        assert_eq!(streams(&summaries[1], 8), 0, "the coarser chart borrows it");
+        assert_eq!(streams(&summaries[1], 9), 1);
+        // With nothing coarser over it, the chart fills the zooms below its own too.
+        summaries[1].fill_from = Some(7);
+        assert_eq!(streams(&summaries[1], 8), 1);
+    }
+
+    #[test]
+    fn piers_show_while_the_shore_is_drawn_simply() {
+        // A harbor chart drawn from 9, with its shore simply until its own zoom 11: the bay's
+        // west shore with a seawall along it, a pier of two points out from it, a dock.
+        let p = |lon, lat| crate::Pos { lon, lat };
+        let lines = |class, l| with(class, Geometry::Lines(vec![l]));
+        let cover = [0.0, 0.0, 0.2, 0.2];
+        let features = vec![
+            water("10", [0.05, 0.0, 0.2, 0.2]),
+            named(71, "LNDARE", &[], [0.0, 0.0, 0.05, 0.2]),
+            lines("COALNE", vec![p(0.05, 0.0), p(0.05, 0.05)]),
+            lines("SLCONS", vec![p(0.05, 0.05), p(0.05, 0.1), p(0.05, 0.2)]),
+            lines("SLCONS", vec![p(0.05, 0.15), p(0.08, 0.15)]),
+            named(95, "PONTON", &[], [0.1, 0.1, 0.12, 0.12]),
+        ];
+        let charts = vec![(700_000, 2, cover, vec![]), (12_000, 5, cover, features)];
+        let charts = settled(charts, &[]);
+        assert_eq!((*charts.1[1].zooms.start(), charts.1[1].own_from), (9, 11));
+        let at = |z| {
+            let drawn = drawn(&charts, 1, Layer::Structures, z);
+            let areas = drawn
+                .iter()
+                .filter(|f| matches!(f.geometry, tile::TileGeometry::Polygons(_)))
+                .count();
+            (areas > 0, drawn.len() - areas)
+        };
+        assert_eq!(at(10), (true, 1), "the dock and the pier, not the seawall");
+        assert!(at(11).1 > 1, "the seawall too");
     }
 
     #[test]

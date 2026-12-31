@@ -1041,6 +1041,28 @@ pub fn parts(line: &[Pos], wanted: impl Fn(Pos) -> bool) -> Vec<Vec<Pos>> {
     out
 }
 
+/// A line without the stretches where nothing is `wanted`, judged at the ends and in the middle of
+/// each segment: a pier's first point is on the shore, and often its only other one is its head.
+pub fn pieces(line: &[Pos], wanted: impl Fn(Pos) -> bool) -> Vec<Vec<Pos>> {
+    let mut out: Vec<Vec<Pos>> = Vec::new();
+    let mut going_on = false;
+    for w in line.windows(2) {
+        let [a, b] = *w else { continue };
+        let middle = Pos {
+            lon: (a.lon + b.lon) / 2.0,
+            lat: (a.lat + b.lat) / 2.0,
+        };
+        let keep = [a, middle, b].into_iter().any(&wanted);
+        match out.last_mut() {
+            Some(l) if keep && going_on => l.push(b),
+            _ if keep => out.push(vec![a, b]),
+            _ => {}
+        }
+        going_on = keep;
+    }
+    out
+}
+
 /// [`parts`] of a line at zoom `z`, each with its properties; none shorter than a pixel, but for a
 /// dot.
 pub fn line_parts(line: &Line, z: u8, wanted: impl Fn(Pos) -> bool) -> Vec<Line> {
