@@ -92,10 +92,11 @@ function colorOf(layer) {
 
 // ---- files ----
 
-/** `show`: in place of the file on the map; else only added to the list when there's one already. */
-async function openFile(path, show = false) {
+/** `show`: in place of the file on the map; else only added to the list when there's one already.
+ *  `stay`: with the map left where it is. */
+async function openFile(path, show = false, stay = false) {
   const known = files.find((f) => f.path === path);
-  if (known) return choose(known, show);
+  if (known) return choose(known, show && !stay);
   const file = {
     path, name: path.split(/[\\/]/).pop(), info: null, error: null, shown: false, opacity: 1,
     tiles: new Map(), hidden: new Set(), layers: [], sizes: null,
@@ -116,7 +117,7 @@ async function openFile(path, show = false) {
   } catch (e) {
     file.error = e.message;
   }
-  if (file.info && files.includes(file) && (show || !active?.info)) choose(file, true);
+  if (file.info && files.includes(file) && (show || !active?.info)) choose(file, !stay);
   else listFiles();
   draw();
 }
@@ -486,8 +487,13 @@ function paint() {
   } else if (active?.cell && lit) {
     paintLitObject(dpr);
   }
+  if (active?.cell && active.pointed) {
+    outline(active.pointed.path, intoCell(active.pointed, dpr));
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   if (active?.set || active?.cell) paintFound();
   $("note").textContent = note;
+  paintHere();
   const z = active?.info ? levelOf(active) : null;
   $("where").textContent = `Map zoom ${view.zoom.toFixed(1)}${z === null ? "" : ` · tiles ${z}`} · ${pixelSize()} per pixel`;
   $("level").value = level ?? "";
@@ -796,7 +802,7 @@ function pagedBox(title, items, boxOfItem, ...before) {
 let asked = 0;
 async function inspect() {
   const turn = ++asked;
-  const panel = $("right");
+  const panel = $("inspected");
   if (active?.cell) return inspectCell();
   if (active?.set) return inspectSet();
   if (!clicked || !active?.info || levelOf(active) === null) {

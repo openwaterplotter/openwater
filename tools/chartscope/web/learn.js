@@ -112,7 +112,7 @@ const CELL_FACTS = {
 const SET_FACTS = {
   layers: "What each chart is made for. The coarse ones come first as you zoom in, and the detailed ones take over from them.",
   level: "Follows the map, or stays on one zoom's charts. Choose a zoom and look around to see which charts the app would use there.",
-  here: "Every chart that covers the place you clicked, most detailed first. The columns are zoom levels: the filled square in a column is the chart the app uses at that zoom.",
+  here: "Every chart that covers the place you clicked, or the middle of the map, most detailed first. The framed one is the chosen chart. The columns are zoom levels: the filled square in a column is the chart the app uses at that zoom.",
   next: "Charts of the same use that touch this one. NOAA cuts each use into its own grid of charts, edge to edge.",
   coarser: "Charts of the same area at a smaller scale. The app uses them when you're zoomed out too far for this one.",
   finer: "Charts at a larger scale within this one's area. Where they are, they take over from this one as you zoom in.",
@@ -531,14 +531,14 @@ const STEPS = [
     file: "set",
     enter: () => {
       clicked = null;
-      active.set.selected = null;
+      Object.assign(active.set, { selected: null, raised: null });
       const { x, y } = placeToShow(active.set);
       setLevel(null);
       glide({ x, y, zoom: 7.2 });
     },
     text: () => [
       p("These are the charts on this computer, all together. Each outline is one chart, and its color says what it's made for, from crossing an ocean to entering a harbor. The colors are listed on the left. The land and names are there to show you where you are."),
-      p("Charts of different scales cover the same water. At each zoom the app uses the most detailed chart that has begun by then. Dashed outlines are charts that come in closer."),
+      p("Charts of different scales cover the same water. At each zoom the app uses the most detailed chart that has begun by then. Dashed outlines are charts that come in closer, each with the zoom it starts at."),
       p("Scroll in slowly and watch them take over."),
     ],
   },
@@ -550,7 +550,7 @@ const STEPS = [
     enter: () => {
       clicked = { ...placeToShow(active.set) };
       // As after a click there at the zoom the map is on its way to.
-      Object.assign(active.set, { selected: usedOf(chartsAt(active.set, clicked), 10), clicked });
+      Object.assign(active.set, { selected: usedOf(chartsAt(active.set, clicked), 10), raised: null, clicked });
       setLevel(null);
       glide({ ...clicked, zoom: 10.6 });
     },
@@ -560,6 +560,7 @@ const STEPS = [
         p(`The map went to a place that ${stack.length} charts cover. They're at the top right, the most detailed first: ${chartScale(stack[0])} to ${chartScale(stack.at(-1))}.`),
         p("Each column is a zoom level. The filled square is the chart the app uses at that zoom, and an outlined one has tiles there too, but a more detailed chart hides them."),
         p("Click a zoom number to see that zoom's charts on the map."),
+        p("Click a chart in the list to show it on top of the others, whatever the zoom. Double-click it to look inside. The map stays where it is."),
       ];
     },
   },
@@ -572,7 +573,7 @@ const STEPS = [
       clicked = { ...placeToShow(active.set) };
       const chart = chartsAt(active.set, clicked)[0];
       // As after a click there, but with the most detailed chart whatever the zoom.
-      Object.assign(active.set, { selected: chart, clicked });
+      Object.assign(active.set, { selected: chart, raised: null, clicked });
       goToChart(chart);
       setLevel(chart.zooms[0]);
     },
@@ -591,7 +592,7 @@ const STEPS = [
     frame: "#map",
     enter: () => {
       clicked = null;
-      active.set.selected = null;
+      Object.assign(active.set, { selected: null, raised: null });
       $("contents").checked = true;
       $("contents").onchange();
       const [x0, y0, , y1] = chartsAt(active.set, placeToShow(active.set))[0].box;
@@ -610,7 +611,7 @@ const STEPS = [
     frame: "#find-part",
     enter: () => {
       clicked = null;
-      active.set.selected = null;
+      Object.assign(active.set, { selected: null, raised: null });
       $("contents").checked = false;
       $("contents").onchange();
       glide({ ...placeToShow(active.set), zoom: 8.5 });

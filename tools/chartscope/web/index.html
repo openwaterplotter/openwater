@@ -91,6 +91,11 @@
   .zoom-grid td:first-child, .zoom-grid th:first-child { text-align: left; padding-right: 6px; }
   .zoom-grid button { border: 0; background: none; padding: 1px 2px; }
   .zoom-grid td button { font-weight: 600; }
+  .zoom-grid td .muted { display: block; font-size: 11px; line-height: 1; padding: 0 2px 3px; }
+  .zoom-grid tr:has(td) { cursor: pointer; user-select: none; }
+  .zoom-grid tr:has(td):hover { outline: 1px solid var(--accent); }
+  .zoom-grid tr.on { outline: 2px solid var(--accent) !important; }
+  .notice { border-left: 3px solid var(--accent); padding-left: 8px; }
   .zoom-grid th button { min-width: 16px; font-size: 11px; color: var(--muted); }
   .zoom-grid .now { background: var(--chosen); }
   .zoom-grid i, .legend i { display: inline-block; width: 15px; height: 15px; vertical-align: middle;
@@ -208,7 +213,7 @@
   <div id="note"></div>
 </main>
 
-<aside id="right"><p class="muted">Click the map to see what's there.</p></aside>
+<aside id="right"><div id="here"></div><div id="inspected"><p class="muted">Click the map to see what's there.</p></div></aside>
 
 <dialog id="dialog">
   <h1>Open a chart file</h1>
@@ -256,6 +261,7 @@
 <script src="/s57.js"></script>
 <script src="/cell.js"></script>
 <script src="/set.js"></script>
+<script src="/here.js"></script>
 <script src="/find.js"></script>
 <script src="/open.js"></script>
 <script src="/learn.js"></script>

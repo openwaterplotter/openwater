@@ -69,12 +69,16 @@ With an ENC cell (open its `.000` file; the app keeps its cells in `charts/cells
 **All charts** shows every cell of a folder at once (`web/set.js`, `src/set.rs`): the app's, those around the cell being
 looked at, or a folder opened with **All ENC cells together**.
 - **The map** has each chart's outline (M_COVR), in a color for its intended use, layered as the app does it: at each
-  place the most detailed chart whose first zoom has come. Dashed ones come in closer. **Charts for zoom** stays on one
-  zoom's charts while the map moves.
+  place the most detailed chart whose first zoom has come. Dashed ones come in closer, each with the zoom it starts at.
+  **Charts for zoom** stays on one zoom's charts while the map moves.
 - **Land and names** show what a chart covers: its own land, simplified, and its largest named waters, land regions and
   towns. Paler where no chart is used yet at that zoom. **Depths and marks** draws the charts themselves, each where
   it's used, with up to 12 on screen.
-- **A click** lists the charts that cover the place and which one the app uses at each zoom, and chooses that chart.
+- **A click** chooses the chart the app uses at the place, or the one of the use shown on top.
+- **Charts here** (`web/here.js`), at the top of the panel on the right: every chart over the clicked place, or over the
+  middle of the map, and which one the app uses at each zoom. A click on one shows the charts of its use on top, whatever
+  the zoom, until the one the app uses is clicked. A double-click looks inside it. The map stays where it is. A cell has
+  the same list. The map and the panel say when the chosen chart is only a simple picture (land and names).
 - **The chosen chart:** its neighbors of the same use and which way they lie, the coarser charts over the same water, and
   the more detailed ones inside it. **Zoom to chart** fits it on the map; **Look inside** (or a double-click on the map) shows it by itself, and
   **All charts** comes back.

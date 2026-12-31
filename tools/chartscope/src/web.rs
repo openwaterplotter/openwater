@@ -45,6 +45,7 @@ pub fn router() -> Router {
         .route("/s57.js", script(include_str!("../web/s57.js")))
         .route("/cell.js", script(include_str!("../web/cell.js")))
         .route("/set.js", script(include_str!("../web/set.js")))
+        .route("/here.js", script(include_str!("../web/here.js")))
         .route("/find.js", script(include_str!("../web/find.js")))
         .route("/open.js", script(include_str!("../web/open.js")))
         .route("/learn.js", script(include_str!("../web/learn.js")))
