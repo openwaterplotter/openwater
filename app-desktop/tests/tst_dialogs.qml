@@ -602,4 +602,58 @@ Item {
             compare(keyA.presses, before + 1)
         }
     }
+
+    // Buttons in a dialog that lies over something else that takes taps.
+    Item {
+        id: overlaid
+        x: 620; y: 520
+        width: 180; height: 60
+        property int behind: 0
+        Rectangle { anchors.fill: parent; TapHandler { onTapped: overlaid.behind++ } }
+        MouseArea { anchors.fill: parent }
+        SettingsPage.RoundButton { id: stepButton; text: "+"; autoRepeat: true; property int steps: 0; onClicked: steps++ }
+        AppSwitch { id: overlaidSwitch; x: 60; onToggled: on = !on }
+        AppButton { id: overlaidButton; x: 130; width: 48; text: "OK"; property int presses: 0; onClicked: presses++ }
+    }
+    TestCase {
+        name: "TapsInADialog"
+        when: windowShown
+
+        function init() {
+            overlaid.behind = 0
+            stepButton.steps = 0
+            overlaidSwitch.on = false
+            overlaidButton.presses = 0
+        }
+        function test_a_tap_stays_on_the_button_data() {
+            return [
+                { tag: "round button", item: stepButton, taps: () => stepButton.steps },
+                { tag: "button", item: overlaidButton, taps: () => overlaidButton.presses },
+                { tag: "switch", item: overlaidSwitch, taps: () => overlaidSwitch.on ? 1 : 0 }
+            ]
+        }
+        function test_a_tap_stays_on_the_button(row) {
+            mouseClick(row.item)
+            compare(row.taps(), 1)
+            compare(overlaid.behind, 0)
+        }
+        function test_a_touch_stays_on_the_button_data() { return test_a_tap_stays_on_the_button_data() }
+        function test_a_touch_stays_on_the_button(row) {
+            const touch = touchEvent(row.item)
+            touch.press(0, row.item).commit()
+            touch.release(0, row.item).commit()
+            compare(row.taps(), 1)
+            compare(overlaid.behind, 0)
+        }
+        function test_holding_steps_until_the_finger_leaves_it() {
+            mousePress(stepButton)
+            tryVerify(() => stepButton.steps >= 3)
+            mouseMove(stepButton, stepButton.width / 2, -20)
+            const steps = stepButton.steps
+            wait(300)
+            compare(stepButton.steps, steps)
+            mouseRelease(stepButton, stepButton.width / 2, -20)
+            compare(stepButton.steps, steps)
+        }
+    }
 }
