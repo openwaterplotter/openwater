@@ -226,6 +226,14 @@ fn table_filters() -> Vec<(&'static str, Value)> {
         Kind::FarLights.shown(),
         Kind::Marks.shown()
     ]);
+    // One with a light shows together with its flare, a layer of its own, and the two sides of a
+    // channel together.
+    let marks = json!([
+        "case",
+        ["any", ["has", "pair"], ["has", "far"], ["has", "lit"]],
+        aids,
+        Kind::Marks.shown_where_it_fits()
+    ]);
     let shore_rock = json!([
         "all",
         kind("rock"),
@@ -447,24 +455,8 @@ fn table_filters() -> Vec<(&'static str, Value)> {
                 ]
             ]),
         ),
-        (
-            "marks",
-            json!([
-                "all",
-                ["!", ["has", "pair"]],
-                // One with a light shows together with its flare, a layer of its own.
-                [
-                    "case",
-                    ["any", ["has", "far"], ["has", "lit"]],
-                    aids,
-                    Kind::Marks.shown_where_it_fits()
-                ]
-            ]),
-        ),
-        (
-            "marks-pair",
-            json!(["all", ["has", "pair"], Kind::Marks.shown()]),
-        ),
+        ("marks", json!(["all", ["!", always_drawn()], marks])),
+        ("marks-always", json!(["all", always_drawn(), marks])),
     ]
 }
 
@@ -1144,30 +1136,41 @@ fn aid_order() -> Value {
     ])
 }
 
-/// The marks that may not overlap: placed first the more important kind ([`crate::rooms::mark_rank`]),
-/// a light seen from far before them all, then as [`aid_order`]. By room alone a channel's buoy made
-/// way for a research buoy that had room sooner.
+/// The marks no other may hide, drawn even where they overlap: the two sides of a channel
+/// (rooms::facing), as one side alone misleads (#109), those that mark a danger, and those with a
+/// light seen from far.
+fn always_drawn() -> Value {
+    json!([
+        "any",
+        ["has", "pair"],
+        ["has", "far"],
+        [
+            "match",
+            ["get", "cat"],
+            ["cardinal", "isolated_danger"],
+            true,
+            false
+        ]
+    ])
+}
+
+/// The other marks ([`always_drawn`]): placed first the more important kind
+/// ([`crate::rooms::mark_rank`]), then as [`aid_order`]. By room alone a channel's buoy made way for
+/// a research buoy that had room sooner.
 fn mark_order() -> Value {
     json!([
         "+",
         [
-            "case",
-            ["has", "far"],
-            0,
+            "*",
+            100,
             [
-                "*",
-                100,
-                [
-                    "match",
-                    ["get", "cat"],
-                    ["cardinal", "isolated_danger"],
-                    1,
-                    ["lateral", "safe_water"],
-                    2,
-                    "special",
-                    3,
-                    4
-                ]
+                "match",
+                ["get", "cat"],
+                ["lateral", "safe_water"],
+                2,
+                "special",
+                3,
+                4
             ]
         ],
         aid_order()
@@ -1234,11 +1237,11 @@ fn marks() -> Vec<Value> {
                       "text-anchor": "top", "text-offset": [0, 1.1], "text-max-width": 8 },
           "paint": { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1 } })
     };
-    // Last in the list, so MapLibre places marks before any other label, and before the rest the
-    // two sides of a channel (rooms::facing): those may overlap, as one side alone misleads (#109).
+    // Last in the list, so MapLibre places marks before any other label, and first of all those
+    // that always show.
     vec![
         layer("marks", false, mark_order()),
-        layer("marks-pair", true, aid_order()),
+        layer("marks-always", true, aid_order()),
     ]
 }
 
@@ -1297,12 +1300,10 @@ mod tests {
         let marks = layers.iter().find(|l| l["id"] == "marks").unwrap();
         let order = &marks["layout"]["symbol-sort-key"];
         assert_eq!(order[2], aid_order());
-        let (far, first) = (&order[1][1], &order[1][2]);
-        assert_eq!((far, first), (&json!(["has", "far"]), &json!(0)));
         // A kind's step is more than any difference in room.
-        assert!(order[1][3][1].as_f64().unwrap() > 2.0 * f64::from(crate::compile::MAX_ZOOM));
+        assert!(order[1][1].as_f64().unwrap() > 2.0 * f64::from(crate::compile::MAX_ZOOM));
         // The kinds rank as they do when room is found for them.
-        let kinds = order[1][3][2].as_array().unwrap();
+        let kinds = order[1][2].as_array().unwrap();
         let (last, cases) = kinds[2..].split_last().unwrap();
         let rank = |cat: &str| {
             crate::rooms::mark_rank(&crate::tile::Item {
@@ -1324,25 +1325,40 @@ mod tests {
             }
         }
         assert_eq!(f64::from(rank("other")), last.as_f64().unwrap());
+        // Those that rank before a channel's marks aren't in this layer: nothing hides them.
+        for cat in ["cardinal", "isolated_danger"] {
+            assert!(rank(cat) < rank("lateral"));
+            assert!(
+                always_drawn()[3][2]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(cat))
+            );
+        }
     }
 
     #[test]
-    fn only_the_two_sides_of_a_channel_overlap() {
+    fn only_the_marks_that_always_show_overlap() {
         let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
         let layers = s["layers"].as_array().unwrap();
         let place = |id: &str| layers.iter().position(|l| l["id"] == id).unwrap();
-        let (marks, pairs) = (place("marks"), place("marks-pair"));
+        let (marks, always) = (place("marks"), place("marks-always"));
         // The same side of a pair on top for its mark and its light.
-        for i in [pairs, place("lights")] {
+        for i in [always, place("lights")] {
             assert_eq!(layers[i]["layout"]["symbol-sort-key"], aid_order());
         }
         // Placed before the other marks, so those make room.
-        assert!(pairs > marks);
-        for (i, overlap) in [(marks, false), (pairs, true)] {
+        assert!(always > marks);
+        for (i, overlap) in [(marks, false), (always, true)] {
             assert_eq!(layers[i]["layout"]["icon-allow-overlap"], overlap);
-            // Every mark is in one of the two.
-            let filter = layers[i]["filter"].to_string();
-            assert_eq!(filter.contains(r#"["!",["has","pair"]]"#), !overlap);
+            // Every mark is in one of the two, from the same zoom.
+            let which = &layers[i]["filter"][1];
+            if overlap {
+                assert_eq!(*which, always_drawn());
+            } else {
+                assert_eq!(*which, json!(["!", always_drawn()]));
+            }
+            assert_eq!(layers[i]["filter"][2], layers[marks]["filter"][2]);
         }
     }
 
