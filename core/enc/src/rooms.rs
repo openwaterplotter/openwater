@@ -134,14 +134,27 @@ pub struct Place {
     pub key: Key,
     pub at: Pos,
     pub rank: f32,
+    /// The most important mark's own rank ([`mark_rank`]), for a spot with several: only that one
+    /// is drawn. Infinite for a light without a mark.
+    pub mark: f32,
+    pub lit: bool,
     /// With a light seen from [`FAR_NM`].
     pub far: bool,
+    /// The side of a channel it marks, for [`facing`].
+    pub side: Option<Side>,
+}
+
+/// The side of a channel a lateral mark is on (S-57 CATLAM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Port,
+    Starboard,
 }
 
 /// A cell's aids to navigation, one per spot, most important: far lights by their range, then as
 /// the map draws them where they'd overlap (style.rs), the lit ones first.
 pub fn aids(cell: &Cell, items: &[Item]) -> Vec<Place> {
-    let mut places: HashMap<Key, (Place, bool, f64)> = HashMap::new();
+    let mut places: HashMap<Key, (Place, f64)> = HashMap::new();
     for item in items {
         let Shape::Points(points) = &item.shape else {
             continue;
@@ -163,20 +176,29 @@ pub fn aids(cell: &Cell, items: &[Item]) -> Vec<Place> {
             key,
             at,
             rank,
+            mark: f32::INFINITY,
+            lit: false,
             far: false,
+            side: None,
         };
-        let e = places.entry(key).or_insert((new, false, 0.0));
+        let e = places.entry(key).or_insert((new, 0.0));
         e.0.rank = e.0.rank.min(rank);
-        e.1 |= lit;
-        e.2 = e.2.max(range);
+        e.0.side = e.0.side.or(side(item));
+        if !lit {
+            e.0.mark = e.0.mark.min(rank);
+        }
+        e.0.lit |= lit;
+        e.1 = e.1.max(range);
     }
     places
         .into_values()
-        .map(|(mut p, lit, range)| {
+        .map(|(mut p, range)| {
             p.far = range >= FAR_NM;
             if p.far {
                 p.rank = -(range as f32);
-            } else if lit {
+                // Shown on its own from far out, long before the mark across the channel.
+                p.side = None;
+            } else if p.lit {
                 p.rank -= 0.5;
             }
             p
@@ -184,7 +206,17 @@ pub fn aids(cell: &Cell, items: &[Item]) -> Vec<Place> {
         .collect()
 }
 
-fn mark_rank(item: &Item) -> f32 {
+/// A preferred-channel mark counts with the side it looks like.
+fn side(item: &Item) -> Option<Side> {
+    item.properties.iter().find_map(|(k, v)| match v {
+        Value::Int(1 | 3) if k == "catlam" => Some(Side::Port),
+        Value::Int(2 | 4) if k == "catlam" => Some(Side::Starboard),
+        _ => None,
+    })
+}
+
+/// How important a buoy, beacon or daymark is, lower more so.
+pub fn mark_rank(item: &Item) -> f32 {
     let cat = item.properties.iter().find_map(|(k, v)| match v {
         Value::Text(t) if k == "cat" => Some(t.as_str()),
         _ => None,
@@ -232,7 +264,10 @@ pub fn dangers(items: &[Item]) -> Vec<Place> {
             key,
             at,
             rank,
+            mark: f32::INFINITY,
+            lit: false,
             far: false,
+            side: None,
         };
         let e = seen.entry(key).or_insert(new);
         if rank < e.rank {
@@ -242,14 +277,65 @@ pub fn dangers(items: &[Item]) -> Vec<Place> {
     seen.into_values().collect()
 }
 
+/// Two marks further apart than this (metres) aren't taken for a pair: a wide channel's have room of
+/// their own early on, and past it the nearest mark of the other colour is mostly another channel's.
+const PAIR_M: f64 = 400.0;
+
+/// For each place, the one facing it across a channel, if any: a port-hand and a starboard-hand
+/// mark, each the nearest of the other side to the other, with none of their own side nearer.
+/// Charts don't say which marks belong together (S-57 has no such relation in NOAA's cells).
+pub fn facing(places: &[Place]) -> Vec<Option<u32>> {
+    /// The width of the world at the equator, in metres.
+    const WORLD_M: f64 = 40_075_016.7;
+    let spots: Vec<Spot> = places.iter().map(|p| Spot::new(p.at, p.rank)).collect();
+    // A metre is more of the world's width the further from the equator.
+    let reach = |p: &Place| PAIR_M / (WORLD_M * p.at.lat.to_radians().cos().max(0.1));
+    let side = places
+        .iter()
+        .filter(|p| p.side.is_some())
+        .map(reach)
+        .fold(0.0, f64::max);
+    let mut near = Near::new(side);
+    for (i, (s, p)) in (0u32..).zip(spots.iter().zip(places)) {
+        if p.side.is_some() {
+            near.add(s, i);
+        }
+    }
+    // The nearest mark of the other side, with none of its own nearer.
+    let across: Vec<Option<u32>> = (0u32..)
+        .zip(spots.iter().zip(places))
+        .map(|(i, (s, p))| {
+            p.side?;
+            let (_, nearest) = near
+                .around(s)
+                .filter(|&j| j != i)
+                .filter_map(|j| Some((spots.get(j as usize)?.off2(s), j)))
+                .filter(|(off2, _)| *off2 <= reach(p).powi(2))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))?;
+            (places.get(nearest as usize)?.side != p.side).then_some(nearest)
+        })
+        .collect();
+    (0u32..)
+        .zip(&across)
+        .map(|(i, j)| j.filter(|j| across.get(*j as usize) == Some(&Some(i))))
+        .collect()
+}
+
 /// How finely [`rooms`] looks, in zoom levels.
 pub const STEP: f64 = 0.5;
 
-/// From which zoom each of `spots` has room, `apart` pixels from every one shown by then
-/// that's at least as important. Zoom by zoom from the first of `zooms`, the most important first;
+/// From which zoom each of `spots` has room, `apart` pixels (at that zoom) from every one shown by
+/// then that's at least as important. Zoom by zoom from the first of `zooms`, the most important first;
 /// one that's shown stays. So a place is never left without: whatever is left out has a more
-/// important one close by. One without room by the last zoom gets that.
-pub fn rooms(spots: &[Spot], apart: f64, zooms: std::ops::RangeInclusive<f64>) -> Vec<f32> {
+/// important one close by. One without room by the last zoom gets that. Two that are `paired`
+/// (each has the other's index) are placed as one, when both have room, however close to each
+/// other: never one side of a channel without the other.
+pub fn rooms(
+    spots: &[Spot],
+    paired: &[Option<u32>],
+    apart: impl Fn(f64) -> f64,
+    zooms: std::ops::RangeInclusive<f64>,
+) -> Vec<f32> {
     let last = *zooms.end();
     let mut out = vec![last as f32; spots.len()];
     let mut waiting: Vec<u32> = (0..u32::try_from(spots.len()).unwrap_or(u32::MAX)).collect();
@@ -259,9 +345,11 @@ pub fn rooms(spots: &[Spot], apart: f64, zooms: std::ops::RangeInclusive<f64>) -
         _ => std::cmp::Ordering::Equal,
     });
     let mut shown: Vec<u32> = Vec::new();
+    let mut is_shown = vec![false; spots.len()];
+    let mate = |i: u32| paired.get(i as usize).copied().flatten();
     let mut zoom = *zooms.start();
     while zoom < last && !waiting.is_empty() {
-        let side = world(apart, zoom);
+        let side = world(apart(zoom), zoom);
         let mut near = Near::new(side);
         for &i in &shown {
             if let Some(s) = at(i) {
@@ -270,18 +358,28 @@ pub fn rooms(spots: &[Spot], apart: f64, zooms: std::ops::RangeInclusive<f64>) -
         }
         waiting.retain(|&i| {
             let Some(me) = at(i) else { return false };
+            if is_shown.get(i as usize) == Some(&true) {
+                return false;
+            }
             if f64::from(me.from) > zoom {
                 return true;
             }
-            let taken = near
-                .around(me)
-                .filter_map(at)
-                .any(|o| o.rank <= me.rank && o.off2(me) < side * side);
+            let both = [Some((i, me)), mate(i).and_then(|j| Some((j, at(j)?)))];
+            let taken = both.iter().flatten().any(|(_, s)| {
+                near.around(s)
+                    .filter_map(at)
+                    .any(|o| o.rank <= me.rank && o.off2(s) < side * side)
+            });
             if !taken {
-                near.add(me, i);
-                shown.push(i);
-                if let Some(z) = out.get_mut(i as usize) {
-                    *z = zoom as f32;
+                for (j, s) in both.into_iter().flatten() {
+                    near.add(s, j);
+                    shown.push(j);
+                    if let Some(z) = out.get_mut(j as usize) {
+                        *z = zoom as f32;
+                    }
+                    if let Some(done) = is_shown.get_mut(j as usize) {
+                        *done = true;
+                    }
                 }
             }
             taken
@@ -315,7 +413,7 @@ mod tests {
                 )
             })
             .collect();
-        let zooms = rooms(&spots, 48.0, 8.0..=16.0);
+        let zooms = rooms(&spots, &[], |_| 48.0, 8.0..=16.0);
         assert_eq!(zooms[90], 8.0);
         for z in [8.0, 10.5, 13.0] {
             let side = world(48.0, z);
@@ -330,5 +428,57 @@ mod tests {
         // More of them the closer in.
         let count = |z: f32| zooms.iter().filter(|r| **r <= z).count();
         assert!(count(8.0) < count(11.0) && count(11.0) < count(14.0));
+    }
+
+    /// A mark so many metres east of 47.67 N, 122.41 W.
+    fn mark(east: f64, side: Option<Side>) -> Place {
+        let lat = 47.67_f64;
+        let lon = -122.41 + east / (111_320.0 * lat.to_radians().cos());
+        let at = Pos { lat, lon };
+        Place {
+            key: position_key(at),
+            at,
+            rank: 2.0,
+            mark: 2.0,
+            lit: false,
+            far: false,
+            side,
+        }
+    }
+
+    #[test]
+    fn a_red_and_a_green_mark_across_a_channel_are_a_pair() {
+        let (red, green) = (Some(Side::Starboard), Some(Side::Port));
+        // Two gates 1 km apart, with a mark of no side between the second one's.
+        let gates = [
+            mark(0.0, red),
+            mark(130.0, green),
+            mark(1100.0, red),
+            mark(1150.0, None),
+            mark(1200.0, green),
+        ];
+        assert_eq!(facing(&gates), [Some(1), Some(0), Some(4), None, Some(2)]);
+        // Along one side of a channel the nearest is the next of the same side: no pair.
+        let staggered = [mark(0.0, green), mark(100.0, green), mark(250.0, red)];
+        assert_eq!(facing(&staggered), [None, None, None]);
+        // Too far across to belong together.
+        assert_eq!(facing(&[mark(0.0, red), mark(450.0, green)]), [None, None]);
+    }
+
+    #[test]
+    fn a_pair_shows_both_sides_from_the_same_zoom() {
+        let (red, green) = (Some(Side::Starboard), Some(Side::Port));
+        let mut lit = mark(0.0, red);
+        lit.rank -= 0.5;
+        let places = [lit, mark(130.0, green), mark(700.0, green)];
+        let spots: Vec<Spot> = places.iter().map(|p| Spot::new(p.at, p.rank)).collect();
+        let alone = rooms(&spots, &[], |_| 28.0, 8.0..=16.0);
+        assert!(alone[1] > alone[0]);
+        let paired = rooms(&spots, &facing(&places), |_| 28.0, 8.0..=16.0);
+        assert_eq!(paired[..2], [8.0, 8.0]);
+        // The next mark keeps its distance from both of them.
+        let gap = spots[1].off2(&spots[2]).sqrt();
+        assert!(gap >= world(28.0, f64::from(paired[2])));
+        assert!(paired[2] > 8.0 && paired[2] < 16.0);
     }
 }

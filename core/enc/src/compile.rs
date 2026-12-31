@@ -11,7 +11,7 @@ use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
 use crate::palette::Palette;
 use crate::portrayal::Layer;
-use crate::rooms::{self, Near, Place, Spot};
+use crate::rooms::{self, Near, Place, Side, Spot};
 use crate::{
     Cell, Geometry, cities, coverage, portrayal, repeated_names, style, symbols, tile, water,
 };
@@ -19,7 +19,7 @@ use crate::{
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 68;
+pub const FORMAT: u32 = 70;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -165,7 +165,7 @@ struct Summary {
     aids: Vec<Place>,
     dangers: Vec<Place>,
     /// From which zoom each of those has room (rooms.rs), by position.
-    aid_rooms: HashMap<rooms::Key, (f32, bool)>,
+    aid_rooms: HashMap<rooms::Key, AidRoom>,
     danger_rooms: HashMap<rooms::Key, f32>,
     /// The depths a coarser chart without its own there shows until this one starts
     /// ([`fill_depths`]).
@@ -173,6 +173,21 @@ struct Summary {
     /// The water a coarser chart leaves out, for it to show until this one starts
     /// ([`borrow_water`]); only where no finer chart is, once [`settle_water`] has run.
     water: water::Water,
+}
+
+/// From which zoom a buoy, beacon or light has room, whether it has a light and one seen from far
+/// ([`Place::lit`], [`Place::far`]), and its side if it's one of two facing each other across a
+/// channel ([`rooms::facing`]). `words`: from which zoom a light's description has room, never
+/// before the light.
+#[derive(Clone, Copy)]
+struct AidRoom {
+    room: f32,
+    /// [`Place::mark`].
+    mark: f32,
+    words: Option<f32>,
+    lit: bool,
+    far: bool,
+    pair: Option<Side>,
 }
 
 /// A depth number: its position, its depth in metres, whether a predicted tide can be added.
@@ -717,7 +732,9 @@ fn own_items(
                 }
             }
             if from_finest {
-                items.push(item);
+                if !under_its_beacon(&item, me) {
+                    items.push(item);
+                }
                 continue;
             }
             let precautionary = cell.features.get(item.source).and_then(precautionary_area);
@@ -793,6 +810,18 @@ fn size_room(geometry: &Geometry, px: f64) -> f32 {
     ((zoom * 2.0).ceil() / 2.0).clamp(0.0, f64::from(MAX_ZOOM)) as f32
 }
 
+/// Whether a mark has a more important one at its spot, which it would cover on the map: a
+/// beacon's daymark. A tap lists both.
+fn under_its_beacon(item: &tile::Item, me: &Summary) -> bool {
+    let tile::Shape::Points(points) = &item.shape else {
+        return false;
+    };
+    let aid = points
+        .first()
+        .and_then(|p| me.aid_rooms.get(&portrayal::position_key(*p)));
+    item.layer == Layer::Marks && aid.is_some_and(|a| rooms::mark_rank(item) > a.mark)
+}
+
 /// An item other than a name, by the table of what shows when (detail.rs) instead of its
 /// chart's display limit (SCAMIN); and whether it comes from the finest chart that covers it at
 /// every zoom. Buoys, lights and point dangers do (None: a finer chart covers this one), so each
@@ -817,12 +846,28 @@ fn by_table(
     let mut room = depth_room;
     match (item.layer, at) {
         (Layer::Marks | Layer::Lights, Some(at)) => {
-            let &(r, far) = me.aid_rooms.get(&at)?;
-            room = Some(r);
+            let aid = me.aid_rooms.get(&at)?;
+            room = Some(aid.room);
             from_finest = true;
-            if far {
+            if let Some(side) = aid.pair {
+                // Which of the two is drawn on top, its light too (style.rs).
+                let order = match side {
+                    Side::Port => 1,
+                    Side::Starboard => 2,
+                };
                 item.properties
-                    .push(("far".to_string(), tile::Value::Bool(true)));
+                    .push(("pair".to_string(), tile::Value::Int(order)));
+            }
+            let lit = aid.lit && item.layer == Layer::Marks;
+            if let Some(words) = aid.words.filter(|_| item.layer == Layer::Lights) {
+                item.properties
+                    .push(("words".to_string(), tile::Value::Number(f64::from(words))));
+            }
+            for (key, is) in [("lit", lit), ("far", aid.far)] {
+                if is {
+                    item.properties
+                        .push((key.to_string(), tile::Value::Bool(true)));
+                }
             }
         }
         (Layer::Dangers, Some(at)) => {
@@ -951,10 +996,13 @@ fn settle_rooms(summaries: &mut [Summary]) -> Result<(), CompileError> {
         })?);
     }
     let room = |pick: &(dyn Fn(&Places) -> &Vec<Place> + Sync), aids: bool| {
-        let (kind, apart) = if aids {
-            (Kind::FarLights, detail::AIDS_APART)
-        } else {
-            (Kind::Dangers, detail::DANGERS_APART)
+        let kind = if aids { Kind::FarLights } else { Kind::Dangers };
+        let apart = |zoom: f64| {
+            if aids {
+                detail::aids_apart(zoom)
+            } else {
+                detail::DANGERS_APART
+            }
         };
         let spots: Vec<Spot> = kept
             .iter()
@@ -968,26 +1016,61 @@ fn settle_rooms(summaries: &mut [Summary]) -> Result<(), CompileError> {
                 s
             })
             .collect();
-        rooms::rooms(&spots, apart, kind.show().from - 1.0..=f64::from(MAX_ZOOM))
+        let paired = if aids {
+            let places: Vec<Place> = kept.iter().flat_map(pick).copied().collect();
+            rooms::facing(&places)
+        } else {
+            Vec::new()
+        };
+        let from = kind.show().from - 1.0;
+        rooms::rooms(&spots, &paired, apart, from..=f64::from(MAX_ZOOM))
+            .into_iter()
+            .enumerate()
+            .map(|(i, room)| (room, paired.get(i).is_some_and(Option::is_some)))
+            .collect::<Vec<_>>()
     };
-    let (aids, dangers) = std::thread::scope(|scope| {
+    // The lights' descriptions, among each other.
+    let words = || {
+        let lit = kept.iter().flat_map(|k| &k.0).filter(|p| p.lit);
+        let spots: Vec<Spot> = lit.map(|p| Spot::new(p.at, p.rank)).collect();
+        let from = Kind::Marks.show().from;
+        let apart = |_| detail::WORDS_APART;
+        rooms::rooms(&spots, &[], apart, from..=f64::from(MAX_ZOOM))
+    };
+    let (aids, words, dangers) = std::thread::scope(|scope| {
         let aids = scope.spawn(|| room(&|k| &k.0, true));
+        let words = scope.spawn(words);
         let dangers = room(&|k| &k.1, false);
-        (aids.join(), dangers)
+        (aids.join(), words.join(), dangers)
     });
     // Without its room no buoy or light is on the map: rather no chart set than one without them.
     let aids = aids.map_err(|_| crashed())?;
+    let mut words = words.map_err(|_| crashed())?.into_iter();
     let (mut aids, mut dangers) = (aids.into_iter(), dangers.into_iter());
     for (s, (mine, risks)) in summaries.iter_mut().zip(&kept) {
         s.aid_rooms = mine
             .iter()
             .zip(aids.by_ref())
-            .map(|(p, room)| (p.key, (room, p.far)))
+            .map(|(p, (room, pair))| {
+                let (lit, far) = (p.lit, p.far);
+                let words = if lit { words.next() } else { None };
+                (
+                    p.key,
+                    AidRoom {
+                        room,
+                        mark: p.mark,
+                        words: words.map(|w| w.max(room)),
+                        lit,
+                        far,
+                        pair: p.side.filter(|_| pair),
+                    },
+                )
+            })
             .collect();
         s.danger_rooms = risks
             .iter()
             .zip(dangers.by_ref())
-            .map(|(p, room)| (p.key, room))
+            .map(|(p, (room, _))| (p.key, room))
             .collect();
         s.aids = Vec::new();
         s.dangers = Vec::new();

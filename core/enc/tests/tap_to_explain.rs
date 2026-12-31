@@ -361,7 +361,7 @@ fn a_tap_lists_buoys_and_lights_from_the_finest_chart_at_once() {
     let mut checked = 0;
     for f in &harbour.features {
         let (
-            Some(class @ ("BOYLAT" | "BOYSPP" | "BCNLAT" | "BCNSPP" | "LIGHTS")),
+            Some(class @ ("BOYLAT" | "BOYSPP" | "BCNLAT" | "BCNSPP" | "DAYMAR" | "LIGHTS")),
             Geometry::Point(at),
         ) = (f.class, &f.geometry)
         else {
@@ -384,7 +384,7 @@ fn a_tap_lists_buoys_and_lights_from_the_finest_chart_at_once() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 32);
+    assert_eq!(checked, 37);
 
     let _ = std::fs::remove_dir_all(out.parent().unwrap());
 }

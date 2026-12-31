@@ -773,8 +773,30 @@ pub fn draw_named(key: &str, palette: Palette, ratio: u32) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// The symbol the style repeats along a line: its whole cell is the pattern.
+const PATTERN: &str = "ar-cable-wave";
+
+/// How many device pixels are empty on every side of a symbol, as `(left and right, top and
+/// bottom)`: the same on opposite sides, so its middle stays on its position.
+fn margins(image: &Pixmap) -> (u32, u32) {
+    let (w, h) = (image.width(), image.height());
+    let (mut across, mut down) = (w / 2, h / 2);
+    let mut drawn = false;
+    for (i, p) in (0u32..).zip(image.pixels()) {
+        if p.alpha() > 0 {
+            let (x, y) = (i % w, i / w);
+            across = across.min(x).min(w - 1 - x);
+            down = down.min(y).min(h - 1 - y);
+            drawn = true;
+        }
+    }
+    if drawn { (across, down) } else { (0, 0) }
+}
+
 /// A MapLibre sprite sheet: every mark symbol and the danger symbols in a grid, as a PNG,
-/// and its index as JSON (`{"<key>": {"x", "y", "width", "height", "pixelRatio"}}`).
+/// and its index as JSON (`{"<key>": {"x", "y", "width", "height", "pixelRatio"}}`). The index
+/// has only the drawn part of each cell: MapLibre leaves out a symbol whose picture meets
+/// another's, empty edges included, so whole cells hid buoys with clear water between them (#109).
 pub fn sprite(symbols: &[MarkSymbol], palette: Palette, ratio: u32) -> Option<(Vec<u8>, String)> {
     const COLUMNS: u32 = 16;
     let cell = CELL * ratio;
@@ -805,9 +827,18 @@ pub fn sprite(symbols: &[MarkSymbol], palette: Palette, ratio: u32) -> Option<(V
             Transform::identity(),
             None,
         );
+        let (across, down) = if key == PATTERN {
+            (0, 0)
+        } else {
+            margins(&image)
+        };
         index.insert(
             key,
-            serde_json::json!({ "x": x, "y": y, "width": cell, "height": cell, "pixelRatio": ratio }),
+            serde_json::json!({
+                "x": x + across, "y": y + down,
+                "width": cell - 2 * across, "height": cell - 2 * down,
+                "pixelRatio": ratio
+            }),
         );
     }
     let png = sheet.encode_png().ok()?;
@@ -909,8 +940,9 @@ mod tests {
         for s in &symbols {
             assert_eq!(index[s.key()]["pixelRatio"], 2);
         }
-        // 20 symbols: two rows of a 16-wide grid. The danger symbols follow.
-        assert_eq!(index[symbols[16].key()]["y"], 48);
+        // 20 symbols: two rows of a 16-wide grid, 48 pixels each. The danger symbols follow.
+        let number = |key: &str, field: &str| index[key][field].as_u64().unwrap();
+        assert_eq!(number(&symbols[16].key(), "y") / 48, 1);
         for key in DANGERS
             .into_iter()
             .chain(LIGHTS)
@@ -918,8 +950,16 @@ mod tests {
             .chain(STRUCTURES)
             .chain(AREAS)
         {
-            assert_eq!(index[key]["width"], 48, "{key}");
+            // In the middle of its cell, so on its position.
+            for (at, size) in [("x", "width"), ("y", "height")] {
+                let (at, size) = (number(key, at), number(key, size));
+                assert!(size > 0 && size <= 48, "{key}");
+                assert_eq!(at % 48 * 2 + size, 48, "{key}");
+            }
         }
+        assert_eq!(number(PATTERN, "width"), 48);
+        // Empty edges would keep buoys further apart than they look.
+        assert!(number(&symbols[0].key(), "width") <= 2 * 18);
     }
 
     #[test]
