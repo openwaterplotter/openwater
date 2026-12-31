@@ -16,6 +16,10 @@ pub use mvt::{EXTENT, Layer, TileFeature, TileGeometry, Value};
 
 /// Tile units outside the tile that are kept, so features join across tile edges.
 const BUFFER: f64 = 64.0;
+/// How far inside that a hole ends, in tile units. MapLibre's triangulation (earcut) goes wrong on a
+/// hole with an edge along the outer ring's, as an island and the water around it have where both
+/// are cut at the same line: it fills other islands of the tile with water.
+const HOLE_INSET: f64 = 1.0;
 /// Simplification tolerance in tile units: 4096 units span 256 screen pixels, so this
 /// is half a pixel.
 const SIMPLIFY: f64 = 8.0;
@@ -198,7 +202,8 @@ fn cut_to(
                 Shape::Area(_) => {
                     let mut rings = Vec::new();
                     for (i, ring) in parts.iter().enumerate() {
-                        let clipped = clip_ring(&local(ring));
+                        let inset = if i == 0 { 0.0 } else { HOLE_INSET };
+                        let clipped = clip_ring(&local(ring), inset);
                         let mut r = if tolerance > 0.0 {
                             finish(&simplify_ring(&clipped, tolerance))
                         } else {
@@ -317,9 +322,9 @@ fn area2(ring: &[(i32, i32)]) -> i64 {
 }
 
 /// Clip a closed ring to the buffered tile box (Sutherland–Hodgman, one box edge at a
-/// time). The result is closed again, or empty.
-fn clip_ring(ring: &[P]) -> Vec<P> {
-    let (lo, hi) = (-BUFFER, f64::from(EXTENT) + BUFFER);
+/// time), `inset` units inside it. The result is closed again, or empty.
+fn clip_ring(ring: &[P], inset: f64) -> Vec<P> {
+    let (lo, hi) = (-BUFFER + inset, f64::from(EXTENT) + BUFFER - inset);
     clip_ring_to(ring, [lo, lo, hi, hi])
 }
 
@@ -602,10 +607,42 @@ mod tests {
             (-1000.0, 5000.0),
             (-1000.0, -1000.0),
         ];
-        let c = clip_ring(&big);
+        let c = clip_ring(&big, 0.0);
         assert_eq!(c.first(), c.last());
         assert!(c.iter().all(|&(x, y)| inside(x, y)));
         assert_eq!(c.len(), 5);
+    }
+
+    #[test]
+    fn an_island_across_a_tiles_edge_keeps_off_the_waters_edge() {
+        let ring = |w: f64, s: f64, e: f64, n: f64| -> Vec<Pos> {
+            [(w, s), (e, s), (e, n), (w, n), (w, s)]
+                .map(|(lon, lat)| Pos { lon, lat })
+                .to_vec()
+        };
+        // Water over several tiles, an island over the corner of four (at 90 W, 41 N) of zoom 5.
+        let shape = Shape::Area(vec![
+            ring(-110.0, 20.0, -70.0, 60.0),
+            ring(-95.0, 38.0, -85.0, 44.0),
+        ]);
+        let mut both = 0;
+        for (_, g) in cut(&shape, 5) {
+            let TileGeometry::Polygons(rings) = g else {
+                panic!()
+            };
+            let [water, island] = rings.as_slice() else {
+                continue;
+            };
+            both += 1;
+            let (lo, hi) = (-64, 4096 + 64);
+            assert!(water.iter().any(|p| p.0 == lo || p.0 == hi));
+            assert!(
+                island
+                    .iter()
+                    .all(|p| p.0 > lo && p.0 < hi && p.1 > lo && p.1 < hi)
+            );
+        }
+        assert_eq!(both, 4);
     }
 
     #[test]
