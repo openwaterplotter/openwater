@@ -1,7 +1,8 @@
 //! Suggested routes (FR-NAV-015): the shell asks for a route from the boat, or from the route's
 //! last route point, to a tapped place. First the values it will use are shown (`stage` "ask":
 //! the boat's safety depth and mast height, the margin, traffic lanes, and what the charts there
-//! measure depths and clearances from), changeable for this route; then it's worked out on a
+//! measure depths and clearances from), changeable for this route (the traffic
+//! lanes choice is kept for the next); then it's worked out on a
 //! thread (enc::plan) and put on the chart as the route, with notes on its narrow legs.
 //!
 //! The planning runs on a thread for slow work; it takes copies of what it needs, never the
@@ -13,7 +14,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::{SharedState, chart_manager, hazards, lock, route};
+use crate::{SharedState, chart_manager, hazards, lock, route, user_settings};
 use settings::keys;
 
 /// The margin kept from dangers, shallow water and land where there's room: 30 m.
@@ -33,6 +34,7 @@ pub struct SuggestView {
     pub safety_depth: f64,
     pub mast_height: f64,
     pub margin_m: f64,
+    /// As in the last route planned (setting "nav.route_avoid_lanes").
     pub avoid_lanes: bool,
     /// Where the values come from: true when they're the boat's settings ("boat.safety_depth",
     /// "boat.mast_height"), false when changed for this route.
@@ -161,7 +163,7 @@ pub fn open(shared: &SharedState, from_boat: bool, to: [f64; 2]) {
             safety_depth: keys::number(v, keys::BOAT_SAFETY_DEPTH),
             mast_height: keys::number(v, keys::BOAT_MAST_HEIGHT),
             margin_m: MARGIN_M,
-            avoid_lanes: true,
+            avoid_lanes: keys::yes(v, keys::NAV_ROUTE_AVOID_LANES),
             depth_from_settings: true,
             mast_from_settings: true,
             ..SuggestView::default()
@@ -271,6 +273,12 @@ pub fn plan(
         view.depth_from_settings = (safety_depth - settings_depth).abs() < 0.005;
         view.mast_from_settings = (mast_height - settings_mast).abs() < 0.005;
         let (from, to) = (view.from, view.to);
+        // Kept only once a route is planned with it: a switch tried and closed isn't a choice.
+        user_settings::set_in(
+            &mut s,
+            keys::NAV_ROUTE_AVOID_LANES,
+            serde_json::Value::Bool(avoid_lanes),
+        );
         (s.suggest.asked.number(), from, to, path)
     };
     let Some(path) = path else {
@@ -434,5 +442,38 @@ mod tests {
         assert!(view(&s, &moved).is_none());
         s.view.stage = Stage::Off;
         assert!(view(&s, &route).is_none());
+    }
+
+    #[test]
+    fn the_lanes_choice_is_kept_for_the_next_route() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.db");
+        let started = || {
+            let shared = SharedState::default();
+            user_settings::open(&shared, &file);
+            let route = serde_json::json!("[[47.6,-122.4],[47.7,-122.5]]");
+            user_settings::set(&shared, keys::NAV_ROUTE, route);
+            shared
+        };
+        // The dialog's switch as it opens (with no charts here, so nothing is planned).
+        let asked = |shared: &SharedState| {
+            open(shared, false, [47.8, -122.5]);
+            let mut s = lock(shared);
+            s.suggest.view.stage = Stage::Ask;
+            s.suggest.view.avoid_lanes
+        };
+        let shared = started();
+        assert!(asked(&shared), "a new device keeps out of the lanes");
+        // Closed without planning: nothing is kept.
+        close(&shared);
+        assert!(asked(&shared));
+        plan(&shared, 3.0, 15.0, MARGIN_M, false);
+        assert!(!asked(&shared));
+        drop(shared);
+        // After a restart too, and back again.
+        let shared = started();
+        assert!(!asked(&shared));
+        plan(&shared, 3.0, 15.0, MARGIN_M, true);
+        assert!(asked(&shared));
     }
 }

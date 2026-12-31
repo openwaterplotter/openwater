@@ -1,6 +1,6 @@
 //! Numbers as the user reads them, in the units they chose (settings "units.depth",
-//! "units.speed", "units.fuel", "units.temperature"): one copy for the core's own sentences and
-//! for both apps, which call it through their bridges. Values come in the
+//! "units.speed", "units.fuel", "units.temperature", "units.pressure"): one copy for the core's own
+//! sentences and for both apps, which call it through their bridges. Values come in the
 //! core's units: metres, knots, litres, seconds, degrees; a dashboard's values in SI.
 //!
 //! Times of day stay with each app: they follow the device's clock and time zone.
@@ -14,6 +14,8 @@ const MPH_PER_KNOT: f64 = 1.150779;
 const GALLONS_PER_LITRE: f64 = 0.264172;
 const PA_PER_PSI: f64 = 6894.757;
 const PA_PER_INHG: f64 = 3386.389;
+const PA_PER_HPA: f64 = 100.0;
+const PA_PER_MMHG: f64 = 133.322;
 const KELVIN: f64 = 273.15;
 
 /// What depths are written in (setting "units.depth"). Heights go with it: metres, or feet
@@ -56,12 +58,23 @@ pub enum FuelUnit {
     Litres,
 }
 
-/// Setting "units.temperature". Pressures go with it: psi and inHg, or bar and hPa.
+/// Setting "units.temperature". Engine pressures go with it: psi, or bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TemperatureUnit {
     #[default]
     Fahrenheit,
     Celsius,
+}
+
+/// Setting "units.pressure": what the barometer is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AirPressureUnit {
+    /// inHg with Fahrenheit, hPa with Celsius.
+    #[default]
+    WithTemperature,
+    Hectopascals,
+    InchesOfMercury,
+    MillimetresOfMercury,
 }
 
 /// The user's choice of units.
@@ -71,6 +84,7 @@ pub struct Units {
     pub speed: SpeedUnit,
     pub fuel: FuelUnit,
     pub temperature: TemperatureUnit,
+    pub air_pressure: AirPressureUnit,
 }
 
 /// A value for a dashboard tile: the number, its unit, and for an angle off the bow, the
@@ -91,8 +105,14 @@ struct Scale {
 
 impl Units {
     /// From the settings' values; anything unknown is the default (metres, knots, gallons,
-    /// Fahrenheit).
-    pub fn from_settings(depth: &str, speed: &str, fuel: &str, temperature: &str) -> Units {
+    /// Fahrenheit, air pressure with the temperature).
+    pub fn from_settings(
+        depth: &str,
+        speed: &str,
+        fuel: &str,
+        temperature: &str,
+        air_pressure: &str,
+    ) -> Units {
         Units {
             depth: depth.parse().unwrap_or_default(),
             speed: match speed {
@@ -109,6 +129,12 @@ impl Units {
                 TemperatureUnit::Celsius
             } else {
                 TemperatureUnit::Fahrenheit
+            },
+            air_pressure: match air_pressure {
+                "hpa" => AirPressureUnit::Hectopascals,
+                "inhg" => AirPressureUnit::InchesOfMercury,
+                "mmhg" => AirPressureUnit::MillimetresOfMercury,
+                _ => AirPressureUnit::WithTemperature,
             },
         }
     }
@@ -199,6 +225,22 @@ impl Units {
 
     fn fahrenheit(self) -> bool {
         self.temperature == TemperatureUnit::Fahrenheit
+    }
+
+    /// The barometer's, from pascals.
+    fn air_pressure_scale(self) -> Scale {
+        let (pascals, symbol, decimals) = match self.air_pressure {
+            AirPressureUnit::Hectopascals => (PA_PER_HPA, "hPa", 0),
+            AirPressureUnit::InchesOfMercury => (PA_PER_INHG, "inHg", 2),
+            AirPressureUnit::MillimetresOfMercury => (PA_PER_MMHG, "mmHg", 0),
+            AirPressureUnit::WithTemperature if self.fahrenheit() => (PA_PER_INHG, "inHg", 2),
+            AirPressureUnit::WithTemperature => (PA_PER_HPA, "hPa", 0),
+        };
+        Scale {
+            factor: 1.0 / pascals,
+            symbol,
+            decimals,
+        }
     }
 
     /// A distance on the water: "0.42 nm", "3.1 nm", "12 nm"; with mph, feet under a tenth of
@@ -409,8 +451,10 @@ impl Units {
             "percent" => plain(fixed(si * 100.0, 0), "%"),
             "pressure" if self.fahrenheit() => plain(fixed(si / PA_PER_PSI, 0), "psi"),
             "pressure" => plain(fixed(si / 1e5, 1), "bar"),
-            "air_pressure" if self.fahrenheit() => plain(fixed(si / PA_PER_INHG, 2), "inHg"),
-            "air_pressure" => plain(fixed(si / 100.0, 0), "hPa"),
+            "air_pressure" => {
+                let s = self.air_pressure_scale();
+                plain(fixed(si * s.factor, s.decimals), s.symbol)
+            }
             "rpm" => plain(fixed(si * 60.0, 0), "rpm"),
             "flow" => plain(
                 fixed(si * 3.6e6 * self.fuel_factor(), 1),
@@ -455,8 +499,10 @@ impl Units {
             "percent" => line(100.0, 0.0, "%"),
             "pressure" if self.fahrenheit() => line(1.0 / PA_PER_PSI, 0.0, "psi"),
             "pressure" => line(1e-5, 0.0, "bar"),
-            "air_pressure" if self.fahrenheit() => line(1.0 / PA_PER_INHG, 0.0, "inHg"),
-            "air_pressure" => line(0.01, 0.0, "hPa"),
+            "air_pressure" => {
+                let s = self.air_pressure_scale();
+                line(s.factor, 0.0, s.symbol)
+            }
             "rpm" => line(60.0, 0.0, "rpm"),
             "flow" => line(3.6e6 * self.fuel_factor(), 0.0, fuel.1),
             "hours" => line(1.0 / 3600.0, 0.0, "h"),
@@ -529,7 +575,7 @@ mod tests {
     use super::*;
 
     fn units(depth: &str, speed: &str) -> Units {
-        Units::from_settings(depth, speed, "gallons", "fahrenheit")
+        Units::from_settings(depth, speed, "gallons", "fahrenheit", "")
     }
 
     #[test]
@@ -564,7 +610,7 @@ mod tests {
         assert_eq!(m.setting("boat.look_ahead_width", "m", 100.0), "100 m");
         assert_eq!(m.setting("x", "%", 50.0), "50%");
         assert_eq!(m.setting("x", "min", 10.0), "10 min");
-        let litres = Units::from_settings("metres", "knots", "liters", "celsius");
+        let litres = Units::from_settings("metres", "knots", "liters", "celsius", "");
         assert_eq!(litres.fuel(12.4), "12 L");
         assert_eq!(u.fuel(10.0), "2.6 gal");
         assert_eq!(u.fuel_rate(2.0), "0.5 gal/h");
@@ -620,6 +666,32 @@ mod tests {
         assert_eq!(l.symbol, "°F");
         assert_eq!(u.line("height").symbol, "ft");
         assert!((units("metres", "kmh").line("knots").factor - 1.852).abs() < 1e-12);
+    }
+
+    #[test]
+    fn air_pressure_in_its_own_unit() {
+        let shown = |temperature: &str, pressure: &str| {
+            let u = Units::from_settings("feet", "knots", "gallons", temperature, pressure);
+            let s = u.shown("air_pressure", "environment.outside.pressure", 101_325.0);
+            // A gauge's scale and a graph's axis agree with the number.
+            let l = u.line("air_pressure");
+            assert_eq!(l.symbol, s.unit);
+            let number: f64 = s.text.parse().unwrap();
+            assert!((101_325.0 * l.factor - number).abs() < 0.51, "{number}");
+            format!("{} {}", s.text, s.unit)
+        };
+        // Until one is chosen, it goes with the temperature.
+        assert_eq!(shown("fahrenheit", "with_temperature"), "29.92 inHg");
+        assert_eq!(shown("celsius", "with_temperature"), "1013 hPa");
+        assert_eq!(shown("fahrenheit", ""), "29.92 inHg");
+        for temperature in ["fahrenheit", "celsius"] {
+            assert_eq!(shown(temperature, "hpa"), "1013 hPa");
+            assert_eq!(shown(temperature, "inhg"), "29.92 inHg");
+            assert_eq!(shown(temperature, "mmhg"), "760 mmHg");
+        }
+        // An engine's oil pressure doesn't follow the barometer.
+        let u = Units::from_settings("feet", "knots", "gallons", "fahrenheit", "hpa");
+        assert_eq!(u.shown("pressure", "x", 3.4e5).unit, "psi");
     }
 
     #[test]

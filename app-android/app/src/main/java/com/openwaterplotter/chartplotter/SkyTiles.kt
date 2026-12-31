@@ -33,6 +33,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.Instant
@@ -61,19 +62,32 @@ private fun TileName(text: String, palette: String, far: Boolean, labelAlign: St
     )
 }
 
-/** One line as large as fits its box, bold (the desktop's Text.Fit), from `maxDp` down. */
+/** The smallest a line on a tile is written, dp. */
+private const val LEAST_LINE = 10f
+
+/**
+ * One line as large as fits its box, bold (the desktop's Text.Fit), from `maxDp` down to
+ * [LEAST_LINE]. `shorter`: what to write where it wouldn't fit even then, longest first.
+ */
 @Composable
-private fun FitLine(text: String, modifier: Modifier, color: Color, align: TextAlign, maxDp: Float, bold: Boolean = true) {
+private fun FitLine(
+    text: String, modifier: Modifier, color: Color, align: TextAlign, maxDp: Float, bold: Boolean = true, shorter: List<String> = emptyList(),
+) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val style = TextStyle(fontSize = with(density) { 100.dp.toSp() }, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        val m = measurer.measure(text, style, maxLines = 1, softWrap = false)
-        val scale = min(with(density) { maxWidth.toPx() } / max(1, m.size.width), with(density) { maxHeight.toPx() } / max(1, m.size.height))
-        val size = (100f * scale * 0.95f).coerceIn(10f, maxDp)
+        val (wide, high) = with(density) { maxWidth.toPx() to maxHeight.toPx() }
+        fun sizeOf(line: String): Pair<Float, Float> {
+            val m = measurer.measure(line, style, maxLines = 1, softWrap = false)
+            return 95f * wide / max(1, m.size.width) to 95f * high / max(1, m.size.height)
+        }
+        val shown = (listOf(text) + shorter).let { lines -> lines.firstOrNull { sizeOf(it).first >= LEAST_LINE } ?: lines.last() }
+        val size = sizeOf(shown).let { (w, h) -> min(w, h) }.coerceIn(LEAST_LINE, maxDp)
         Text(
-            text, Modifier.fillMaxWidth(), fontSize = with(density) { size.dp.toSp() }, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = color, textAlign = align, maxLines = 1, softWrap = false,
+            // (No letter spacing: the theme's isn't in what was measured, and doesn't shrink with the text.)
+            shown, Modifier.fillMaxWidth(), fontSize = with(density) { size.dp.toSp() }, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            letterSpacing = 0.sp, color = color, textAlign = align, maxLines = 1, softWrap = false,
         )
     }
 }
@@ -141,16 +155,19 @@ internal fun ClockTile(tile: JSONObject, feed: DashFeed, palette: String, far: B
     val zoneName = when {
         zone == "boat" -> if (boatUnknown) "No GPS: this device's" else "Boat"
         zone == "" || zone == "utc" -> ""
-        else -> zone.substringAfterLast('/').replace('_', ' ')
+        else -> zoneCity(zone)
     }
     val shifted = feed.timeOffset != 0.0
     val amber = tk(0xFFB7791F)
-    val under = d.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)) + "  " + (if (zoneName.isNotEmpty()) "$zoneName " else "") +
-        utcText(d.offset.totalSeconds) + if (shifted) "  ·  " + units.offset(feed.timeOffset) else ""
+    val date = d.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US))
+    val shift = if (shifted) "  ·  " + units.offset(feed.timeOffset) else ""
+    val under = date + "  " + (if (zoneName.isNotEmpty()) "$zoneName " else "") + utcText(d.offset.totalSeconds) + shift
+    // On a small tile, the place before its offset from UTC, and before the date.
+    val shorter = if (zoneName.isEmpty()) listOf(date + shift) else listOf("$date  $zoneName$shift", zoneName + shift)
     Column(Modifier.fillMaxSize().padding((8 + border).dp)) {
         TileName(tile.optString("label").ifEmpty { "Time" }, palette, far, labelAlign, height, bigger = true)
         FitLine(units.clockIn(at, shownZone), Modifier.fillMaxWidth().weight(0.68f), if (shifted) amber else tcIn(0xFF1B1F24, palette), alignOf(valueAlign), 120f)
-        FitLine(under, Modifier.fillMaxWidth().weight(0.32f), if (shifted) amber else tcIn(0xFF5B6670, palette), alignOf(valueAlign), 22f, bold = false)
+        FitLine(under, Modifier.fillMaxWidth().weight(0.32f), if (shifted) amber else tcIn(0xFF5B6670, palette), alignOf(valueAlign), 22f, bold = false, shorter = shorter)
     }
 }
 

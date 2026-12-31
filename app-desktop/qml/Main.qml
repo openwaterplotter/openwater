@@ -119,9 +119,10 @@ Window {
     readonly property string speedUnit: core.settings["units.speed"] ?? "knots"
     readonly property string fuelUnit: core.settings["units.fuel"] ?? "gallons"
     readonly property string temperatureUnit: core.settings["units.temperature"] ?? "fahrenheit"
+    readonly property string pressureUnit: core.settings["units.pressure"] ?? "with_temperature"
     // The unit settings together. Each wrapper below reads it, so a binding that shows a number
     // is written again when the units change (a binding follows the properties it reads).
-    readonly property string unitsKey: [depthUnit, speedUnit, fuelUnit, temperatureUnit].join()
+    readonly property string unitsKey: [depthUnit, speedUnit, fuelUnit, temperatureUnit, pressureUnit].join()
     // `value` as `what`: "distance" (metres), "speed" (knots), "tide_height", "whole_height",
     // "limit_height", "boat" (metres), "fuel", "fuel_rate" (litres), "bearing", "duration" (s).
     function unitText(what, value) { void unitsKey; return core.unitText(what, value) }

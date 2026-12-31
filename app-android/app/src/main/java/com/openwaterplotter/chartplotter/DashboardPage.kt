@@ -173,6 +173,8 @@ internal fun DashboardPage(
     }
     var draft by remember { mutableStateOf<TileDraft?>(null) }
     var choosingValue by remember { mutableStateOf(false) }
+    // The list of time zones open, for the clock, sun or moon tile being set up.
+    var choosingZone by remember { mutableStateOf(false) }
     // One of a bars tile's values being set up (its own dialog over the Bars one).
     var barEdit by remember { mutableStateOf<BarEdit?>(null) }
     // The anchor tile's questions: raise the anchor, or where to drop it.
@@ -1186,6 +1188,7 @@ internal fun DashboardPage(
             resetAsk != null -> "reset"
             viewPicking -> "moveView"
             d != null && choosingValue -> "list"
+            d != null && choosingZone -> "zones"
             d != null && barEdit != null -> "barEdit"
             d != null -> "setup"
             addOpen -> "add"
@@ -1209,6 +1212,7 @@ internal fun DashboardPage(
                         // A new tile with no value yet: back to the Add dialog.
                         if (d?.path.isNullOrEmpty()) draft = null
                     }
+                    "zones" -> choosingZone = false
                     "barEdit" -> barEdit = null
                     "setup" -> { draft = null; closeAdd() }
                     else -> closeAdd()
@@ -1380,6 +1384,14 @@ internal fun DashboardPage(
                         units, skNames, { set("dashboards.signalk_names", it) },
                         onPick = { valuePicked(it) }, onBack = { back() },
                     )
+                    "zones" -> if (d != null) {
+                        val inZone = d.type == "sun" || SimpleTiles.inZone(d.type)
+                        ZoneListDialog(
+                            if (inZone) d.zone else d.shape,
+                            onPick = { draft = if (inZone) d.copy(zone = it) else d.copy(shape = it); choosingZone = false },
+                            onBack = { back() },
+                        )
+                    }
                     "barEdit" -> barEdit?.let { e ->
                         BarEditDialog(
                             e, values[e.path]?.optString("name")?.takeIf { it.isNotEmpty() } ?: DashLayout.nameFromPath(e.path),
@@ -1421,9 +1433,9 @@ internal fun DashboardPage(
                     ) else if (d != null && d.type == "anchor") AnchorSetupDialog(
                         d, anchorFeet, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && SimpleTiles.isOne(d.type)) SimpleSetupDialog(
-                        d, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
+                        d, onChange = { draft = it }, onChooseZone = { choosingZone = true }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "sun") SunSetupDialog(
-                        d, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
+                        d, onChange = { draft = it }, onChooseZone = { choosingZone = true }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "wind") WindSetupDialog(
                         d, values, skNames, onChange = { draft = it }, onSave = { saveDraft() }, onCancel = { back() },
                     ) else if (d != null && d.type == "tide") TideSetupDialog(

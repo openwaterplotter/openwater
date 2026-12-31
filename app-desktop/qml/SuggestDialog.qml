@@ -264,7 +264,7 @@ Rectangle {
                           + ((suggestDialog.app.suggest.depth_datum || []).length ? ", at " + suggestDialog.app.suggestDatums(suggestDialog.app.suggest.depth_datum) : "")
                           + ((suggestDialog.app.suggest.height_datum || []).length && suggestDialog.mast > 0
                              ? ". Bridge and cable clearances are at " + suggestDialog.app.suggestDatums(suggestDialog.app.suggest.height_datum) : "")
-                          + ". The tide isn't added. Changes here are for this route only; the boat's settings stay as they are."
+                          + ". The tide isn't added. Changes to the numbers are for this route only; the shipping lanes choice is remembered."
                 }
                 Text {
                     visible: suggestDialog.app.suggestStage === "failed"

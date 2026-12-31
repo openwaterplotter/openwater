@@ -227,14 +227,15 @@ pub fn depth_restyle(
     caught(|| chartcore::looks::depth_restyle(&style_json, &depth_unit, safety_depth, tide_m))
 }
 
-/// The user's units: the values of the settings "units.depth", "units.speed", "units.fuel"
-/// and "units.temperature".
+/// The user's units: the values of the settings "units.depth", "units.speed", "units.fuel",
+/// "units.temperature" and "units.pressure".
 #[derive(uniffi::Record)]
 pub struct UnitChoice {
     pub depth: String,
     pub speed: String,
     pub fuel: String,
     pub temperature: String,
+    pub pressure: String,
 }
 
 /// A dashboard value as written: the number, its unit, and for an angle off the bow the side
@@ -302,7 +303,7 @@ impl Caught for GeoPoint {
 }
 
 fn choice(u: &UnitChoice) -> chartcore::text::Units {
-    chartcore::text::units(&u.depth, &u.speed, &u.fuel, &u.temperature)
+    chartcore::text::units(&u.depth, &u.speed, &u.fuel, &u.temperature, &u.pressure)
 }
 
 /// `value` written in the user's units as `what` ("distance", "speed", "bearing", "duration"

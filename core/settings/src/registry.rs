@@ -761,6 +761,16 @@ pub static REGISTRY: &[Def] = &[
         advanced: false,
         since: 2,
     },
+    // Whether a suggested route stays out of shipping lanes, as last planned (FR-NAV-015).
+    // Chosen in the dialog before each one, not here.
+    Def {
+        key: "nav.route_avoid_lanes",
+        scope: Scope::Boat,
+        kind: Kind::Bool,
+        default: Lit::Bool(true),
+        advanced: false,
+        since: 4,
+    },
     Def {
         key: "nav.route_following",
         scope: Scope::Boat,
@@ -797,8 +807,8 @@ pub static REGISTRY: &[Def] = &[
         advanced: false,
         since: 1,
     },
-    // Temperatures on the dashboard; pressures follow it (psi and inHg with Fahrenheit, bar and
-    // hPa with Celsius).
+    // Temperatures on the dashboard; engine pressures go with it (psi with Fahrenheit, bar with
+    // Celsius).
     Def {
         key: "units.temperature",
         scope: Scope::User,
@@ -808,6 +818,18 @@ pub static REGISTRY: &[Def] = &[
         default: Lit::Text("fahrenheit"),
         advanced: false,
         since: 2,
+    },
+    // The barometer. Sailors read hPa whatever their temperature is in, so it has its own unit;
+    // "with_temperature": inHg with Fahrenheit, hPa with Celsius.
+    Def {
+        key: "units.pressure",
+        scope: Scope::User,
+        kind: Kind::Choice {
+            choices: &["with_temperature", "hpa", "inhg", "mmhg"],
+        },
+        default: Lit::Text("with_temperature"),
+        advanced: false,
+        since: 4,
     },
     // Times of day everywhere: as this device shows them (its regional settings), 24-hour
     // (14:30) or 12-hour (2:30 PM).

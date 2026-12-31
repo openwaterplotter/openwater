@@ -172,7 +172,7 @@ internal fun suggestLimit(path: String): Pair<String, Int>? =
 internal fun DashWindow(
     step: String, side: Dp, keeps: Boolean, lightTop: Boolean, onDismiss: () -> Unit, alarm: (@Composable () -> Unit)?, content: @Composable () -> Unit,
 ) {
-    if (step in setOf("style", "setup", "list", "barEdit")) EditSheet(step, side, keeps, lightTop, onDismiss, alarm, content)
+    if (step in setOf("style", "setup", "list", "zones", "barEdit")) EditSheet(step, side, keeps, lightTop, onDismiss, alarm, content)
     else DashSheet(step, onDismiss, content)
 }
 
@@ -468,7 +468,7 @@ internal fun TideSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, on
 
 /** A sunrise and sunset tile's setup: its label, first and last light, and which time zone. */
 @Composable
-internal fun SunSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
+internal fun SunSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onChooseZone: () -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
     SetupPage("Sunrise and sunset", onSave, onCancel) {
         Column {
             WordChoices("First and last light", listOf("" to "Not shown", "civil" to "Civil", "nautical" to "Nautical"), draft.shape) {
@@ -476,13 +476,8 @@ internal fun SunSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onS
             }
             SheetNote("Civil: light enough to see the horizon and work on deck. Nautical: the horizon is gone.")
         }
-        // A zone chosen on another screen (the desktop's Choose a zone) stays one of the choices.
-        val zones = listOf("boat" to "Boat's position", "" to "This device", "utc" to "UTC")
-        WordChoices(
-            "Times shown in",
-            if (zones.any { it.first == draft.zone }) zones else zones + (draft.zone to draft.zone.substringAfterLast('/').replace('_', ' ')),
-            draft.zone,
-        ) { onChange(draft.copy(zone = it)) }
+        val (title, zones, _) = SimpleTiles.choice(draft.type)
+        ZoneChoices(title, zones, draft.zone, onChooseZone) { onChange(draft.copy(zone = it)) }
         SheetNote("Calculated on this device for where the boat is.")
         SheetField("Label", draft.label, "Sun", 40, onSave) { onChange(draft.copy(label = it)) }
     }
@@ -511,21 +506,20 @@ internal object SimpleTiles {
     /** Those with only a label to set up. */
     private val labelOnly = setOf("tidetimes", "current", "tidedepth", "plotter")
     fun hasChoice(type: String) = type !in labelOnly
+    /** Those whose choice is a time zone, any place's (ZoneList.kt). */
+    fun hasZone(type: String) = type == "clock" || inZone(type)
     fun isOne(type: String) = type in names
     /**
      * The choice's title, its choices, and whether it's kept as the tile's "zone" (else "shape").
      */
-    fun choice(type: String, kept: String): Triple<String, List<Pair<String, String>>, Boolean> = when (type) {
+    fun choice(type: String): Triple<String, List<Pair<String, String>>, Boolean> = when (type) {
         "position" -> Triple("Show as", listOf("dm" to "Minutes", "dms" to "Seconds", "dd" to "Decimal"), false)
         "eta" -> Triple("When the boat gets to", listOf("final" to "The end of the route", "next" to "The next route point"), false)
         // A timer's length, in seconds, kept as its "seconds".
         "timer" -> Triple("Counts down from", listOf(1, 3, 5, 10, 15, 30, 60).map { m -> (m * 60).toString() to if (m < 60) "$m min" else "1 hour" }, false)
-        "clock" -> Triple("Time zone", zones(listOf("" to "This device", "boat" to "Boat's position", "utc" to "UTC"), kept), false)
-        else -> Triple("Times shown in", zones(listOf("boat" to "Boat's position", "" to "This device", "utc" to "UTC"), kept), true)
+        "clock" -> Triple("Time zone", listOf("" to "This device", "boat" to "Boat's position", "utc" to "UTC"), false)
+        else -> Triple("Times shown in", listOf("boat" to "Boat's position", "" to "This device", "utc" to "UTC"), true)
     }
-    /** A zone chosen on another screen (the desktop's Choose a zone) stays one of the choices. */
-    private fun zones(l: List<Pair<String, String>>, kept: String) =
-        if (l.any { it.first == kept }) l else l + (kept to kept.substringAfterLast('/').replace('_', ' '))
     fun note(type: String) = when (type) {
         "clock" -> "Boat's position: from the GPS, the zone where the boat is, ashore or at sea, daylight saving included."
         "moon" -> "Calculated on this device for where the boat is."
@@ -542,13 +536,14 @@ internal object SimpleTiles {
 }
 
 @Composable
-internal fun SimpleSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
+internal fun SimpleSetupDialog(draft: TileDraft, onChange: (TileDraft) -> Unit, onChooseZone: () -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
     val inZone = SimpleTiles.inZone(draft.type)
     val chosen = if (inZone) draft.zone else draft.shape
-    val (title, choices, _) = SimpleTiles.choice(draft.type, chosen)
+    val (title, choices, _) = SimpleTiles.choice(draft.type)
     SetupPage(SimpleTiles.names[draft.type] ?: "", onSave, onCancel) {
         if (SimpleTiles.hasChoice(draft.type)) {
-            WordChoices(title, choices, chosen) { onChange(if (inZone) draft.copy(zone = it) else draft.copy(shape = it)) }
+            val pick: (String) -> Unit = { onChange(if (inZone) draft.copy(zone = it) else draft.copy(shape = it)) }
+            if (SimpleTiles.hasZone(draft.type)) ZoneChoices(title, choices, chosen, onChooseZone, pick) else WordChoices(title, choices, chosen, pick)
         }
         SimpleTiles.note(draft.type).takeIf { it.isNotEmpty() }?.let { SheetNote(it) }
         SheetField("Label", draft.label, SimpleTiles.placeholders[draft.type] ?: "", 40, onSave) { onChange(draft.copy(label = it)) }

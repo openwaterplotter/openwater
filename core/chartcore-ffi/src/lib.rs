@@ -24,12 +24,13 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[cxx::bridge(namespace = "chartcore")]
 mod ffi {
     /// The user's units: the values of the settings "units.depth", "units.speed",
-    /// "units.fuel" and "units.temperature".
+    /// "units.fuel", "units.temperature" and "units.pressure".
     struct UnitChoice {
         depth: String,
         speed: String,
         fuel: String,
         temperature: String,
+        pressure: String,
     }
 
     /// A dashboard value as written: the number, its unit, and for an angle off the bow the
@@ -283,7 +284,7 @@ impl Caught for ffi::GeoPoint {
 }
 
 fn choice(u: &ffi::UnitChoice) -> chartcore::text::Units {
-    chartcore::text::units(&u.depth, &u.speed, &u.fuel, &u.temperature)
+    chartcore::text::units(&u.depth, &u.speed, &u.fuel, &u.temperature, &u.pressure)
 }
 
 fn unit_text(units: &ffi::UnitChoice, what: &str, value: f64) -> String {

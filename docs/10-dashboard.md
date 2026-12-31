@@ -363,7 +363,8 @@ More tiles (wind gauge, compass, tank and battery bars, time, graphs with histor
 core's state as `boat_values` (`vessel::Store::boat_values`): every number or text the GPS and a
 Signal K server send, named in plain words (`vessel::describe`: known Signal K paths, others worked
 out from how Signal K names them), most useful first, in SI units; the tile shows them in the
-user's units (new setting **Units → Temperature**, Fahrenheit or Celsius; pressures follow it).
+user's units (setting **Units → Temperature**, Fahrenheit or Celsius; engine pressures follow it, and
+so does the barometer until **Units → Air pressure** is set to hPa, inHg or mmHg).
 Dashboards are the setting `dashboards.list` (Boat), checked by the core
 (`settings::registry::invalid_dashboard`); the one shown and each chart tile's view are this
 screen's (`dashboards.shown`, `dashboards.views`). With none saved, the Default is made for the
@@ -556,7 +557,7 @@ the sun's altitude, and the moon's lit share, age (0 new, 0.5 full), waxing, nex
 worked out again only when the minute or the place (about 1 km) changes. A screen picks "today's"
 events by its own day (`DashLayout.eventIn`). **Clock**: the time large, the date and the zone
 ("UTC−8"); amber with the timeline moved, with how far from now. *Its time zone:* **This device** (at first), **Boat's position** (from the GPS), **UTC**, or **Choose a
-zone** from every zone the system knows (searchable; QTimeZone). The boat's zone comes from a new
+zone** from every zone the system knows (searchable; QTimeZone, and `ZoneId` on Android). The boat's zone comes from a new
 core crate, **`tz`**: the world's zone boundaries (timezone-boundary-builder, "with oceans, now",
 ODbL; NFR-MNT-006), simplified to about 150 m by `tools/tz/make-zones.py` into
 `core/tz/data/zones.bin` (1.2 MB, built into the core), and a point-in-polygon lookup: legal zones
