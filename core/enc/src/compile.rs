@@ -18,7 +18,7 @@ use crate::{
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 65;
+pub const FORMAT: u32 = 66;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -242,7 +242,7 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
         aid_rooms: HashMap::new(),
         danger_rooms: HashMap::new(),
         depths,
-        water: water::Water::of(&items, &coverage::bbox(&cover), *zooms.start()),
+        water: water::Water::of(&items, &cover, *zooms.start()),
         own_from: *zooms.start(),
         zooms,
         cover_box: coverage::bbox(&cover),
@@ -673,7 +673,7 @@ fn own_items(
             _ => None,
         })
         .collect();
-    let shore = water::Shore::of(&mine, &me.cover_box);
+    let shore = water::Shore::of(&mine, &me.coverage);
     let mut line_rooms =
         water::line_rooms(&contours, &shore, Kind::DepthLines.show().apart).into_iter();
     for item in mine {
@@ -959,8 +959,10 @@ fn settle_rooms(summaries: &mut [Summary]) -> Result<(), CompileError> {
     let (aids, dangers) = std::thread::scope(|scope| {
         let aids = scope.spawn(|| room(&|k| &k.0, true));
         let dangers = room(&|k| &k.1, false);
-        (aids.join().unwrap_or_default(), dangers)
+        (aids.join(), dangers)
     });
+    // Without its room no buoy or light is on the map: rather no chart set than one without them.
+    let aids = aids.map_err(|_| crashed())?;
     let (mut aids, mut dangers) = (aids.into_iter(), dangers.into_iter());
     for (s, (mine, risks)) in summaries.iter_mut().zip(&kept) {
         s.aid_rooms = mine
@@ -1762,15 +1764,14 @@ fn in_parallel<T: Send>(
         let handles: Vec<_> = indices.iter().map(|&i| scope.spawn(move || f(i))).collect();
         handles
             .into_iter()
-            .map(|h| {
-                h.join().unwrap_or_else(|_| {
-                    Err(CompileError::Io(std::io::Error::other(
-                        "a chart failed to compile",
-                    )))
-                })
-            })
+            .map(|h| h.join().unwrap_or_else(|_| Err(crashed())))
             .collect()
     })
+}
+
+/// A thread of the compiler panicked.
+fn crashed() -> CompileError {
+    CompileError::Io(std::io::Error::other("a chart failed to compile"))
 }
 
 /// The tile pieces file: a SQLite table, rows in the order written (drawing order).
@@ -2697,7 +2698,7 @@ mod tests {
         let (cells, mut summaries) = settled(vec![ocean, harbor], &[]);
         assert_eq!(*summaries[1].zooms.start(), 9);
         let items = portrayal::items(&cells[1], summaries[1].zooms.clone());
-        let shore = water::Shore::of(&items, &summaries[1].cover_box);
+        let shore = water::Shore::of(&items, &summaries[1].coverage);
         let streams = |me: &Summary, z| {
             let simple = own_simply(me, z, &[], &shore);
             simple.iter().filter(|i| i.layer == Layer::Streams).count()

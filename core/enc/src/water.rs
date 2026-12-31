@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Pos;
+use crate::coverage::{Polygon, along_edge};
 use crate::portrayal::{Layer, position_key};
 use crate::rooms::{self, Near, Spot, Squares};
 use crate::tile::{self, Item, Shape, Value};
@@ -75,8 +76,8 @@ pub struct Water {
 
 impl Water {
     /// `below`: the zoom from which the cell shows its own.
-    pub fn of(items: &[Item], cover_box: &[f64; 4], below: u8) -> Water {
-        let shore = Shore::of(items, cover_box);
+    pub fn of(items: &[Item], coverage: &[Polygon], below: u8) -> Water {
+        let shore = Shore::of(items, coverage);
         let mut water = Water::default();
         for z in FROM..below {
             let (streams, banks) = shore.lines(z);
@@ -302,7 +303,9 @@ pub struct Shore {
 }
 
 impl Shore {
-    pub fn of(items: &[Item], cover_box: &[f64; 4]) -> Shore {
+    /// `coverage`: the chart's own, whose edges are its limit. Often not a plain box: along a
+    /// border it has as many corners as the border.
+    pub fn of(items: &[Item], coverage: &[Polygon]) -> Shore {
         // The one or two areas with each edge.
         let mut sides: HashMap<Edge, (usize, Option<usize>)> = HashMap::new();
         for (n, (rings, _, _)) in skin(items).enumerate() {
@@ -321,14 +324,7 @@ impl Shore {
         };
         let land: Vec<bool> = skin(items).map(|(_, _, land)| land).collect();
         let is_land = |n: usize| land.get(n) == Some(&true);
-        let on_limit = |a: Pos, b: Pos| {
-            let near =
-                |a: f64, b: f64, side: f64| (a - side).abs() < 1e-6 && (b - side).abs() < 1e-6;
-            near(a.lon, b.lon, cover_box[0])
-                || near(a.lon, b.lon, cover_box[2])
-                || near(a.lat, b.lat, cover_box[1])
-                || near(a.lat, b.lat, cover_box[3])
-        };
+        let on_limit = |a: Pos, b: Pos| along_edge(coverage, a, b);
         let mut shore = Shore {
             runs: Vec::new(),
             areas: Vec::new(),
@@ -1098,6 +1094,11 @@ mod tests {
         Pos { lon, lat }
     }
 
+    /// The coverage of a chart that is a plain box.
+    fn chart([w, s, e, n]: [f64; 4]) -> Vec<Polygon> {
+        vec![vec![vec![at(w, s), at(e, s), at(e, n), at(w, n), at(w, s)]]]
+    }
+
     /// Water between two longitudes and two latitudes.
     fn water(w: f64, s: f64, e: f64, n: f64) -> Item {
         Item {
@@ -1121,7 +1122,7 @@ mod tests {
     #[test]
     fn a_narrow_river_is_one_line_until_it_is_wide_enough() {
         let river = [water(-122.601, 45.51, -122.6, 45.59)];
-        let shore = Shore::of(&river, &BOX);
+        let shore = Shore::of(&river, &chart(BOX));
         let far = shore.lines(9).0;
         assert_eq!(far.len(), 1);
         assert!(length(&far[0]) > 0.075, "{}", length(&far[0]));
@@ -1136,20 +1137,42 @@ mod tests {
             water(-122.65, 45.51, -122.6, 45.59),
             water(-122.6, 45.51, -122.599, 45.59),
         ];
-        assert!(Shore::of(&bay, &BOX).lines(9).0.is_empty());
+        assert!(Shore::of(&bay, &chart(BOX)).lines(9).0.is_empty());
     }
 
     /// Water that goes on in the next chart isn't narrowed by this one's limit.
     #[test]
     fn the_charts_limit_is_no_shore() {
         let strip = [water(-122.501, 45.5, -122.5, 45.6)];
-        assert!(Shore::of(&strip, &BOX).lines(9).0.is_empty());
+        assert!(Shore::of(&strip, &chart(BOX)).lines(9).0.is_empty());
+    }
+
+    /// As along the border with Canada, where the coverage of a chart ends in the middle of a strait.
+    #[test]
+    fn a_limit_with_corners_is_no_shore_either() {
+        let border = [
+            at(-122.7, 45.5),
+            at(-122.5, 45.5),
+            at(-122.5, 45.53),
+            at(-122.62, 45.56),
+            at(-122.62, 45.6),
+            at(-122.7, 45.6),
+            at(-122.7, 45.5),
+        ];
+        let mut strait = water(0.0, 0.0, 0.0, 0.0);
+        strait.shape = Shape::Area(vec![border.to_vec()]);
+        let strait = [strait];
+        let limit = vec![vec![border.to_vec()]];
+        assert!(Shore::of(&strait, &limit).lines(9).1.is_empty());
+        // The same edges are a shore where the chart goes on beyond them.
+        let beyond = chart([-123.0, 45.0, -122.0, 46.0]);
+        assert!(!Shore::of(&strait, &beyond).lines(9).1.is_empty());
     }
 
     #[test]
     fn a_pond_smaller_than_a_pixel_is_a_dot() {
         let pond = [water(-122.6, 45.55, -122.5999, 45.5501)];
-        let dots = Shore::of(&pond, &BOX).lines(7).0;
+        let dots = Shore::of(&pond, &chart(BOX)).lines(7).0;
         assert_eq!(dots.len(), 1);
         assert_eq!(dots[0].line.len(), 2);
     }
@@ -1187,7 +1210,7 @@ mod tests {
             item
         };
         let two = [side(-122.65, 0), side(-122.55, 33)];
-        let areas = Shore::of(&two, &BOX).areas(10);
+        let areas = Shore::of(&two, &chart(BOX)).areas(10);
         let shared = |a: &Area| {
             let mut keys: Vec<_> = a.rings[0]
                 .iter()
@@ -1211,7 +1234,7 @@ mod tests {
             water(-122.65, 45.51, -122.6, 45.59),
             water(-122.6, 45.51, -122.55, 45.59),
         ];
-        let areas = Shore::of(&two, &BOX).areas(9);
+        let areas = Shore::of(&two, &chart(BOX)).areas(9);
         assert_eq!(areas.len(), 2);
         for a in &areas {
             assert_eq!(a.rings[0].len(), 5);
@@ -1239,7 +1262,7 @@ mod tests {
         ring.push(ring[0]);
         let mut creek = water(0.0, 0.0, 1.0, 1.0);
         creek.shape = Shape::Area(vec![ring]);
-        let shore = Shore::of(&[creek], &BOX);
+        let shore = Shore::of(&[creek], &chart(BOX));
         let size = f64::from(tile::EXTENT) * 512.0;
         let rounded = |p: &P| ((p.0 * size).round() as i64, (p.1 * size).round() as i64);
         let pieces = |line: &[P]| -> Vec<_> {
@@ -1269,8 +1292,8 @@ mod tests {
         assert_eq!(take(&mut packed), 0, "the end");
 
         let river = [water(-122.61, 45.51, -122.6, 45.59)];
-        let shore = Shore::of(&river, &BOX);
-        let water = Water::of(&river, &BOX, 10);
+        let shore = Shore::of(&river, &chart(BOX));
+        let water = Water::of(&river, &chart(BOX), 10);
         assert!(water.at(10).areas.is_empty() && water.at(FROM - 1).areas.is_empty());
         let drawn = water.at(9);
         let ((streams, banks), areas) = (shore.lines(9), shore.areas(9));
@@ -1297,7 +1320,7 @@ mod tests {
     #[test]
     fn both_banks_at_every_zoom() {
         let river = [water(-122.61, 45.51, -122.6, 45.59)];
-        let shore = Shore::of(&river, &BOX);
+        let shore = Shore::of(&river, &chart(BOX));
         for z in [7, 9] {
             let (streams, banks) = shore.lines(z);
             assert_eq!(streams.is_empty(), z == 9);
@@ -1320,7 +1343,7 @@ mod tests {
         ];
         let north = |lon: f64| vec![vec![at(lon, 45.51), at(lon, 45.59)]];
         let (middle, bank) = (north(-122.6), north(-122.4495));
-        let shore = Shore::of(&bay, &[-123.0, 45.0, -122.0, 46.0]);
+        let shore = Shore::of(&bay, &chart([-123.0, 45.0, -122.0, 46.0]));
         let rooms = line_rooms(&[&middle, &bank], &shore, 6.0);
         assert!(rooms[0] <= 9.0, "{rooms:?}");
         assert!(rooms[1] >= 12.0, "{rooms:?}");
