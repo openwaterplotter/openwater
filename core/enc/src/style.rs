@@ -1074,8 +1074,10 @@ fn depths(s: &DepthSettings) -> Vec<Value> {
                   ["number-format", ["get", "depth"], { "min-fraction-digits": 1, "max-fraction-digits": 1 }],
                   ["number-format", ["get", "depth"], { "max-fraction-digits": 0 }]],
               // Where two would touch, the shallower: a shoal shows close to deeper ones
-              // (depth_numbers.rs), which mustn't push it off.
-              "symbol-sort-key": ["get", "depth"],
+              // (depth_numbers.rs), which mustn't push it off. The shallows along the shore last:
+              // where two charts meet, theirs mustn't push a channel's depth off. No depth is
+              // near 100,000 m.
+              "symbol-sort-key": ["+", ["get", "depth"], ["case", ["has", "shore"], 1.0e5, 0]],
               "text-font": ["Noto Sans Regular"], "text-size": 11, "text-allow-overlap": false },
           "paint": { "text-color": sounding_colour(s) } }),
     ]
@@ -1265,6 +1267,20 @@ mod tests {
             assert!(filter.contains(&by_scheme), "{id}");
         }
         assert!(Kind::Lanes.show().from >= Kind::Marks.show().from);
+    }
+
+    #[test]
+    fn where_depths_touch_the_shallower_stays_but_the_shore_gives_way() {
+        let layers = depths(&DepthSettings {
+            shallow_contour: 2.0,
+            safety_contour: 5.0,
+            deep_contour: 10.0,
+            safety_depth: 3.0,
+        });
+        let soundg = layers.iter().find(|l| l["id"] == "soundg").unwrap();
+        let key = &soundg["layout"]["symbol-sort-key"];
+        assert_eq!(key[1], json!(["get", "depth"]));
+        assert_eq!(key[2], json!(["case", ["has", "shore"], 1.0e5, 0]));
     }
 
     #[test]

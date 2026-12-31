@@ -50,6 +50,16 @@ impl DepthNumber {
     }
 }
 
+/// Where a depth number shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    /// From which zoom it has room.
+    pub zoom: f32,
+    /// In the shallows along the shore and no shoal: where two numbers would touch on the map, at
+    /// the seam of two charts say, it gives way to the other, however shallow it is.
+    pub shore: bool,
+}
+
 /// The rounds after the shoals: a depth shows when none like it (within that share of it) is
 /// within that many times the spacing of numbers. So each stretch of water gives its shallowest
 /// once, then what differs from it; whatever room is left then goes to the rest by rank.
@@ -68,9 +78,15 @@ pub fn rooms(
     apart: f64,
     zooms: std::ops::RangeInclusive<f64>,
     coverage: &[Polygon],
-) -> Vec<f32> {
+) -> Vec<Room> {
     let last = *zooms.end();
-    let mut out = vec![last as f32; numbers.len()];
+    let mut out: Vec<Room> = numbers
+        .iter()
+        .map(|n| Room {
+            zoom: last as f32,
+            shore: n.shore,
+        })
+        .collect();
     let at = |i: u32| numbers.get(i as usize);
     let mut waiting: Vec<u32> = (0..u32::try_from(numbers.len()).unwrap_or(u32::MAX)).collect();
     waiting.sort_by(|a, b| match (at(*a), at(*b)) {
@@ -98,12 +114,13 @@ pub fn rooms(
         let least_in_area = Least::of(numbers, side / 4.0, |n| n.area.to_bits());
 
         let mut now: Vec<bool> = vec![false; numbers.len()];
-        let mut show = |i: u32, me: &DepthNumber, near: &mut Near, wide: &mut Near| {
+        let mut show = |i: u32, me: &DepthNumber, shoal: bool, near: &mut Near, wide: &mut Near| {
             near.add(&me.spot, i);
             wide.add(&me.spot, i);
             shown.push(i);
-            if let (Some(z), Some(now)) = (out.get_mut(i as usize), now.get_mut(i as usize)) {
-                *z = zoom as f32;
+            if let (Some(room), Some(now)) = (out.get_mut(i as usize), now.get_mut(i as usize)) {
+                room.zoom = zoom as f32;
+                room.shore &= !shoal;
                 *now = true;
             }
         };
@@ -127,7 +144,7 @@ pub fn rooms(
         shoals.sort_by(|(_, a), (_, b)| a.depth.total_cmp(&b.depth));
         for (i, me) in shoals {
             if !close(&near, me, &|o| o.depth <= me.depth) {
-                show(i, me, &mut near, &mut wide);
+                show(i, me, true, &mut near, &mut wide);
             }
         }
         for (stretch, share) in ROUNDS {
@@ -150,7 +167,7 @@ pub fn rooms(
                 if me.shore || hides() || again() {
                     return true;
                 }
-                show(i, me, &mut near, &mut wide);
+                show(i, me, false, &mut near, &mut wide);
                 false
             });
         }
@@ -158,7 +175,7 @@ pub fn rooms(
             if let Some(me) = at(i)
                 && !close(&near, me, &|_| true)
             {
-                show(i, me, &mut near, &mut wide);
+                show(i, me, false, &mut near, &mut wide);
             }
         }
         waiting.retain(|&i| now.get(i as usize).is_some_and(|now| !now));
@@ -170,8 +187,14 @@ pub fn rooms(
 /// The ring of water around a depth that says whether it's a shoal, in spacings of numbers.
 const RING: (f64, f64) = (0.5, 1.5);
 
-/// Whether the water is notably deeper than `me` on every side: in each eighth of the ring around
-/// it, half of the depths there (a few others may belong to the next shoal, or the shore).
+/// On how many of the eight sides of a shoal there must be water (or the chart's edge): the others
+/// may be land or have no depths. All eight would leave out a shoal by a headland or in a channel,
+/// and the number of a deeper spot would then stand over it.
+const SIDES: usize = 5;
+
+/// Whether the water is notably deeper than `me` on every side where there is water, [`SIDES`] at
+/// least: in each eighth of the ring around it, half of the depths there (a few others may belong
+/// to the next shoal, or the shore).
 fn is_shoal(
     me: &DepthNumber,
     numbers: &[DepthNumber],
@@ -232,7 +255,7 @@ fn is_shoal(
             return false;
         }
     }
-    known + sides.filter(|&(k, c)| c == f64::MAX && beyond(k)).count() >= 5
+    known + sides.filter(|&(k, c)| c == f64::MAX && beyond(k)).count() >= SIDES
 }
 
 /// The least depth in each square, for each kind of depth.
@@ -297,7 +320,8 @@ mod tests {
     }
 
     fn zooms(numbers: &[DepthNumber], coverage: &[Polygon]) -> Vec<f32> {
-        rooms(numbers, APART, 7.0..=16.0, coverage)
+        let all = rooms(numbers, APART, 7.0..=16.0, coverage);
+        all.iter().map(|r| r.zoom).collect()
     }
 
     fn shown(numbers: &[DepthNumber], zooms: &[f32], z: f32) -> Vec<f32> {
@@ -360,6 +384,35 @@ mod tests {
         // The same half meter with water all around it is one, though its area starts at 0.
         let numbers = grid(|x, y| shallow(if (x, y) == (20, 20) { 10 } else { 11 }));
         assert_eq!(zooms(&numbers, &[])[20 * 40 + 20], 7.0);
+    }
+
+    #[test]
+    fn a_shoal_by_a_headland_is_one() {
+        // Land in a wedge west of it, three of its eight sides.
+        let mut numbers = grid(|x, y| match (x, y) {
+            (20, 20) => (2.5, 2.0),
+            _ => (8.0, 5.0),
+        });
+        let tip = numbers[20 * 40 + 20].spot;
+        numbers.retain(|n| {
+            let (east, off) = (n.spot.x - tip.x, (n.spot.y - tip.y).abs());
+            east > -1e-9 || off > -2.0 * east
+        });
+        let shoal = numbers.iter().position(|n| n.depth < 3.0).unwrap();
+        assert_eq!(zooms(&numbers, &[])[shoal], 7.0);
+    }
+
+    #[test]
+    fn only_the_shallows_along_the_shore_give_way_where_two_touch() {
+        // The row along the land is half a meter deep; so is a rock with water all around it.
+        let numbers = grid(|x, y| match (x, y) {
+            (0, _) | (20, 20) => (0.5, 0.0),
+            _ => (20.0, 20.0),
+        });
+        let all = rooms(&numbers, APART, 7.0..=16.0, &[]);
+        for (i, (n, room)) in numbers.iter().zip(&all).enumerate() {
+            assert_eq!(room.shore, n.shore && i != 20 * 40 + 20, "{i}");
+        }
     }
 
     #[test]

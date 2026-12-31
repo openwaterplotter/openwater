@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use crate::depth_numbers::{self, DepthNumber};
+use crate::depth_numbers::{self, DepthNumber, Room};
 use crate::detail::{self, Kind};
 use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
@@ -19,7 +19,7 @@ use crate::{
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 67;
+pub const FORMAT: u32 = 68;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -204,8 +204,13 @@ fn depth_of(item: &tile::Item) -> Option<Depth> {
     })
 }
 
+/// Marks a depth number that gives way where two would touch ([`Room::shore`]).
+fn shore_number() -> (String, tile::Value) {
+    ("shore".to_string(), tile::Value::Bool(true))
+}
+
 /// From which zoom each of a chart's `depths` has room (depth_numbers.rs).
-fn depth_rooms(depths: &[Depth], coverage: &[coverage::Polygon]) -> Vec<f32> {
+fn depth_rooms(depths: &[Depth], coverage: &[coverage::Polygon]) -> Vec<Room> {
     let numbers: Vec<DepthNumber> = depths
         .iter()
         .map(|d| DepthNumber::new(d.at, d.depth, d.around))
@@ -229,7 +234,7 @@ fn summarize(index: usize, cell: &Cell) -> Summary {
     let depths = depths
         .iter()
         .zip(depth_rooms(&depths, &cover))
-        .filter(|(_, room)| *room <= f32::from(*zooms.start()))
+        .filter(|(_, room)| room.zoom <= f32::from(*zooms.start()))
         .map(|(d, _)| *d)
         .collect();
     Summary {
@@ -678,12 +683,19 @@ fn own_items(
     let shore = water::Shore::of(&mine, &me.coverage);
     let mut line_rooms =
         water::line_rooms(&contours, &shore, Kind::DepthLines.show().apart).into_iter();
-    for item in mine {
+    for mut item in mine {
         if item.layer != Layer::Names {
             let feature = cell.features.get(item.source);
             let depth_room = match (item.layer, &item.shape) {
                 (Layer::Contours, tile::Shape::Lines(_)) => line_rooms.next(),
-                _ => depth_of(&item).and_then(|_| depth_rooms.next()),
+                _ => depth_of(&item)
+                    .and_then(|_| depth_rooms.next())
+                    .map(|room| {
+                        if room.shore {
+                            item.properties.push(shore_number());
+                        }
+                        room.zoom
+                    }),
             };
             let Some((item, from_finest)) = by_table(item, me, feature, depth_room) else {
                 continue;
@@ -1276,15 +1288,19 @@ fn fill_depths(me: &Summary, finer: &[&Summary], items: &[tile::Item]) -> Vec<ti
     found
         .into_iter()
         .zip(rooms)
-        .filter(|((_, until), room)| *room <= f32::from(*until))
+        .filter(|((_, until), room)| room.zoom <= f32::from(*until))
         .map(|((d, until), room)| {
-            let room = f64::from(room);
+            let shore = room.shore;
+            let room = f64::from(room.zoom);
             let mut properties = vec![
                 ("depth".to_string(), tile::Value::Number(d.depth)),
                 ("room".to_string(), tile::Value::Number(room)),
             ];
             if d.tidal {
                 properties.push(("tidal".to_string(), tile::Value::Int(1)));
+            }
+            if shore {
+                properties.push(shore_number());
             }
             tile::Item {
                 layer: Layer::Soundings,

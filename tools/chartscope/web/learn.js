@@ -32,6 +32,7 @@ const PROPERTIES = {
   kind: "What it is.",
   name: "Its name on the chart.",
   depth: "Charted depth in meters. Below zero: it dries, by that much.",
+  shore: "A depth in the shallows along the shore: where two numbers would touch, the other one stays.",
   drval1: "The shallow end of the area's depths, in meters. Below zero: it dries.",
   drval2: "The deep end of the area's depths, in meters.",
   valdco: "The contour's depth, in meters.",
