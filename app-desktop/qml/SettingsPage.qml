@@ -2264,6 +2264,9 @@ Rectangle {
             border.color: Theme.keep("#2563eb")
         }
         TapHandler {
+            // The press is this button's alone: with the default policy a tap also reaches what
+            // lies behind the dialog. Within its bounds, so sliding off it stops the repeat.
+            gesturePolicy: TapHandler.WithinBounds
             onPressedChanged: {
                 if (pressed) {
                     button.repeats = 0

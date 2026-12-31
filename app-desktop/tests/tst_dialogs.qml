@@ -602,4 +602,44 @@ Item {
             compare(keyA.presses, before + 1)
         }
     }
+
+    // A round − or + in a dialog that lies over something else that takes taps.
+    Item {
+        id: overlaid
+        x: 700; y: 520
+        width: 80; height: 60
+        property int behind: 0
+        Rectangle { anchors.fill: parent; TapHandler { onTapped: overlaid.behind++ } }
+        MouseArea { anchors.fill: parent }
+        SettingsPage.RoundButton { id: stepButton; text: "+"; autoRepeat: true; property int steps: 0; onClicked: steps++ }
+    }
+    TestCase {
+        name: "RoundButton"
+        when: windowShown
+
+        function init() {
+            overlaid.behind = 0
+            stepButton.steps = 0
+        }
+        function test_a_tap_stays_on_the_button() {
+            mouseClick(stepButton)
+            compare(stepButton.steps, 1)
+            compare(overlaid.behind, 0)
+            const touch = touchEvent(stepButton)
+            touch.press(0, stepButton).commit()
+            touch.release(0, stepButton).commit()
+            compare(stepButton.steps, 2)
+            compare(overlaid.behind, 0)
+        }
+        function test_holding_steps_until_the_finger_leaves_it() {
+            mousePress(stepButton)
+            tryVerify(() => stepButton.steps >= 3)
+            mouseMove(stepButton, stepButton.width / 2, -20)
+            const steps = stepButton.steps
+            wait(300)
+            compare(stepButton.steps, steps)
+            mouseRelease(stepButton, stepButton.width / 2, -20)
+            compare(stepButton.steps, steps)
+        }
+    }
 }
