@@ -1144,6 +1144,36 @@ fn aid_order() -> Value {
     ])
 }
 
+/// The marks that may not overlap: placed first the more important kind ([`crate::rooms::mark_rank`]),
+/// a light seen from far before them all, then as [`aid_order`]. By room alone a channel's buoy made
+/// way for a research buoy that had room sooner.
+fn mark_order() -> Value {
+    json!([
+        "+",
+        [
+            "case",
+            ["has", "far"],
+            0,
+            [
+                "*",
+                100,
+                [
+                    "match",
+                    ["get", "cat"],
+                    ["cardinal", "isolated_danger"],
+                    1,
+                    ["lateral", "safe_water"],
+                    2,
+                    "special",
+                    3,
+                    4
+                ]
+            ]
+        ],
+        aid_order()
+    ])
+}
+
 /// Lights and their descriptions.
 fn lights() -> Vec<Value> {
     vec![
@@ -1191,12 +1221,12 @@ fn marks() -> Vec<Value> {
     // ECDIS simplified symbols (as in Chart No. 1's ECDIS column), drawn by the compiler into the
     // sprite (symbols.rs), with the mark's name below from zoom 15 (a cardinal without one says
     // which side to pass: N, E, S, W); the name is optional, so a crowded name never hides its mark.
-    // Where marks would overlap, the one with room from the lowest zoom is drawn (rooms.rs: the
-    // more important), so none that shows goes away again on zooming in.
-    let layer = |id: &str, overlap: bool| {
+    // Where marks would overlap, the more important kind is drawn, and of one kind the one with
+    // room from the lowest zoom (rooms.rs), so it doesn't go away again on zooming in.
+    let layer = |id: &str, overlap: bool, order: Value| {
         json!({ "id": id, "type": "symbol", "source": SRC, "source-layer": "marks",
           "layout": { "icon-image": ["get", "icon"], "icon-padding": 0, "icon-allow-overlap": overlap,
-                      "symbol-sort-key": aid_order(),
+                      "symbol-sort-key": order,
                       "text-field": ["step", ["zoom"], "", 15, ["coalesce", ["get", "name"],
                           ["match", ["get", "catcam"], 1, "N", 2, "E", 3, "S", 4, "W", ""]]],
                       "text-optional": true,
@@ -1206,7 +1236,10 @@ fn marks() -> Vec<Value> {
     };
     // Last in the list, so MapLibre places marks before any other label, and before the rest the
     // two sides of a channel (rooms::facing): those may overlap, as one side alone misleads (#109).
-    vec![layer("marks", false), layer("marks-pair", true)]
+    vec![
+        layer("marks", false, mark_order()),
+        layer("marks-pair", true, aid_order()),
+    ]
 }
 
 /// Traffic lanes' arrows.
@@ -1258,13 +1291,49 @@ mod tests {
     }
 
     #[test]
+    fn a_more_important_mark_never_makes_way_for_a_lesser_one() {
+        let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
+        let layers = s["layers"].as_array().unwrap();
+        let marks = layers.iter().find(|l| l["id"] == "marks").unwrap();
+        let order = &marks["layout"]["symbol-sort-key"];
+        assert_eq!(order[2], aid_order());
+        let (far, first) = (&order[1][1], &order[1][2]);
+        assert_eq!((far, first), (&json!(["has", "far"]), &json!(0)));
+        // A kind's step is more than any difference in room.
+        assert!(order[1][3][1].as_f64().unwrap() > 2.0 * f64::from(crate::compile::MAX_ZOOM));
+        // The kinds rank as they do when room is found for them.
+        let kinds = order[1][3][2].as_array().unwrap();
+        let (last, cases) = kinds[2..].split_last().unwrap();
+        let rank = |cat: &str| {
+            crate::rooms::mark_rank(&crate::tile::Item {
+                layer: crate::portrayal::Layer::Marks,
+                properties: vec![("cat".into(), crate::tile::Value::Text(cat.into()))],
+                shape: crate::tile::Shape::Points(Vec::new()),
+                minzoom: 0,
+                maxzoom: 0,
+                source: 0,
+            })
+        };
+        for case in cases.chunks(2) {
+            let cats = case[0].as_array().cloned().unwrap_or(vec![case[0].clone()]);
+            for cat in cats {
+                assert_eq!(
+                    f64::from(rank(cat.as_str().unwrap())),
+                    case[1].as_f64().unwrap()
+                );
+            }
+        }
+        assert_eq!(f64::from(rank("other")), last.as_f64().unwrap());
+    }
+
+    #[test]
     fn only_the_two_sides_of_a_channel_overlap() {
         let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
         let layers = s["layers"].as_array().unwrap();
         let place = |id: &str| layers.iter().position(|l| l["id"] == id).unwrap();
         let (marks, pairs) = (place("marks"), place("marks-pair"));
         // The same side of a pair on top for its mark and its light.
-        for i in [marks, pairs, place("lights")] {
+        for i in [pairs, place("lights")] {
             assert_eq!(layers[i]["layout"]["symbol-sort-key"], aid_order());
         }
         // Placed before the other marks, so those make room.
