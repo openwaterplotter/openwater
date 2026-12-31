@@ -221,10 +221,12 @@ impl Kind {
         self.shown_with(json!(["coalesce", ["get", "room"], 0]))
     }
 
-    /// [`Self::shown`], for a light's description: it has room from a zoom of its own
-    /// ([`WORDS_APART`]).
+    /// From which zoom a light's description is shown: it has room from one of its own
+    /// ([`WORDS_APART`]), also past the zoom where everything of its kind shows, as two printed
+    /// over each other can't be read. A tap on the light says it before.
     pub fn words_shown(self) -> Value {
-        self.shown_with(json!(["coalesce", ["get", "words"], ["get", "room"], 0]))
+        let room = json!(["coalesce", ["get", "words"], ["get", "room"], 0]);
+        json!([">=", ["zoom"], ["max", self.show().from, room]])
     }
 
     fn shown_with(self, room: Value) -> Value {
@@ -263,6 +265,19 @@ mod tests {
         // Pixels are halved with each zoom level, so what had room keeps it.
         for z in [10.0, 11.0, 12.0, 12.5] {
             assert!(aids_apart(z + 0.5) <= aids_apart(z) * 0.5_f64.exp2());
+        }
+    }
+
+    #[test]
+    fn a_lights_words_wait_for_room_past_the_zoom_where_all_marks_show() {
+        for k in [Kind::Marks, Kind::FarLights] {
+            let show = k.show();
+            let room = json!(["coalesce", ["get", "words"], ["get", "room"], 0]);
+            assert_eq!(
+                k.words_shown(),
+                json!([">=", ["zoom"], ["max", show.from, room]])
+            );
+            assert!(k.shown().to_string().contains(&show.all.to_string()));
         }
     }
 

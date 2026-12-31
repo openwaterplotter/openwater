@@ -329,7 +329,8 @@ pub const STEP: f64 = 0.5;
 /// one that's shown stays. So a place is never left without: whatever is left out has a more
 /// important one close by. One without room by the last zoom gets that. Two that are `paired`
 /// (each has the other's index) are placed as one, when both have room, however close to each
-/// other: never one side of a channel without the other.
+/// other: never one side of a channel without the other. Each finds room by its own rank, as the
+/// map draws a pair over what's there.
 pub fn rooms(
     spots: &[Spot],
     paired: &[Option<u32>],
@@ -368,7 +369,7 @@ pub fn rooms(
             let taken = both.iter().flatten().any(|(_, s)| {
                 near.around(s)
                     .filter_map(at)
-                    .any(|o| o.rank <= me.rank && o.off2(s) < side * side)
+                    .any(|o| o.rank <= s.rank && o.off2(s) < side * side)
             });
             if !taken {
                 for (j, s) in both.into_iter().flatten() {
@@ -480,5 +481,24 @@ mod tests {
         let gap = spots[1].off2(&spots[2]).sqrt();
         assert!(gap >= world(28.0, f64::from(paired[2])));
         assert!(paired[2] > 8.0 && paired[2] < 16.0);
+    }
+
+    #[test]
+    fn a_pair_waits_for_what_already_shows_beside_its_lesser_side() {
+        let (red, green) = (Some(Side::Starboard), Some(Side::Port));
+        // A gate, its red one lit, between a more important mark 200 m off the red one and
+        // another green one 150 m past the gate's.
+        let mut lit = mark(0.0, red);
+        lit.rank -= 0.5;
+        let mut cardinal = mark(-200.0, None);
+        cardinal.rank = 1.0;
+        let places = [lit, mark(130.0, green), cardinal, mark(280.0, green)];
+        let spots: Vec<Spot> = places.iter().map(|p| Spot::new(p.at, p.rank)).collect();
+        let paired = facing(&places);
+        assert_eq!(paired, [Some(1), Some(0), None, None]);
+        let zooms = rooms(&spots, &paired, |_| 28.0, 8.0..=16.0);
+        assert!(zooms[3] < zooms[0], "{zooms:?}");
+        let gap = spots[1].off2(&spots[3]).sqrt();
+        assert!(gap >= world(28.0, f64::from(zooms[1])), "{zooms:?}");
     }
 }
