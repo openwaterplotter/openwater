@@ -45,6 +45,22 @@ class UnitsTest {
         assertEquals("40 L", units("units.fuel" to "liters").fuel(40.0))
     }
 
+    @Test fun air_pressure_has_its_own_unit() {
+        fun shown(vararg s: Pair<String, String>) = DashUnits(JSONObject(s.toMap()))
+            .shownAs("air_pressure", "environment.outside.pressure", 101_325.0).let { "${it.text} ${it.unit}" }
+        assertEquals("29.92 inHg", shown())
+        assertEquals("1013 hPa", shown("units.temperature" to "celsius"))
+        assertEquals("1013 hPa", shown("units.pressure" to "hpa"))
+        assertEquals("760 mmHg", shown("units.pressure" to "mmhg", "units.temperature" to "celsius"))
+    }
+
+    // Settings fills the button whose words are this symbol.
+    @Test fun air_pressure_unit_in_use_is_named() {
+        assertEquals("inHg", units().airPressureSymbol)
+        assertEquals("hPa", units("units.temperature" to "celsius").airPressureSymbol)
+        assertEquals("mmHg", units("units.pressure" to "mmhg").airPressureSymbol)
+    }
+
     @Test fun bearings_wrap_at_360() {
         assertEquals("000° T", units().bearing(359.6))
         assertEquals("045° T", units().bearing(45.0))

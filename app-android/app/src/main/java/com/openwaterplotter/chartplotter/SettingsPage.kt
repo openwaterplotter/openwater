@@ -211,7 +211,8 @@ private val SettingWords = mapOf(
     "alarms.ships_minutes" to Words("Within", "How far ahead to look, in minutes.", dependsOn = "alarms.ships"),
     "units.depth" to Words("Depth", "Soundings, contours and the safety depth. With fathoms, the safety depth and your mast are in feet."),
     "units.fuel" to Words("Fuel", "Fuel estimates and the fuel burned per hour."),
-    "units.temperature" to Words("Temperature", "Water, air, engine and cabin temperatures on the dashboard. Pressures go with it: psi and inHg with Fahrenheit, bar and hPa with Celsius."),
+    "units.temperature" to Words("Temperature", "Water, air, engine and cabin temperatures on the dashboard. Oil and other engine pressures go with it: psi with Fahrenheit, bar with Celsius."),
+    "units.pressure" to Words("Air pressure", "The barometer on the dashboard. An hPa is the same as a millibar. Until you choose, it's inHg with Fahrenheit and hPa with Celsius."),
     "units.time" to Words("Time of day", "How times are written everywhere: the clock, sunrise and sunset, tides, the timeline, arrival times. \"Like this device\" follows its regional settings."),
     "units.speed" to Words("Speed and distance", "Knots go with nautical miles, mph with miles, km/h with kilometers."),
     "display.palette" to Words("Colors", "Day for sunlight. Dusk and Night are dark, so the screen doesn't dazzle; Night is dim and red, to keep your night vision."),
@@ -224,6 +225,7 @@ private val ChoiceWords = mapOf(
     "knots" to "Knots", "kmh" to "km/h", "mph" to "mph",
     "gallons" to "Gallons", "liters" to "Liters",
     "fahrenheit" to "Fahrenheit (°F)", "celsius" to "Celsius (°C)",
+    "hpa" to "hPa", "inhg" to "inHg", "mmhg" to "mmHg",
     "device" to "Like this device", "24h" to "24-hour (14:30)", "12h" to "12-hour (2:30 PM)",
     "day" to "Day", "dusk" to "Dusk", "night" to "Night",
 )
@@ -400,9 +402,14 @@ private fun SettingRow(
             }
             "choice" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val choices = def.optJSONArray("choices") ?: JSONArray()
+                // Air pressure goes with the temperature until a unit is chosen ("with_temperature"):
+                // no button of its own, the unit that gives is the filled one.
+                val following = if (value == "with_temperature") units.airPressureSymbol else null
                 for (i in 0 until choices.length()) {
                     val c = choices.getString(i)
-                    ChoiceChip(ChoiceWords[c] ?: c, value == c) { if (enabled) set(key, c) }
+                    if (c == "with_temperature") continue
+                    val word = ChoiceWords[c] ?: c
+                    ChoiceChip(word, if (following != null) word == following else value == c) { if (enabled) set(key, c) }
                 }
             }
             "bool" -> OnOff(value == true, enabled) { set(key, it) }

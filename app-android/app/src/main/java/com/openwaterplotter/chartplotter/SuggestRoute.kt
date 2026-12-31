@@ -159,7 +159,7 @@ private fun RouteFromButton(boat: Boolean, number: Int, label: String, modifier:
 
 /**
  * The values it will plan with (stage "ask"), while it works ("working"), or why it couldn't
- * ("failed"). Changes are for this route only: the boat's settings stay as they are.
+ * ("failed"). Changes to the numbers are for this route only; the core remembers the shipping lanes choice.
  */
 @Composable
 internal fun SuggestDialog(s: JSONObject, units: Units, settings: JSONObject, routePoints: Int, send: (JSONObject) -> Unit) {
@@ -231,7 +231,7 @@ internal fun SuggestDialog(s: JSONObject, units: Units, settings: JSONObject, ro
                     Text(
                         "Depths are as charted" + (if (depthDatum.isNotEmpty()) ", at $depthDatum" else "") +
                             (if (heightDatum.isNotEmpty() && mast > 0) ". Bridge and cable clearances are at $heightDatum" else "") +
-                            ". The tide isn't added. Changes here are for this route only; the boat's settings stay as they are.",
+                            ". The tide isn't added. Changes to the numbers are for this route only; the shipping lanes choice is remembered.",
                         fontSize = 14.sp, color = Soft,
                     )
                 }

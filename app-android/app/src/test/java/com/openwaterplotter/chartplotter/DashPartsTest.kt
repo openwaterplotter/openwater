@@ -43,6 +43,17 @@ class DashPartsTest {
         assertTrue(parseCoord("47 N", false).isNaN())
     }
 
+    @Test fun time_zones_found_by_city_or_region() {
+        assertTrue("Europe/Paris" in Zones.matching("paris"))
+        assertTrue("America/New_York" in Zones.matching(" New York "))
+        assertTrue(Zones.matching("pacific").contains("Pacific/Auckland"))
+        assertEquals(Zones.all, Zones.matching(""))
+        assertTrue(Zones.matching("nowhere at all").isEmpty())
+        // Places only: a fixed offset's sign reads the wrong way round ("Etc/GMT+5" is UTC−5).
+        assertTrue(Zones.all.none { it.startsWith("Etc/") || '/' !in it })
+        assertEquals("Port of Spain", zoneCity("America/Port_of_Spain"))
+    }
+
     /** As the core sends it (averages.rs), for the seconds the tiles ask for. */
     @Test fun a_value_averaged_for_its_tile() {
         val v = JSONObject("""{"kind":"speed","value":7.2,"stale":true,"low":1,"high":9,"averages":{"5":6.1,"30":0}}""")

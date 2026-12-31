@@ -65,7 +65,9 @@ Rectangle {
         "units.depth": { "title": "Depth", "help": "Soundings, contours and the safety depth. With fathoms, the safety depth and your mast are in feet." },
         "units.fuel": { "title": "Fuel", "help": "Fuel estimates and the fuel burned per hour." },
         "units.temperature": { "title": "Temperature",
-            "help": "Water, air, engine and cabin temperatures on the dashboard. Pressures go with it: psi and inHg with Fahrenheit, bar and hPa with Celsius." },
+            "help": "Water, air, engine and cabin temperatures on the dashboard. Oil and other engine pressures go with it: psi with Fahrenheit, bar with Celsius." },
+        "units.pressure": { "title": "Air pressure",
+            "help": "The barometer on the dashboard. An hPa is the same as a millibar. Until you choose, it's inHg with Fahrenheit and hPa with Celsius." },
         "units.time": { "title": "Time of day",
             "help": "How times are written everywhere: the clock, sunrise and sunset, tides, the timeline, arrival times. \"Like this device\" follows its regional settings." },
         "units.speed": { "title": "Speed and distance",
@@ -87,6 +89,7 @@ Rectangle {
         "knots": "Knots", "kmh": "km/h", "mph": "mph",
         "gallons": "Gallons", "liters": "Liters",
         "fahrenheit": "Fahrenheit (°F)", "celsius": "Celsius (°C)",
+        "hpa": "hPa", "inhg": "inHg", "mmhg": "mmHg",
         "device": "Like this device", "24h": "24-hour (14:30)", "12h": "12-hour (2:30 PM)",
         "day": "Day", "dusk": "Dusk", "night": "Night"
     })
@@ -1847,6 +1850,7 @@ Rectangle {
                            : body.def.type === "bool" ? boolControl : null
             property var def: body.def
             property var value: body.value
+            property real room: body.width
         }
     }
 
@@ -1911,19 +1915,25 @@ Rectangle {
         }
     }
 
-    // A choice: one button per value, the current one filled.
+    // A choice: one button per value, the current one filled; on a second line where they don't
+    // fit beside each other (the Pi's small screen).
     Component {
         id: choiceControl
-        Row {
+        Flow {
             id: choices
             spacing: 8
+            width: parent.room // qmllint disable missing-property
             readonly property var def: parent.def // qmllint disable missing-property
             readonly property var value: parent.value // qmllint disable missing-property
+            // Air pressure goes with the temperature until a unit is chosen ("with_temperature"):
+            // no button of its own, the unit that gives is the filled one.
+            readonly property string following: value === "with_temperature" ? page.app.unitLine("air_pressure").symbol : ""
             Repeater {
-                model: choices.def.choices
+                model: choices.def.choices.filter(c => c !== "with_temperature")
                 Rectangle {
                     required property var modelData
-                    readonly property bool chosen: choices.value === modelData
+                    readonly property bool chosen: choices.following !== ""
+                                                   ? page.choiceWords[modelData] === choices.following : choices.value === modelData
                     width: Math.max(96, label.implicitWidth + 28)
                     height: 48
                     radius: 8

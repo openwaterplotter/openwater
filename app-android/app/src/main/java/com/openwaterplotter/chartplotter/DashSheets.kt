@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -324,12 +326,13 @@ private fun BottomSheet(step: String, openMax: Dp, keeps: Boolean, onClose: () -
 
 /**
  * What's in the sheet: its title, with Back (`onBack`) or Close (`onClose`), what stays at the top
- * (`top`: tabs, a search), what scrolls, and what stays at the bottom (`foot`).
+ * (`top`: tabs, a search), what scrolls (`content`, or a long `list`, made row by row as it comes
+ * into view), and what stays at the bottom (`foot`).
  */
 @Composable
 internal fun SheetPage(
     title: String, onClose: (() -> Unit)? = null, onBack: (() -> Unit)? = null, top: (@Composable () -> Unit)? = null,
-    foot: (@Composable () -> Unit)? = null, part: String = "", content: @Composable ColumnScope.() -> Unit,
+    foot: (@Composable () -> Unit)? = null, part: String = "", list: (LazyListScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val place = LocalSheetPlace.current
     Column(Modifier.fillMaxWidth().semantics { paneTitle = title }) {
@@ -347,7 +350,9 @@ internal fun SheetPage(
         top?.invoke()
         // Each tab starts at its top.
         key(part) {
-            Column(
+            if (list != null) LazyColumn(
+                Modifier.weight(1f, fill = place.side).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), content = list,
+            ) else Column(
                 Modifier.weight(1f, fill = place.side).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp), content = content,
             )

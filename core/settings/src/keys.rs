@@ -38,6 +38,7 @@ pub const MAP_WIND_MODEL: &str = "map.wind_model";
 pub const MOB_MARK: &str = "mob.mark";
 pub const NAV_MARKERS: &str = "nav.markers";
 pub const NAV_ROUTE: &str = "nav.route";
+pub const NAV_ROUTE_AVOID_LANES: &str = "nav.route_avoid_lanes";
 pub const NAV_ROUTE_FOLLOWING: &str = "nav.route_following";
 pub const NAV_ROUTE_HAZARDS: &str = "nav.route_hazards";
 pub const NAV_ROUTE_LEAVE: &str = "nav.route_leave";
@@ -46,6 +47,7 @@ pub const UNITS_DEPTH: &str = "units.depth";
 pub const UNITS_SPEED: &str = "units.speed";
 pub const UNITS_FUEL: &str = "units.fuel";
 pub const UNITS_TEMPERATURE: &str = "units.temperature";
+pub const UNITS_PRESSURE: &str = "units.pressure";
 
 /// The current values by key, as [`Settings::values`](crate::Settings::values) gives them.
 pub type Values = BTreeMap<&'static str, Value>;
@@ -117,6 +119,7 @@ mod tests {
             MAP_WIND_MODEL,
             NAV_MARKERS,
             NAV_ROUTE,
+            NAV_ROUTE_AVOID_LANES,
             NAV_ROUTE_FOLLOWING,
             NAV_ROUTE_HAZARDS,
             NAV_ROUTE_LEAVE,
@@ -125,6 +128,7 @@ mod tests {
             UNITS_SPEED,
             UNITS_FUEL,
             UNITS_TEMPERATURE,
+            UNITS_PRESSURE,
         ];
         for k in all {
             assert!(def(k).is_some(), "{k} isn't in the registry");

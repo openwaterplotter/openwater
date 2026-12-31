@@ -295,7 +295,7 @@ chartcore::UnitChoice unitChoice(const QVariantMap &settings) {
         return rust::String(utf8.constData(), static_cast<std::size_t>(utf8.size()));
     };
     return chartcore::UnitChoice{value("units.depth"), value("units.speed"), value("units.fuel"),
-                                 value("units.temperature")};
+                                 value("units.temperature"), value("units.pressure")};
 }
 }  // namespace
 

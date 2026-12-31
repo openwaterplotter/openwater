@@ -5,9 +5,9 @@
 pub use units::text::{Line, Shown, Units};
 
 /// The choice from the settings' values ("units.depth", "units.speed", "units.fuel",
-/// "units.temperature"); unknown values are the defaults.
-pub fn units(depth: &str, speed: &str, fuel: &str, temperature: &str) -> Units {
-    Units::from_settings(depth, speed, fuel, temperature)
+/// "units.temperature", "units.pressure"); unknown values are the defaults.
+pub fn units(depth: &str, speed: &str, fuel: &str, temperature: &str, pressure: &str) -> Units {
+    Units::from_settings(depth, speed, fuel, temperature, pressure)
 }
 
 /// `value` as `what`: "distance" (metres), "speed" (knots), "tide_height", "whole_height",
@@ -35,7 +35,7 @@ mod tests {
 
     #[test]
     fn by_name() {
-        let u = units("feet", "mph", "liters", "celsius");
+        let u = units("feet", "mph", "liters", "celsius", "hpa");
         assert_eq!(text(u, "speed", 10.0), "11.5 mph");
         assert_eq!(text(u, "fuel", 40.0), "40 L");
         assert_eq!(text(u, "bearing", 365.0), "005° T");

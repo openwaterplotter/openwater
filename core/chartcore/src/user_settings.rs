@@ -206,6 +206,7 @@ fn plain(e: &settings::Error, values: &BTreeMap<&'static str, Value>) -> String 
                     choice(keys::UNITS_SPEED),
                     choice(keys::UNITS_FUEL),
                     choice(keys::UNITS_TEMPERATURE),
+                    choice(keys::UNITS_PRESSURE),
                 );
                 return format!(
                     "Not saved: it must be from {} to {}.",

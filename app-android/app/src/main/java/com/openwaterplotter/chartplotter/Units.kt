@@ -59,6 +59,7 @@ class Units(private val values: JSONObject, private val deviceClock24: () -> Boo
     /** Speeds: knots, km/h or mph (the core keeps knots). */
     private val speedLine = unitLine(choice, "knots")
     internal val speedSymbol = speedLine.symbol
+    internal val airPressureSymbol = unitLine(choice, "air_pressure").symbol
     /**
      * The wind's colors: a band for each 5 knots, or 5 mph, or 10 km/h (the desktop's
      * windBandStep), and that step in knots.
@@ -154,6 +155,7 @@ class Units(private val values: JSONObject, private val deviceClock24: () -> Boo
         /** The unit settings from the settings' values (missing ones: the core's defaults). */
         fun choiceOf(values: JSONObject) = UnitChoice(
             values.settingText("units.depth"), values.settingText("units.speed"),
-            values.settingText("units.fuel"), values.settingText("units.temperature"))
+            values.settingText("units.fuel"), values.settingText("units.temperature"),
+            values.settingText("units.pressure"))
     }
 }
