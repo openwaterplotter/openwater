@@ -1,0 +1,16 @@
+diff --git a/src/quick/texture_node_opengl.cpp b/src/quick/texture_node_opengl.cpp
+index f535a86..d42b4a3 100644
+--- a/src/quick/texture_node_opengl.cpp
++++ b/src/quick/texture_node_opengl.cpp
+@@ -101,7 +101,10 @@ void TextureNodeOpenGL::render(QQuickWindow *window) {
+             setTexture(qtTexture);
+             setRect(QRectF(QPointF(), m_size));
+             setFiltering(QSGTexture::Linear);
+-            setOwnsTexture(false); // Don't delete MapLibre's texture!
++            // The node deletes the wrapper when it gets the next one: each frame makes a new one, and
++            // unowned they were never freed (about 1.2 KB a frame; OpenWater patch). MapLibre's own
++            // texture stays: Qt never owns a native texture it only wraps.
++            setOwnsTexture(true);
+             markDirty(QSGNode::DirtyMaterial);
+         }
+     }
