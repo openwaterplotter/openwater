@@ -42,5 +42,7 @@ Rectangle {
         border.width: 2
         border.color: Theme.keep("#2563eb")
     }
-    TapHandler { onTapped: appSwitch.flip() }
+    // The tap is this switch's alone: with the default policy it also reaches what lies behind a
+    // dialog the switch is in.
+    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: appSwitch.flip() }
 }
