@@ -1154,6 +1154,18 @@ pub fn tick(shared: &SharedState, id: &str) {
     });
 }
 
+/// A port on this computer that refuses connections for as long as the socket is kept: bound, but
+/// never listening. One only found free and let go can be another test's a moment later.
+#[cfg(test)]
+pub(crate) fn refusing_port() -> (socket2::Socket, u16) {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+    let any = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+    socket.bind(&any.into()).unwrap();
+    let port = socket.local_addr().unwrap().as_socket().unwrap().port();
+    (socket, port)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1190,11 +1202,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_gateway_that_only_broadcasts_is_heard() {
-        // A port nothing takes connections on.
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // The gateway's own socket first, so it can't be given the port it sends to.
+        let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // A port nothing takes connections on, and that's free for its broadcast too: a port can
+        // be free for the one and taken, or reserved by Windows, for the other.
+        let (_refusing, port) = std::iter::repeat_with(refusing_port)
+            .take(50)
+            .find(|(_, port)| bind_shared(*port).is_ok())
+            .expect("a port that's free for both");
         let shared = SharedState::default();
         tokio::spawn(tcp(
             "c1".into(),
@@ -1205,7 +1220,6 @@ mod tests {
             std::sync::Arc::clone(&shared),
         ));
         // The gateway broadcasts a position on that port instead.
-        let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         for _ in 0..40 {
             let line = b"17:33:21.107 R 09F80123 80 C3 5F 1C 40 B4 0B B7\r\n";
             let _ = socket.send_to(line, ("127.0.0.1", port)).await;
@@ -1220,8 +1234,14 @@ mod tests {
             }
         }
         let s = lock(&shared);
-        assert!(s.vessel.snapshot(Instant::now()).position.is_some());
         let c = &s.connections["c1"];
+        assert!(
+            s.vessel.snapshot(Instant::now()).position.is_some(),
+            "no position on port {port}: {:?}, {:?}, {:?}",
+            c.status,
+            c.last_error,
+            c.detail
+        );
         assert_eq!(c.status, Status::Receiving);
         assert_eq!(c.last_error, None);
     }
