@@ -244,7 +244,7 @@ private val Free = mapOf<String, Any>("icon-allow-overlap" to true, "icon-ignore
  * the shore (where the coastline stops, seawalls and piers), and the towns' and land's names (the
  * desktop's windPlainKeep).
  */
-private val PlainKeep = setOf("background", "under", "depare", "coalne", "structures-edge", "names", "wind-colors")
+private val PlainKeep = setOf("background", "under", "depare", "coalne", "streams", "structures-edge", "names", "wind-colors")
 
 /**
  * Under the user's own marks: the wind's colors (under the chart's shore), the tide stations,

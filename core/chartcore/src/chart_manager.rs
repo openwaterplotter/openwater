@@ -1006,9 +1006,10 @@ pub fn coverage_geojson(s: &ChartsState) -> String {
 // area doesn't ask again, but looking elsewhere and coming back does (#62). Not asked while
 // there are no charts at all (the banner says so), during a chart job, or zoomed far out.
 
-/// Only when zoomed in to about 30 nm across or closer: zoomed out, the middle of the map
-/// says little about where the user is looking.
-const OFFER_MIN_ZOOM: f64 = 9.0;
+/// Only when zoomed in to about 60 nm across or closer: further out, the middle of the map
+/// says little about where the user is looking. No closer than that, as detailed charts fill in
+/// the map from far out (enc::water): without them a whole bay can be empty at zoom 8.
+const OFFER_MIN_ZOOM: f64 = 8.0;
 /// "Not now" holds within this distance of where it was said, until the map and the boat are
 /// both further away.
 const OFFER_QUIET_NM: f64 = 25.0;
@@ -1278,8 +1279,9 @@ mod tests {
         // A few miles on: a new offer, the same area.
         let o = look(&mut shared, 47.33, -122.44, 12.0).unwrap();
         assert_eq!((o.seq, o.area), (2, 1));
-        // Zoomed far out: no question.
-        assert!(look(&mut shared, 47.27, -122.44, 6.0).is_none());
+        // Asked from zoom 8, about 60 nm across; further out, no question.
+        assert!(look(&mut shared, 47.27, -122.44, 8.0).is_some());
+        assert!(look(&mut shared, 47.27, -122.44, 7.9).is_none());
         // "Not now": quiet within 25 nm of there.
         look(&mut shared, 47.27, -122.44, 12.0).unwrap();
         let shared_state = SharedState::new(std::sync::Mutex::new(std::mem::take(&mut shared)));

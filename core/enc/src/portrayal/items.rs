@@ -313,6 +313,10 @@ fn sounding(out: &mut Out, wide: &CellWide, soundings: &[(Pos, f64)]) {
         if crate::explain::tidal(crate::objects::datum_at(wide.cell, &wide.datums, p)) {
             props.push(("tidal", Value::Int(1)));
         }
+        // The shallowest its depth area says, to choose among the numbers (rooms.rs).
+        if let Some(around) = area_depth(&wide.depth_areas, p) {
+            props.push(("area", Value::Number(around)));
+        }
         out.push(Layer::Soundings, props, Shape::Points(vec![p]));
     }
 }
@@ -895,7 +899,7 @@ fn area_depth(areas: &[DepthArea<'_>], p: Pos) -> Option<f64> {
 }
 
 /// A position rounded to about 1 cm, to find features at the same spot.
-fn position_key(p: Pos) -> (i64, i64) {
+pub(crate) fn position_key(p: Pos) -> (i64, i64) {
     ((p.lon * 1e7).round() as i64, (p.lat * 1e7).round() as i64)
 }
 

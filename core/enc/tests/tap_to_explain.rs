@@ -367,7 +367,8 @@ fn a_tap_lists_buoys_and_lights_from_the_finest_chart_at_once() {
         else {
             continue;
         };
-        // Drawn from about zoom 12.8 (SCAMIN 1:29,999); the harbour chart's first zoom is 11.
+        // From zoom 9 (detail.rs), though the harbour chart's own first is 11 and there's room to
+        // draw them all only later.
         let scales = |zoom: f64| -> Vec<u32> {
             let mut s: Vec<u32> = query(&out, *at, zoom, 1.0)
                 .unwrap()
@@ -378,22 +379,13 @@ fn a_tap_lists_buoys_and_lights_from_the_finest_chart_at_once() {
             s.dedup();
             s
         };
-        for zoom in [11.0, 11.9, 12.5, 16.0] {
+        for zoom in [9.0, 10.0, 11.0, 12.5, 16.0] {
             assert_eq!(scales(zoom), [12_000], "{class} zoom {zoom}");
         }
-        assert_eq!(scales(10.0), [45_000], "{class}");
         checked += 1;
     }
     assert_eq!(checked, 32);
 
-    // The map still draws them from their display limit.
-    let marks = enc::portrayal::items(&harbour, 11..=16);
-    assert!(
-        marks
-            .iter()
-            .filter(|i| i.layer == Layer::Marks)
-            .all(|i| i.minzoom >= 12)
-    );
     let _ = std::fs::remove_dir_all(out.parent().unwrap());
 }
 
@@ -449,7 +441,7 @@ fn a_coarse_charts_caution_gives_way_to_a_finer_chart() {
 }
 
 /// "Purple depths include the tide" (FR-ENV-004) only where the map shows tidal soundings:
-/// none before their display limit, some once zoomed in, none away from the chart.
+/// none before the map has any, some once zoomed in, none away from the chart.
 #[test]
 fn tidal_soundings_are_found_where_the_map_shows_them() {
     let cell = enc::read_base_file(CELL).unwrap();
@@ -459,8 +451,8 @@ fn tidal_soundings_are_found_where_the_map_shows_them() {
     enc::compile::compile(&cell, "set", &out).unwrap();
     let b = enc::compile::bounds(&cell);
     assert!(enc::objects::tidal_soundings_shown(&out, b, 16.0).unwrap());
-    // Below the cell's first zoom (11) nothing of it is drawn.
-    assert!(!enc::objects::tidal_soundings_shown(&out, b, 10.0).unwrap());
+    // Before the zoom depth numbers show from (8, detail.rs).
+    assert!(!enc::objects::tidal_soundings_shown(&out, b, 7.0).unwrap());
     // Far from the chart.
     let away = [b[0] + 10.0, b[1], b[2] + 10.0, b[3]];
     assert!(!enc::objects::tidal_soundings_shown(&out, away, 16.0).unwrap());

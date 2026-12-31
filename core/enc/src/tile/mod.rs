@@ -8,7 +8,7 @@
 pub mod mvt;
 pub mod part;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use crate::Pos;
@@ -51,42 +51,6 @@ pub enum Shape {
     Area(Vec<Vec<Pos>>),
 }
 
-/// Encode every tile the items touch, for the given zoom levels. Layers in each tile come
-/// in [`Layer::ALL`](crate::portrayal::Layer::ALL)'s order (drawing order is up to the style;
-/// this is just for tidiness).
-pub fn tile_all(items: &[Item], zooms: RangeInclusive<u8>) -> BTreeMap<TileId, Vec<u8>> {
-    let mut tiles: BTreeMap<TileId, BTreeMap<crate::portrayal::Layer, Vec<TileFeature>>> =
-        BTreeMap::new();
-    for z in zooms {
-        for item in items.iter().filter(|i| i.minzoom <= z && z <= i.maxzoom) {
-            for (tile, geometry) in cut(&item.shape, z) {
-                tiles
-                    .entry(tile)
-                    .or_default()
-                    .entry(item.layer)
-                    .or_default()
-                    .push(TileFeature {
-                        properties: item.properties.clone(),
-                        geometry,
-                    });
-            }
-        }
-    }
-    tiles
-        .into_iter()
-        .map(|(id, layers)| {
-            let ordered: Vec<Layer> = layers
-                .into_iter()
-                .map(|(layer, features)| Layer {
-                    name: layer.name().to_string(),
-                    features,
-                })
-                .collect();
-            (id, mvt::encode(&ordered))
-        })
-        .collect()
-}
-
 /// Web Mercator: degrees to world tile units at zoom `z` (0..2^z * EXTENT on each axis).
 pub fn project(p: Pos, z: u8) -> (f64, f64) {
     let size = f64::from(EXTENT) * f64::from(1u32 << z);
@@ -101,6 +65,11 @@ type P = (f64, f64);
 /// The pieces of one shape in each tile it touches, in that tile's coordinates.
 pub fn cut(shape: &Shape, z: u8) -> Vec<(TileId, TileGeometry)> {
     cut_in(shape, z, None)
+}
+
+/// [`cut`], of a shape already simplified for zoom `z`.
+pub fn cut_as_is(shape: &Shape, z: u8) -> Vec<(TileId, TileGeometry)> {
+    cut_to(shape, z, None, 0.0)
 }
 
 /// The tile columns and rows of zoom `z` that the box [west, south, east, north] touches.
@@ -145,6 +114,16 @@ pub fn cut_in(
     shape: &Shape,
     z: u8,
     only: Option<&BTreeSet<(u32, u32)>>,
+) -> Vec<(TileId, TileGeometry)> {
+    cut_to(shape, z, only, SIMPLIFY)
+}
+
+/// [`cut_in`], simplified by `tolerance` tile units (0: not at all).
+fn cut_to(
+    shape: &Shape,
+    z: u8,
+    only: Option<&BTreeSet<(u32, u32)>>,
+    tolerance: f64,
 ) -> Vec<(TileId, TileGeometry)> {
     // Wanted tiles only: a shape whose box (two corners projected) holds none of them is
     // skipped before every vertex is projected.
@@ -211,7 +190,7 @@ pub fn cut_in(
                     let lines: Vec<Vec<(i32, i32)>> = parts
                         .iter()
                         .flat_map(|part| clip_line(&local(part)))
-                        .map(|l| finish(&simplify(&l, SIMPLIFY)))
+                        .map(|l| finish(&simplify(&l, tolerance)))
                         .filter(|l| l.len() >= 2)
                         .collect();
                     (!lines.is_empty()).then_some(TileGeometry::Lines(lines))
@@ -220,7 +199,11 @@ pub fn cut_in(
                     let mut rings = Vec::new();
                     for (i, ring) in parts.iter().enumerate() {
                         let clipped = clip_ring(&local(ring));
-                        let mut r = finish(&simplify_ring(&clipped, SIMPLIFY));
+                        let mut r = if tolerance > 0.0 {
+                            finish(&simplify_ring(&clipped, tolerance))
+                        } else {
+                            finish(&clipped)
+                        };
                         if r.len() < 4 || area2(&r) == 0 {
                             if i == 0 {
                                 break; // no outer ring here: no holes either
@@ -524,7 +507,7 @@ fn dist2(a: P, b: P) -> f64 {
     (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)
 }
 
-fn segment_distance(p: P, a: P, b: P) -> f64 {
+pub(crate) fn segment_distance(p: P, a: P, b: P) -> f64 {
     let len2 = dist2(a, b);
     if len2 == 0.0 {
         return dist2(p, a).sqrt();

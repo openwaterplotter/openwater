@@ -1017,7 +1017,7 @@ Item {
     }
 
     // The chart's layers that stay: what land and water are, and the shoreline.
-    readonly property var windPlainKeep: ["background", "under", "depare", "coalne", "world-sea", "world-land",
+    readonly property var windPlainKeep: ["background", "under", "depare", "coalne", "streams", "world-sea", "world-land",
                                           "world-lakes", "wind-colors-a", "wind-colors-b", "wind-coast",
                                           // The seawalls and piers: the shore where the coastline stops.
                                           "structures-edge",
@@ -1300,7 +1300,7 @@ Item {
     // Restyling only applies to a chart: added when one appears, dropped when it goes.
     function restyleChart(on) {
         for (const p of [underStyle, depareStyle, plainBackground, plainWorldSea, plainWorldLand, plainWorldLakes, plainNames, plainNamesInk, plainPlacesInk,
-                           depcntStyle, soundgStyle, depcntLabelStyle, dangersStyle,
+                           streamsStyle, depcntStyle, soundgStyle, depcntLabelStyle, dangersStyle,
                            overheadLabelStyle]) {
             if (on) map.addStyleParameter(p)
             else map.removeStyleParameter(p)
@@ -2076,7 +2076,7 @@ Item {
         styleId: "depare"
         type: "fill"
         property string source: "enc"
-        // Land is in this layer too, flagged "land" (the chart's style), its edge smoothed.
+        // Land is in this layer too, flagged "land" (the chart's style).
         paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater],
                                     // No edge: a coarser chart's land would show its own through a
                                     // finer one's water, faintly.
@@ -2092,6 +2092,16 @@ Item {
         property string source: "enc"
         paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater] })
                                : chart.looks(chart.areaLooks, "under", "paint")
+    }
+
+    // Water too narrow for its area to show, a line. Under the wind it's the shore's: over the
+    // wind's colors, so its own color would show unblended.
+    LayerParameter {
+        id: streamsStyle
+        styleId: "streams"
+        type: "line"
+        property string source: "enc"
+        paint: chart.windPlain ? chart.plainShore : chart.looks(chart.areaLooks, "streams", "paint")
     }
 
     FilterParameter {

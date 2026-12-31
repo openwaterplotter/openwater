@@ -1,12 +1,12 @@
-//! Compiling in pieces (compile.rs, roadmap 2b) gives exactly the tiles of cutting every
-//! cell at once, as the compiler did before: same tiles, same bytes.
+//! Compiling chart by chart, several at a time (compile.rs, roadmap 2b): the same tiles every
+//! time, whatever order the charts are read in; and what fills the zooms no chart is made for.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::Read;
+use std::path::Path;
 
+use enc::Cell;
 use enc::compile::{self, Progress};
-use enc::tile::{self, Item, TileId};
-use enc::{Cell, coverage, portrayal};
 
 const CELL: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -31,171 +31,42 @@ fn cells() -> Vec<Cell> {
     vec![overview, approach, harbour]
 }
 
-/// The zoom from which an item is drawn, in a cell whose first zoom is `first`.
-fn shown_from(i: &Item, first: u8) -> f64 {
-    let minz = i
-        .properties
-        .iter()
-        .find_map(|(k, v)| match (k.as_str(), v) {
-            ("minz", tile::Value::Number(z)) => Some(*z),
-            _ => None,
-        });
-    minz.unwrap_or(0.0).max(f64::from(first))
-}
-
-/// A town's or land's name: it stays until a finer chart shows the same one. The cells here are
-/// copies, so each has them all, as the same feature.
-fn is_place(i: &Item) -> bool {
-    matches!(compile::takeover_key(i), "names:town" | "names:land")
-}
-
-/// A known city's name, shown from the zoom its rank says if its chart hides it for longer
-/// (cities.rs).
-fn city_shown_sooner(mut i: Item, first: u8) -> Item {
-    let rank = i.properties.iter().find_map(|(k, v)| match v {
-        tile::Value::Int(rank) if k == "rank" => Some(*rank as u8),
-        _ => None,
-    });
-    let Some(from) = rank.map(|r| r.saturating_sub(1).max(first)) else {
-        return i;
-    };
-    for (k, v) in &mut i.properties {
-        if let tile::Value::Number(z) = v
-            && k == "minz"
-            && *z > f64::from(from)
-        {
-            *z = f64::from(from);
-            i.minzoom = from;
-        }
-    }
-    i
-}
-
-/// The old way: every cell's items at once, then tile::tile_all.
-fn all_at_once(cells: &[Cell]) -> BTreeMap<TileId, Vec<u8>> {
-    let mut prepared: Vec<(&Cell, std::ops::RangeInclusive<u8>, Vec<coverage::Polygon>)> = cells
-        .iter()
-        .map(|c| (c, compile::cell_zooms(c), coverage::of_cell(c)))
-        .collect();
-    prepared.sort_by_key(|p| std::cmp::Reverse(p.0.scale));
-    let own: Vec<Vec<Item>> = prepared
-        .iter()
-        .map(|(c, z, _)| portrayal::items(c, z.clone()))
-        .collect();
-    let starts: Vec<HashMap<&str, u8>> = own
-        .iter()
-        .zip(&prepared)
-        .map(|(items, (_, z, _))| {
-            let mut m: HashMap<&str, f64> = HashMap::new();
-            for i in items {
-                let minz = shown_from(i, *z.start());
-                let e = m.entry(compile::takeover_key(i)).or_insert(f64::MAX);
-                *e = e.min(minz);
-            }
-            m.into_iter()
-                .map(|(l, z)| (l, z.ceil().clamp(0.0, 16.0) as u8))
-                .collect()
-        })
-        .collect();
-    let mut items = Vec::new();
-    for (i, ((c, _, _), mine)) in prepared.iter().zip(own.clone()).enumerate() {
-        for item in mine {
-            let mut item = city_shown_sooner(item, *prepared[i].1.start());
-            if is_place(&item) {
-                let from = prepared
-                    .iter()
-                    .zip(&own)
-                    .filter(|((f, _, _), _)| f.scale < c.scale)
-                    .flat_map(|((_, z, _), items)| items.iter().map(|i| (i, *z.start())))
-                    .filter(|(f, _)| f.source == item.source && is_place(f))
-                    .map(|(f, first)| {
-                        let shown = city_shown_sooner(f.clone(), first);
-                        shown_from(&shown, first).ceil() as u8
-                    })
-                    .min();
-                if let Some(from) = from {
-                    item.maxzoom = item.maxzoom.min(from - 1);
-                }
-                if item.minzoom <= item.maxzoom {
-                    items.push(item);
-                }
-                continue;
-            }
-            let finer: Vec<(&[coverage::Polygon], u8)> = prepared
-                .iter()
-                .zip(&starts)
-                .skip(i + 1)
-                .filter(|((f, _, cov), _)| f.scale < c.scale && !cov.is_empty())
-                .filter_map(|((_, z, cov), s)| {
-                    let start = match s.get(compile::takeover_key(&item)) {
-                        Some(&z) => z,
-                        None if compile::takeover_key(&item).contains(':') => return None,
-                        None => *z.start(),
-                    };
-                    Some((cov.as_slice(), start))
-                })
-                .collect();
-            items.extend(compile::hide_where_finer(item, &finer));
-        }
-    }
-    // In the tile layers the compiler draws them in.
-    let items: Vec<Item> = items
-        .into_iter()
-        .filter_map(|i| {
-            let (layer, properties) = compile::tile_layer(&i)?;
-            let properties = properties.into_owned();
-            Some(Item {
-                layer,
-                properties,
-                ..i
-            })
-        })
-        .collect();
-    let min = prepared.iter().map(|p| *p.1.start()).min().unwrap();
-    let max = prepared.iter().map(|p| *p.1.end()).max().unwrap();
-    tile::tile_all(&items, min..=max)
+/// A chart set's tiles, unzipped.
+fn tiles(set: &Path) -> BTreeMap<(u8, u32, u32), Vec<u8>> {
+    let db = rusqlite::Connection::open(set).unwrap();
+    let mut stmt = db
+        .prepare("SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles")
+        .unwrap();
+    stmt.query_map([], |r| {
+        Ok(((r.get(0)?, r.get(1)?, r.get(2)?), r.get::<_, Vec<u8>>(3)?))
+    })
+    .unwrap()
+    .map(|row| {
+        let (id, gz) = row.unwrap();
+        let mut data = Vec::new();
+        flate2::read::GzDecoder::new(gz.as_slice())
+            .read_to_end(&mut data)
+            .unwrap();
+        (id, data)
+    })
+    .collect()
 }
 
 #[test]
-fn the_same_tiles_as_all_at_once() {
+fn the_same_tiles_in_whatever_order_the_charts_come() {
     let cells = cells();
     let dir = std::env::temp_dir().join(format!("compile-in-pieces-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("set.mbtiles");
     let compiled = compile::compile_set(&cells, "set", &out).unwrap();
 
-    let expected = all_at_once(&cells);
-    let db = rusqlite::Connection::open(&out).unwrap();
-    let mut got = BTreeMap::new();
-    let mut stmt = db
-        .prepare("SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles")
-        .unwrap();
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, u8>(0)?,
-                r.get::<_, u32>(1)?,
-                r.get::<_, u32>(2)?,
-                r.get::<_, Vec<u8>>(3)?,
-            ))
-        })
-        .unwrap();
-    for row in rows {
-        let (z, x, row, gz) = row.unwrap();
-        let mut data = Vec::new();
-        flate2::read::GzDecoder::new(gz.as_slice())
-            .read_to_end(&mut data)
-            .unwrap();
-        got.insert(
-            TileId {
-                z,
-                x,
-                y: (1 << z) - 1 - row,
-            },
-            data,
-        );
-    }
-    assert_eq!(compiled.tiles, expected.len());
+    let got = tiles(&out);
+    assert_eq!(compiled.tiles, got.len());
+    let mut turned = cells.clone();
+    turned.reverse();
+    let other = dir.join("turned.mbtiles");
+    compile::compile_set(&turned, "set", &other).unwrap();
+    let expected = tiles(&other);
     assert_eq!(got.len(), expected.len());
     for (id, data) in &expected {
         assert!(got.get(id) == Some(data), "tile {id:?} differs");
@@ -261,9 +132,13 @@ fn a_chart_with_nothing_coarser_fills_the_zooms_below() {
     };
     let (alone, covered) = (count_below("alone"), count_below("covered"));
     assert!(alone > 0 && covered > 0);
-    // The overview alone has the same tiles below zoom 9 as the set with all three.
-    lowest(&all[..1], "overview");
-    assert_eq!(count_below("overview"), covered);
+    let filled = |name: &str| {
+        tiles(&dir.join(format!("{name}.mbtiles")))
+            .iter()
+            // The overview ends at 7, and fills from there up.
+            .any(|((z, ..), t)| *z <= 7 && features_per_layer(t).contains_key("under"))
+    };
+    assert!(filled("alone") && !filled("covered"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -373,8 +248,8 @@ fn what_fills_a_gap_never_covers_a_finer_chart() {
     }
     assert!(filled > 0, "no tile got the approach chart's areas");
 
-    // Below its first zoom: the harbour chart alone starts at 11. At 8 it has only the bottom layer.
-    let below = tiles_at(std::slice::from_ref(&harbour), "below", 8);
+    // Below its first zoom: a chart alone starts at 8. At 7 it has only the bottom layer.
+    let below = tiles_at(std::slice::from_ref(&harbour), "below", 7);
     assert!(!below.is_empty());
     for (id, layers) in &below {
         assert!(count(layers, "under") > 0, "{id:?}");

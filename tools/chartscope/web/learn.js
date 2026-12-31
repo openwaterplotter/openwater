@@ -11,7 +11,8 @@ const LAYERS = {
   depare: "Depth areas: water between two charted depths (S-57 calls them DEPARE). Land areas are in this layer too, with land = 1.",
   lndare: "Land areas (S-57 LNDARE), in chart sets made by older versions of the app. Newer ones keep land in depare.",
   depcnt: "Depth contours: lines of equal depth (S-57 DEPCNT).",
-  coalne: "The coastline (S-57 COALNE).",
+  coalne: "The coastline (S-57 COALNE), and zoomed out the edge of the water areas.",
+  streams: "Water too narrow for its area to show at this zoom, as a line along its middle.",
   soundg: "Soundings: single measured depths (S-57 SOUNDG).",
   dangers: "Rocks, wrecks and obstructions.",
   marks: "Buoys, beacons and daymarks.",
@@ -26,7 +27,8 @@ const LAYERS = {
 
 /** Our compiler's properties. */
 const PROPERTIES = {
-  minz: "The map zoom where this feature starts to show. For most it comes from the chart's own display limit, SCAMIN.",
+  minz: "The map zoom where this name starts to show, from the chart's own display limit, SCAMIN.",
+  room: "The map zoom from which this feature has room among the more important ones around it. The app shows it from there, but not before the zoom for its kind (core/enc/src/detail.rs).",
   kind: "What it is.",
   name: "Its name on the chart.",
   depth: "Charted depth in meters. Below zero: it dries, by that much.",
@@ -83,7 +85,7 @@ const FACTS = {
   "(id)": "The feature's number in its layer, if it has one.",
   level: "Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.",
   layers: "A vector tile sorts its features into named layers, so a map style can draw each kind its own way. Uncheck one to hide it here.",
-  fade: "Fades features the map isn't zoomed in enough for: their minz is above its zoom. The app hides most of them there.",
+  fade: "Fades features the map isn't zoomed in enough for: their minz or room is above its zoom. The app hides them there, up to the zoom where it shows all of a kind.",
 };
 
 /** The same for an ENC cell. Its classes and attributes are in s57.js. */
@@ -403,12 +405,12 @@ const STEPS = [
       listLayers();
       clicked = null;
       inspect();
-      glide({ ...BUOY, zoom: 11.3 });
+      glide({ ...BUOY, zoom: 10 });
     },
     text: () => [
-      p("Charts say how far out each thing is still worth showing. The compiler turns that limit into a zoom, the property minz."),
-      p("The map is at zoom 11.3 and the buoys here start at 11.6, so they're faded. Scroll in slowly over the bay and watch them turn solid, and the soundings after them."),
-      p("When something is missing in the app, its minz is a good first thing to check."),
+      p("Zoomed out, there isn't room for everything. The compiler finds the zoom from which each buoy, light and depth has room among the more important ones around it: the property room."),
+      p("The map is at zoom 10 and the buoy in the ring has room from 10.5, so it's faded. Scroll in slowly over the bay and watch the buoys turn solid one after another, and the soundings after them."),
+      p("When something is missing in the app, its room is a good first thing to check. Names have minz instead, from the chart's own limit."),
     ],
   },
   {
@@ -497,7 +499,7 @@ const STEPS = [
     text: () => [
       p("Too much on screen makes a chart hard to read, so many objects have a limit, SCAMIN: the smallest scale to show them at. chartscope fades what's past its limit at the map's zoom."),
       p("The map is at zoom 13. Scroll in slowly: the buoys and lights turn solid at 13.6, and the soundings at 14.4. The coast, the land and most rocks have no limit, so they always show."),
-      p("The app's tiles carry this limit as minz. The compiler lowers it by two for a harbor chart where no coarser chart covers the same water, so things there show sooner."),
+      p("The app follows this limit for names only, which its tiles carry as minz. Everything else goes by one table for all charts and by the room there is, so the detail doesn't jump where two charts meet."),
     ],
   },
   {

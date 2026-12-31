@@ -13,6 +13,7 @@
 
 mod items;
 
+pub(crate) use items::position_key;
 pub use items::{centre_lat, items, scamin_zoom};
 
 use crate::symbols::MarkSymbol;
@@ -29,6 +30,8 @@ pub enum Layer {
     Land,
     Contours,
     Coastline,
+    /// Water too narrow to see as an area, as a line (water.rs).
+    Streams,
     Soundings,
     /// Rocks, wrecks and obstructions.
     Dangers,
@@ -50,12 +53,13 @@ pub enum Layer {
 }
 
 impl Layer {
-    pub const ALL: [Layer; 15] = [
+    pub const ALL: [Layer; 16] = [
         Layer::Under,
         Layer::DepthAreas,
         Layer::Land,
         Layer::Contours,
         Layer::Coastline,
+        Layer::Streams,
         Layer::Soundings,
         Layer::Dangers,
         Layer::Marks,
@@ -76,6 +80,7 @@ impl Layer {
             Layer::Land => "lndare",
             Layer::Contours => "depcnt",
             Layer::Coastline => "coalne",
+            Layer::Streams => "streams",
             Layer::Soundings => "soundg",
             Layer::Dangers => "dangers",
             Layer::Marks => "marks",
@@ -109,7 +114,7 @@ impl Layer {
                 ("tidal", "Number"),
                 ("land", "Number"),
             ],
-            Layer::DepthAreas => &[
+            Layer::DepthAreas | Layer::Streams => &[
                 ("drval1", "Number"),
                 ("drval2", "Number"),
                 ("tidal", "Number"),
