@@ -1059,12 +1059,7 @@ mod tests {
 
     #[test]
     fn retries_when_nobody_listens() {
-        // A port nobody listens on (bound, then released).
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let (_refusing, port) = connection::refusing_port();
         let core = Core::start_with(Platform::Isolated).unwrap();
         core.command_json(&format!(
             r#"{{"cmd":"connect_tcp","host":"127.0.0.1","port":{port}}}"#

@@ -3,8 +3,8 @@
 //! apart from one place to the next.
 //!
 //! Two halves. Compiling a chart set works out, for each buoy, light, danger and depth number, from
-//! which zoom it has **room** among the more important ones around it (rooms.rs): the tiles carry
-//! that as "room". The map then shows it by the table ([`Kind::shown`]), a style filter: another
+//! which zoom it has **room** among the more important ones around it (rooms.rs, depth_numbers.rs):
+//! the tiles carry that as "room". The map then shows it by the table ([`Kind::shown`]), a style filter: another
 //! table is another style, as long as it stays within what the tiles hold ([`Show::in_tiles`]).
 
 use serde_json::{Value, json};

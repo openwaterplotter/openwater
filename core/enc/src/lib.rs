@@ -28,6 +28,7 @@ mod cities;
 pub mod compile;
 pub mod coverage;
 pub mod datum;
+mod depth_numbers;
 pub mod detail;
 pub mod explain;
 pub mod geo;
