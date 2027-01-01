@@ -667,6 +667,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "mimalloc",
+ "proptest",
  "rusqlite",
  "serde",
  "serde_json",

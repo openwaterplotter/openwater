@@ -42,6 +42,7 @@ mod current;
 pub mod dash;
 mod discover;
 mod display;
+mod enlarged;
 mod explain;
 mod find;
 pub mod geo;
@@ -161,6 +162,10 @@ struct Shared {
     /// which is sent often).
     /// Each chart's current arrows.
     current_arrows: views::PerView<current::ArrowsView>,
+    /// How much each chart view enlarges its charts, and the outlines that says it
+    /// (FR-CHT-011).
+    enlarged: views::PerView<enlarged::EnlargedView>,
+    outlines: enlarged::Kept,
     /// The wind forecast, its barbs on the map, and the wind at a spot (FR-ENV-003).
     weather: wind::WeatherState,
     /// The time slider's offset; 0 at each start (clock.rs).

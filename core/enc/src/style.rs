@@ -848,6 +848,8 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
                      "fill-outline-color": NO_EDGE,
                      // Smoothed one by one, the land under two areas side by side shows between them.
                      "fill-antialias": false } }),
+        stripes("under"),
+        stripes("depare"),
         json!({ "id": "depcnt", "type": "line", "source": SRC, "source-layer": "depcnt",
           "paint": { "line-color": contour_colour(s), "line-width": contour_width(s) } }),
         json!({ "id": "coalne", "type": "line", "source": SRC, "source-layer": "coalne",
@@ -857,6 +859,23 @@ fn sea_and_land(s: &DepthSettings) -> Vec<Value> {
           "layout": { "line-cap": "round", "line-join": "round" },
           "paint": { "line-color": depth_area_colour(s), "line-width": 1.2 } }),
     ]
+}
+
+/// Over the water `layer` draws past twice its chart's scale (enlarged.rs).
+fn stripes(layer: &str) -> Value {
+    json!({ "id": format!("{layer}-enlarged"), "type": "fill", "source": SRC, "source-layer": layer,
+      "filter": ["all", ["has", "from"], [">=", ["zoom"], ["get", "from"]]],
+      "paint": { "fill-pattern": "ar-enlarged", "fill-antialias": false,
+                 "fill-opacity": enlarged_opacity(None) } })
+}
+
+/// The layers [`enlarged_opacity`] is for.
+pub const ENLARGED_LAYERS: [&str; 2] = ["under-enlarged", "depare-enlarged"];
+
+/// The stripes' "fill-opacity" with `finest` the most detailed chart in view
+/// ([`crate::enlarged::Enlarged`]): light, and only on coarser charts' water. None: none.
+pub fn enlarged_opacity(finest: Option<u8>) -> Value {
+    json!(["case", ["<", ["get", "from"], finest.unwrap_or(0)], 0.45, 0])
 }
 
 /// Areas' fills and limits.
@@ -1528,5 +1547,11 @@ mod tests {
         let depare = &style["layers"][at("depare")]["paint"];
         assert_eq!(depare["fill-color"][2], colour::LAND);
         assert_eq!(depare["fill-outline-color"], NO_EDGE);
+        // The stripes over all the water, under the depths, and none until an app knows its view.
+        for id in ENLARGED_LAYERS {
+            assert!(at("depare") < at(id) && at(id) < at("soundg"));
+            let paint = &style["layers"][at(id)]["paint"];
+            assert_eq!(paint["fill-opacity"], enlarged_opacity(None));
+        }
     }
 }

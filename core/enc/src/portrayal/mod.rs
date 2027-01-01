@@ -113,8 +113,16 @@ impl Layer {
                 ("drval2", "Number"),
                 ("tidal", "Number"),
                 ("land", "Number"),
+                ("from", "Number"),
             ],
-            Layer::DepthAreas | Layer::Streams => &[
+            Layer::DepthAreas => &[
+                ("drval1", "Number"),
+                ("drval2", "Number"),
+                ("tidal", "Number"),
+                ("land", "Number"),
+                ("from", "Number"),
+            ],
+            Layer::Streams => &[
                 ("drval1", "Number"),
                 ("drval2", "Number"),
                 ("tidal", "Number"),

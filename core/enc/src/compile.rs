@@ -13,13 +13,14 @@ use crate::palette::Palette;
 use crate::portrayal::Layer;
 use crate::rooms::{self, Near, Place, Side, Spot};
 use crate::{
-    Cell, Geometry, cities, coverage, portrayal, repeated_names, style, symbols, tile, water,
+    Cell, Geometry, cities, coverage, enlarged, portrayal, repeated_names, style, symbols, tile,
+    water,
 };
 
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
 /// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 73;
+pub const FORMAT: u32 = 74;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -440,6 +441,14 @@ pub fn compile_with(
         ),
     )?;
 
+    enlarged::Outlines::write(
+        out,
+        summaries.iter().map(|s| {
+            let own = enlarged::own_zoom(s.natural);
+            (own, *s.zooms.start(), s.coverage.as_slice())
+        }),
+    )?;
+
     // 2. Each cell's items (hidden where a finer cell takes over) and its tile pieces.
     let parts = Parts::create(&parts_path)?;
     let mut index = objects::ObjectsWriter::open(out, max_zoom)?;
@@ -572,6 +581,7 @@ fn cut_cell(
     let lenders = lenders(me, &finer, &items);
     let kept = shore_kept(me, &items, &shore, &lenders.taken);
     let started: Vec<Finer> = finer.iter().map(|f| f.takes_over()).collect();
+    let stripes = Stripes::new(summaries, k, me);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut encode = |tiles: Tiles| {
         pieces.extend(
@@ -645,19 +655,22 @@ fn cut_cell(
                 tile::cut(&item.shape, z)
             };
             for (id, geometry) in cut {
-                tiles
-                    .entry((id, layer.number()))
-                    .or_default()
-                    .push(tile::TileFeature {
-                        properties: properties.to_vec(),
-                        geometry,
-                    });
+                let feature = tile::TileFeature {
+                    properties: properties.to_vec(),
+                    geometry,
+                };
+                let to = tiles.entry((id, layer.number())).or_default();
+                if item.layer == Layer::DepthAreas {
+                    stripes.add(to, id, feature);
+                } else {
+                    to.push(feature);
+                }
             }
         }
         encode(tiles);
     }
     let mut tiles = Tiles::new();
-    fill_above(&mut tiles, summaries, me, &finer, &items);
+    fill_above(&mut tiles, summaries, me, &finer, &items, &stripes);
     encode(tiles);
     // The index: the same items as the map's, but the safety ones as `safety_index` has them.
     items.retain(|i| !is_safety(i));
@@ -668,6 +681,50 @@ fn cut_cell(
             .filter(|i| depth_of(i).is_some_and(|d| d.tidal)),
     );
     Ok((cell, items, pieces))
+}
+
+/// Marks a chart's water from the zoom it's drawn at twice the chart's scale (enlarged.rs).
+struct Stripes {
+    from: u8,
+    /// The charts over it, and those of the same scale drawn after it: where two overlap, only one
+    /// has the stripes.
+    over: enlarged::Finer,
+}
+
+impl Stripes {
+    fn new(summaries: &[Summary], k: usize, me: &Summary) -> Stripes {
+        let over = summaries
+            .iter()
+            .skip(k + 1)
+            .filter(|f| coverage::boxes_meet(&f.cover_box, &me.cover_box))
+            .map(|f| (*f.zooms.start(), f.coverage.as_slice()));
+        Stripes {
+            from: enlarged::from(enlarged::own_zoom(me.natural)),
+            over: enlarged::Finer::new(over),
+        }
+    }
+
+    /// Add a depth area to its tile. Where a more detailed chart takes part of it, that part
+    /// stays as it is, under that chart, and the rest is drawn once more, marked.
+    fn add(&self, to: &mut Vec<tile::TileFeature>, id: tile::TileId, mut area: tile::TileFeature) {
+        if id.z < self.from {
+            to.push(area);
+            return;
+        }
+        let mark = ("from".to_string(), tile::Value::Int(i64::from(self.from)));
+        let Some(left) = self.over.left_of(id, &area.geometry) else {
+            area.properties.push(mark);
+            to.push(area);
+            return;
+        };
+        let mut properties = area.properties.clone();
+        properties.push(mark);
+        to.push(area);
+        to.extend(left.into_iter().map(|geometry| tile::TileFeature {
+            properties: properties.clone(),
+            geometry,
+        }));
+    }
 }
 
 /// The cell's items at its own zooms, each hidden where a finer cell takes its layer over;
@@ -1665,6 +1722,7 @@ fn fill_above(
     me: &Summary,
     finer: &[&Summary],
     items: &[tile::Item],
+    stripes: &Stripes,
 ) {
     let end = *me.zooms.end();
     for z in end + 1..=(end + FILL_UP).min(MAX_ZOOM) {
@@ -1681,13 +1739,16 @@ fn fill_above(
                 _ => (item.layer, item.properties.clone()),
             };
             for (id, geometry) in tile::cut_in(&item.shape, z, Some(&only)) {
-                tiles
-                    .entry((id, layer.number()))
-                    .or_default()
-                    .push(tile::TileFeature {
-                        properties: properties.clone(),
-                        geometry,
-                    });
+                let feature = tile::TileFeature {
+                    properties: properties.clone(),
+                    geometry,
+                };
+                let to = tiles.entry((id, layer.number())).or_default();
+                if item.layer == Layer::DepthAreas {
+                    stripes.add(to, id, feature);
+                } else {
+                    to.push(feature);
+                }
             }
         }
     }
@@ -2314,6 +2375,59 @@ mod tests {
     fn square(w: f64, s: f64, e: f64, n: f64) -> Vec<coverage::Polygon> {
         let p = |lon, lat| crate::Pos { lon, lat };
         vec![vec![vec![p(w, s), p(e, s), p(e, n), p(w, n), p(w, s)]]]
+    }
+
+    #[test]
+    fn a_coarse_charts_water_gets_stripes_beside_a_finer_chart_not_under_it() {
+        // A tile's water, its west half under a chart drawn from zoom 13 on.
+        let id = tile::TileId {
+            z: 13,
+            x: 0,
+            y: 4096,
+        };
+        let side = 360.0 / f64::from(1 << id.z);
+        let p = |lon, lat| crate::Pos { lon, lat };
+        let (w, middle) = (-180.0, -180.0 + side / 2.0);
+        let finer = vec![vec![vec![
+            p(w, -1.0),
+            p(w, 1.0),
+            p(middle, 1.0),
+            p(middle, -1.0),
+            p(w, -1.0),
+        ]]];
+        let e = tile::EXTENT as i32;
+        let water = || tile::TileFeature {
+            properties: vec![("drval1".to_string(), tile::Value::Int(2))],
+            geometry: tile::TileGeometry::Polygons(vec![vec![
+                (0, 0),
+                (e, 0),
+                (e, e),
+                (0, e),
+                (0, 0),
+            ]]),
+        };
+        let with = |over: &[(u8, &[coverage::Polygon])], from, id| {
+            let stripes = Stripes {
+                from,
+                over: enlarged::Finer::new(over.iter().copied()),
+            };
+            let mut to = Vec::new();
+            stripes.add(&mut to, id, water());
+            to
+        };
+        let marked = |f: &tile::TileFeature| f.properties.iter().any(|(k, _)| k == "from");
+        // Not enlarged yet; enlarged with nothing finer there.
+        assert!(!with(&[(13, &finer)], 14, id).iter().any(marked));
+        assert!(with(&[], 13, id).iter().all(marked));
+        // Under the finer chart whole and unmarked, and marked only in the half beside it.
+        let both = with(&[(13, &finer)], 13, id);
+        assert_eq!(both.iter().map(marked).collect::<Vec<_>>(), [false, true]);
+        let tile::TileGeometry::Polygons(rings) = &both[1].geometry else {
+            panic!("an area stays an area");
+        };
+        assert!(rings[0].iter().all(|&(x, _)| x >= e / 2 - 1));
+        // A chart that isn't drawn yet takes nothing.
+        assert!(with(&[(14, &finer)], 13, id).iter().all(marked));
     }
 
     #[test]

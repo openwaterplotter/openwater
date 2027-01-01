@@ -302,7 +302,7 @@ where a section has advanced settings.
 - [ ] **Anchor watch** with a radius drawn on the chart. the anchor alarm tile on a
       dashboard (drop, type a position, raise; the alarm in the core, on the ships' card, also for
       no position). Not yet: the circle on the chart.
-- [ ] **Chart honesty**: overscale/underscale indication, "no chart here", chart quality where
+- [ ] **Chart honesty**: overscale indication (done: FR-CHT-011), "no chart here", chart quality where
       known, updates status (FR-CUR), "not for navigation" where it applies.
 - [ ] **Data-source status**: which GPS, fix quality, age; staleness shown on the boat symbol.
 - [ ] **Orientation modes** (north-up, course-up, head-up) and a look-ahead offset.

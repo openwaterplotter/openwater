@@ -13,6 +13,7 @@ import org.maplibre.android.maps.MapView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -189,6 +190,37 @@ internal fun requestLayers(
         sendToCore(core, ask("weather_map_clear"))
     } else if (windAsk && windAsks.mayAsk()) sendToCore(core, boxed("weather_map").put("zoom", zoom))
 }
+
+/**
+ * Asks the core how much the map's charts are enlarged as it's now (FR-CHT-011), as `view`; the
+ * answer comes in [CoreFeed.enlarged]. `plain`: not at all, as the wind's colors hide the depths.
+ */
+internal fun askEnlarged(core: Core, m: MapLibreMap, view: String, plain: Boolean) {
+    val ask = JSONObject().put("cmd", if (plain) "charts_enlarged_clear" else "charts_enlarged").put("view", view)
+    if (!plain) {
+        // What's in the middle of the screen, which the camera's target isn't with the drawer up.
+        val at = m.projection.fromScreenLocation(PointF(m.width / 2, m.height / 2))
+        val (west, south, east, north) = screenBox(m)
+        ask.put("lat", at.latitude).put("lon", at.longitude).put("zoom", m.cameraPosition.zoom)
+            .put("west", west).put("south", south).put("east", east).put("north", north)
+    }
+    sendToCore(core, ask)
+}
+
+/** The stripes on coarser charts' water, by the core's answer for this map; none without one. */
+internal fun stripesOn(style: Style, opacity: String?) {
+    val paint = JSONObject().put("fill-opacity", if (opacity == null) 0.0 else JSONArray(opacity))
+    val looks = JSONObject()
+    for (layer in listOf("under-enlarged", "depare-enlarged")) looks.put(layer, JSONObject().put("paint", paint))
+    applyLooks(style, looks)
+}
+
+/** The stripes' opacity in the core's answer, as text, so the map is only redone for another one. */
+internal fun stripesOpacity(enlarged: JSONObject?): String? = enlarged?.optJSONArray("opacity")?.toString()
+
+/** "Chart enlarged 4×"; null while the chart in the middle isn't, or not twice. */
+internal fun enlargedWords(enlarged: JSONObject?): String? =
+    enlarged?.optInt("times")?.takeIf { it >= 2 }?.let { "Chart enlarged $it×" }
 
 /**
  * Tells [mapView] the activity's lifecycle, as MapLibre needs: paused and stopped when the app

@@ -191,6 +191,19 @@ internal fun ChartLayerEffects(
         else applyLooks(style, JSONObject(Theme.hexes(ChartLooks)))
     }
 
+    // The stripes on a coarser chart's water (FR-CHT-011); under the wind's colors they're hidden
+    // with the rest.
+    LaunchedEffect(chartStyleLoaded, mapReady, idleTick, feed.chartsetName, plainChart) {
+        val m = mapReady ?: return@LaunchedEffect
+        delay(150)
+        askEnlarged(core, m, HomeView, plainChart)
+    }
+    val stripes = stripesOpacity(feed.enlarged?.optJSONObject(HomeView))
+    LaunchedEffect(chartStyleLoaded, stripes) {
+        val style = chartStyleLoaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        stripesOn(style, stripes)
+    }
+
     // ---- The layers (the Layers button) ----
     val tidesOn = settings.settingOn("map.tides")
     LaunchedEffect(tidesOn) { if (!tidesOn) tideDismissed = false }

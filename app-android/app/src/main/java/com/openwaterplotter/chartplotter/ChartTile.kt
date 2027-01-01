@@ -113,11 +113,12 @@ internal data class DashFeed(
     val helm: (@Composable (Modifier, Boolean) -> Unit)? = null,
     /**
      * The core, for a chart tile's layers (their answers by view: currents' arrows, the wind),
-     * and the state's current_arrows and weather_barbs (each chart's, by view).
+     * and the state's current_arrows, weather_barbs and enlarged (each chart's, by view).
      */
     val core: Core? = null,
     val currentArrows: JSONObject? = null,
     val weatherBarbs: JSONObject? = null,
+    val enlarged: JSONObject? = null,
     /** The core's state.weather: the wind's forecast. */
     val weather: JSONObject = JSONObject(),
     /**
@@ -291,6 +292,19 @@ internal fun ChartTile(
         applyLooks(style, JSONObject(Theme.hexes(depthRestyle(json, depthUnit, safetyDepth, tideM))))
         applyLooks(style, JSONObject(Theme.hexes(if (plain) PlainLooks else ChartLooks)))
         setChartPlain(style, chartLayerIds, plain)
+    }
+    // The stripes on a coarser chart's water (FR-CHT-011), as the Chart page.
+    val enlarged = feed.enlarged?.optJSONObject(view)
+    LaunchedEffect(map, loaded, idleTick, feed.chartset, plain) {
+        val m = map ?: return@LaunchedEffect
+        val c = feed.core ?: return@LaunchedEffect
+        delay(150)
+        askEnlarged(c, m, view, plain)
+    }
+    val stripes = stripesOpacity(enlarged)
+    LaunchedEffect(loaded, stripes) {
+        val style = loaded?.first?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        stripesOn(style, stripes)
     }
     // ---- The layers: asked for as this chart's view after the map settles, as the time moves,
     // each minute, when one is turned on or off, and with another forecast (a piece of one
@@ -591,6 +605,7 @@ internal fun ChartTile(
             onCovered = { if (it != coveredNow) coveredNow = it },
             inTile = true,
             toolCount = if (layersButton) 1 else 0,
+            enlarged = enlargedWords(enlarged),
             mob = mobButton,
         )
     }

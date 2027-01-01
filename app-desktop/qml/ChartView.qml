@@ -143,6 +143,7 @@ Item {
         if (chartTideWanted && tideViewMoved()) chartTideSettle.restart()
         if (currentArrowsWanted) currentSettle.restart()
         if (windBarbsWanted) windSettle.restart()
+        if (enlargedWanted && !enlargedSoon.running) enlargedSoon.start()
     }
 
     // ---- The boat, ships, currents and plain land and water: colors and the map layers'
@@ -1187,6 +1188,34 @@ Item {
     // The window's windForecast changed (it's the app's, not the chart's).
     Connections { target: window; function onWindForecastChanged() { windSettle.restart() } }
 
+    // ---- How much the charts are enlarged (FR-CHT-011): the label bottom right, and the stripes on
+    // the water a coarser chart fills in with beside a more detailed one. Asked of the core for this
+    // chart's view, four times a second at most while it moves. Not while the wind's colors show:
+    // the chart is plain, its depths hidden. ----
+    readonly property bool enlargedWanted: window.chartMode && chart.shown && !window.bench && !windPlain
+
+    function askEnlarged() {
+        if (!enlargedWanted) {
+            chart.core.chartsEnlargedClear(viewName)
+            return
+        }
+        const corners = chart.viewCorners()
+        const lats = corners.map(c => c[0]), lons = corners.map(c => c[1])
+        chart.core.chartsEnlarged(viewName, map.coordinate[0], map.coordinate[1], map.zoomLevel,
+                                  Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats))
+    }
+
+    onEnlargedWantedChanged: enlargedSoon.start()
+
+    Timer { id: enlargedSoon; interval: 250; running: true; onTriggered: chart.askEnlarged() }
+
+    // Another chart set: its own outlines.
+    Connections { target: window; function onChartsetChanged() { enlargedSoon.start() } }
+
+    readonly property var enlarged: (chart.core.viewAnswers[viewName] || {}).enlarged || ({})
+    // As text, so the map restyles its tiles only when it's another one, not at each answer.
+    readonly property string stripesOpacity: JSON.stringify(enlarged.opacity ?? 0)
+
     // ---- The chart's soundings with the tide (FR-ENV-004): with the tides
     // layer on, from zoom 10, each tidal sounding is the charted depth plus the height at the time
     // shown, from the station "Tide here" names, else the nearest to the middle of the map. For
@@ -1299,7 +1328,7 @@ Item {
     }
     // Restyling only applies to a chart: added when one appears, dropped when it goes.
     function restyleChart(on) {
-        for (const p of [underStyle, depareStyle, plainBackground, plainWorldSea, plainWorldLand, plainWorldLakes, plainNames, plainNamesInk, plainPlacesInk,
+        for (const p of [underStyle, depareStyle, underStripes, depareStripes, plainBackground, plainWorldSea, plainWorldLand, plainWorldLakes, plainNames, plainNamesInk, plainPlacesInk,
                            streamsStyle, depcntStyle, soundgStyle, depcntLabelStyle, dangersStyle,
                            overheadLabelStyle]) {
             if (on) map.addStyleParameter(p)
@@ -2092,6 +2121,22 @@ Item {
         property string source: "enc"
         paint: chart.windPlain ? ({ "fill-color": ["case", ["has", "land"], chart.plainLand, chart.plainWater] })
                                : chart.looks(chart.areaLooks, "under", "paint")
+    }
+
+    LayerParameter {
+        id: underStripes
+        styleId: "under-enlarged"
+        type: "fill"
+        property string source: "enc"
+        paint: ({ "fill-opacity": JSON.parse(chart.stripesOpacity) })
+    }
+
+    LayerParameter {
+        id: depareStripes
+        styleId: "depare-enlarged"
+        type: "fill"
+        property string source: "enc"
+        paint: ({ "fill-opacity": JSON.parse(chart.stripesOpacity) })
     }
 
     // Water too narrow for its area to show, a line. Under the wind it's the shore's: over the
@@ -3154,6 +3199,7 @@ Item {
     // highlighted. Not following: a sight, which goes back to the boat in the orientation
     // used last. No position (none yet, or lost): none of them. ----
     Column {
+        id: followButtons
         visible: chart.gpsOk && !window.bench && chart.overlaysShown
         anchors { right: chart.right; bottom: chart.bottom; margins: 12; bottomMargin: 24 }
         spacing: 12
@@ -3236,6 +3282,32 @@ Item {
                     color: sightButton.ink
                 }
             }
+        }
+    }
+
+    // How much the chart in the middle is enlarged (FR-CHT-011): bottom right, beside the buttons,
+    // above the tide's message where that reaches it. Not in a tile too small for it to leave any
+    // chart.
+    Rectangle {
+        id: enlargedLabel
+        visible: chart.enlargedWanted && !!chart.enlarged.times && chart.overlaysShown && chart.width >= 240 && chart.height >= 160
+        z: 2
+        anchors {
+            right: followButtons.visible && followButtons.width > 0 ? followButtons.left : chart.right
+            bottom: chart.bottom
+            margins: 12
+            bottomMargin: tideChipBox.visible && x < tideChipBox.x + tideChipBox.width + 8 ? 24 + tideChipBox.height + 8 : 24
+        }
+        width: enlargedText.implicitWidth + 16
+        height: enlargedText.implicitHeight + 8
+        radius: 8
+        color: Theme.c("#e6ffffff")
+        Text {
+            id: enlargedText
+            anchors.centerIn: parent
+            text: "Chart enlarged " + chart.enlarged.times + "×"
+            font.pixelSize: 13
+            color: Theme.c("#333333")
         }
     }
 

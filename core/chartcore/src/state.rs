@@ -9,9 +9,9 @@ use settings::keys;
 use crate::connection::ConnectionStatus;
 use crate::{
     Notice, Shared, ahead, alarms, anchor, background, boat_wifi, chart_manager, clock, connection,
-    current, display, explain, find, links, looking, map_ships, markers, metered, no_position,
-    pictures, places, route, route_now, saved, sky, suggest, system, test_alarm, tide, timer,
-    timezone, tracks, transfer, user_settings, views, wifi, wind,
+    current, display, enlarged, explain, find, links, looking, map_ships, markers, metered,
+    no_position, pictures, places, route, route_now, saved, sky, suggest, system, test_alarm, tide,
+    timer, timezone, tracks, transfer, user_settings, views, wifi, wind,
 };
 
 /// The state as JSON (see [`State`]), from `shared` locked by the caller.
@@ -166,6 +166,7 @@ pub(crate) fn json(shared: &Shared) -> String {
         current: &shared.current,
         current_views: &shared.current_views,
         current_arrows: &shared.current_arrows,
+        enlarged: &shared.enlarged,
         weather: &shared.weather.view,
         weather_barbs: &shared.weather.barbs,
         wind_along: &shared.weather.along,
@@ -286,6 +287,8 @@ pub(crate) struct State<'a> {
     current_views: &'a views::PerView<current::CurrentView>,
     /// The map's current arrows are ready, for this time; fetch them with `current_arrows_json`.
     current_arrows: &'a views::PerView<current::ArrowsView>,
+    /// How much each chart view enlarges its charts (FR-CHT-011).
+    enlarged: &'a views::PerView<enlarged::EnlargedView>,
     /// The wind forecast kept, and a download under way (FR-ENV-003).
     weather: &'a wind::WeatherView,
     /// The map's wind barbs are ready, for this time; fetch them with `weather_barbs_json`.

@@ -466,6 +466,12 @@ impl Canvas {
                 // Thin and light.
                 self.stroke(pm, &pts, 0.9, MAG);
             }
+            // Water drawn well past its chart's scale (S-52's overscale pattern).
+            "ar-enlarged" => {
+                for x in [6.0, 18.0] {
+                    self.stroke(pm, &[(x, -2.0), (x, 26.0)], 1.0, GREY);
+                }
+            }
             "ar-cable" => self.stroke(
                 pm,
                 &[
@@ -746,7 +752,7 @@ pub const STRUCTURES: [&str; 3] = ["st-dolphin", "st-deviation", "st-mooring-buo
 /// anchor, anchoring prohibited, entry prohibited, a caution's "!", information's "i", a cable
 /// area, a marine farm's fish, a precautionary area's triangle, a traffic lane's arrow (pointing
 /// up: the style turns it to the lane's direction). Always in the sprite.
-pub const AREAS: [&str; 10] = [
+pub const AREAS: [&str; 11] = [
     "ar-cable-wave",
     "ar-anchor",
     "ar-anchor-no",
@@ -757,6 +763,7 @@ pub const AREAS: [&str; 10] = [
     "ar-fish",
     "ar-precaution",
     "ar-arrow",
+    "ar-enlarged",
 ];
 
 /// The fixed symbol `key` (one of [`DANGERS`], [`LIGHTS`] or [`OVERHEAD`]) in `palette` at
@@ -774,7 +781,7 @@ pub fn draw_named(key: &str, palette: Palette, ratio: u32) -> Option<Pixmap> {
 }
 
 /// The symbol the style repeats along a line: its whole cell is the pattern.
-const PATTERN: &str = "ar-cable-wave";
+const PATTERNS: [&str; 2] = ["ar-cable-wave", "ar-enlarged"];
 
 /// How many device pixels are empty on every side of a symbol, as `(left and right, top and
 /// bottom)`: the same on opposite sides, so its middle stays on its position.
@@ -827,7 +834,7 @@ pub fn sprite(symbols: &[MarkSymbol], palette: Palette, ratio: u32) -> Option<(V
             Transform::identity(),
             None,
         );
-        let (across, down) = if key == PATTERN {
+        let (across, down) = if PATTERNS.contains(&key.as_str()) {
             (0, 0)
         } else {
             margins(&image)
@@ -957,7 +964,9 @@ mod tests {
                 assert_eq!(at % 48 * 2 + size, 48, "{key}");
             }
         }
-        assert_eq!(number(PATTERN, "width"), 48);
+        for pattern in PATTERNS {
+            assert_eq!(number(pattern, "width"), 48);
+        }
         // Empty edges would keep buoys further apart than they look.
         assert!(number(&symbols[0].key(), "width") <= 2 * 18);
     }

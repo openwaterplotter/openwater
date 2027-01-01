@@ -120,7 +120,8 @@ class CoreBridge : public QObject {
     Q_PROPERTY(QVariantMap tide READ tide NOTIFY tideChanged)
     // Each chart's answers (docs/10 §10.12), by view name ("home", a dashboard's chart tile):
     // {view: {currentArrowsSeq, windBarbsSeq, windSpeeds: {cols, rows, west, south, east, north}
-    // or null, chartTide: {height_m, station, at}}}, each there once answered. A seq changing
+    // or null, chartTide: {height_m, station, at}, enlarged: {times or null, opacity: the stripes'
+    // "fill-opacity"}}}, each there once answered. A seq changing
     // means fetch with currentArrows(view) or windBarbs(view).
     Q_PROPERTY(QVariantMap viewAnswers READ viewAnswers NOTIFY viewAnswersChanged)
     // Our boat's values for the dashboard's tiles (docs/10 §10.12): [{path, name, kind, value,
@@ -230,6 +231,11 @@ public:
     // The map has settled here (for charts.offer, "Download charts?"); the user answered it.
     Q_INVOKABLE void chartsMapView(double lat, double lon, double zoom);
     Q_INVOKABLE void chartsOfferDismiss();
+    // How much a chart enlarges its charts (FR-CHT-011) in its view: the middle, the zoom and the
+    // box, past 180 across the date line. Ready as viewAnswers[view].enlarged.
+    Q_INVOKABLE void chartsEnlarged(const QString &view, double lat, double lon, double zoom, double west, double south,
+                                    double east, double north);
+    Q_INVOKABLE void chartsEnlargedClear(const QString &view);
     // The sailor acknowledged the dangers-ahead warning (FR-NAV-012).
     Q_INVOKABLE void aheadAck();
     // Silence the alarms sounding now; they stay shown.

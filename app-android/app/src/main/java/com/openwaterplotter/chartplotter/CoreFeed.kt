@@ -90,6 +90,8 @@ internal class CoreFeed(private val core: Core) {
     // The Chart page's (view HomeView) tide in the soundings, current arrows and wind barbs.
     var chartTide by mutableStateOf<JSONObject?>(null); private set
     var currents by mutableStateOf<JSONObject?>(null); private set
+    /** How much each chart enlarges its charts (the state's `enlarged`), by view: for [stripesOn]. */
+    var enlarged by mutableStateOf<JSONObject?>(null); private set
     /**
      * The wind's answer. When the core drops it (a new piece of forecast arrived: every chart
      * asks again), the old one stays drawn until the new one comes.
@@ -230,6 +232,7 @@ internal class CoreFeed(private val core: Core) {
         obj("plan", json.optJSONObject("route_plan")) { plan = it }
         obj("ghost", json.optJSONObject("ghost")) { ghost = it }
         obj("chartTide", json.optJSONObject("chart_tide")?.optJSONObject(HomeView)) { chartTide = it }
+        obj("enlarged", json.optJSONObject("enlarged")) { enlarged = it }
         val ca = json.optJSONObject("current_arrows")?.optJSONObject(HomeView)
         if (changed("currents", ca?.optLong("seq")?.toString())) out += { currents = ca }
         val wb = json.optJSONObject("weather_barbs")?.optJSONObject(HomeView)
