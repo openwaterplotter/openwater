@@ -3,7 +3,7 @@
 //! its file at the first question, and again once there's another chart set.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use enc::Pos;
 use enc::enlarged::{Enlarged, Outlines};
@@ -11,8 +11,10 @@ use serde::Serialize;
 
 use crate::{SharedState, chart_manager, lock};
 
-/// The outlines of the chart set at a path.
-pub type Kept = Option<(PathBuf, Arc<Outlines>)>;
+/// The outlines of the chart set at a path. Its lock is held while they're read, so questions that
+/// come meanwhile wait for them instead of each reading the file. Never take it while holding the
+/// shared state's.
+pub type Kept = Arc<Mutex<Option<(PathBuf, Arc<Outlines>)>>>;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EnlargedView {
@@ -44,29 +46,45 @@ pub fn ask(shared: &SharedState, view: &str, middle: [f64; 2], area: [f64; 4], z
     {
         return;
     }
-    let (seq, path, kept) = {
+    let (seq, kept) = {
         let mut s = lock(shared);
-        let path = chart_manager::chartset_path(&s.charts);
-        (s.enlarged.ask(view), path, s.outlines.clone())
+        (s.enlarged.ask(view), Arc::clone(&s.outlines))
     };
     let shared = Arc::clone(shared);
     let view = view.to_string();
     tokio::task::spawn_blocking(move || {
-        let Some(path) = path else {
-            lock(&shared).enlarged.clear(&view);
+        let Some(outlines) = current(&shared, &kept, &view, seq) else {
             return;
-        };
-        let outlines = match kept {
-            Some((of, outlines)) if of == path => outlines,
-            _ => {
-                let read = Arc::new(read(&path));
-                lock(&shared).outlines = Some((path, Arc::clone(&read)));
-                read
-            }
         };
         let answer = EnlargedView::new(look(&outlines, middle, area, zoom));
         lock(&shared).enlarged.answer(&view, seq, answer);
     });
+}
+
+/// The outlines of the chart set in use, read unless they're kept already. None with no chart set,
+/// or when a newer question came while this one waited.
+fn current(shared: &SharedState, kept: &Kept, view: &str, seq: u64) -> Option<Arc<Outlines>> {
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    // Which chart set is asked only now: another may have come while this waited.
+    let path = {
+        let mut s = lock(shared);
+        if !s.enlarged.is_latest(view, seq) {
+            return None;
+        }
+        let Some(path) = chart_manager::chartset_path(&s.charts) else {
+            s.enlarged.clear(view);
+            return None;
+        };
+        path
+    };
+    if let Some((of, outlines)) = &*kept
+        && *of == path
+    {
+        return Some(Arc::clone(outlines));
+    }
+    let outlines = Arc::new(read(&path));
+    *kept = Some((path, Arc::clone(&outlines)));
+    Some(outlines)
 }
 
 /// None for a chart set made before charts had them: it shows while they're compiled again.
@@ -77,7 +95,7 @@ fn read(path: &Path) -> Outlines {
     })
 }
 
-/// [`Outlines::view`], for longitudes that go past 180: charts end at the date line.
+/// [`Outlines::view`], for a map that may have been moved round the world more than once.
 fn look(outlines: &Outlines, [lat, lon]: [f64; 2], area: [f64; 4], zoom: f64) -> Enlarged {
     let round = (lon / 360.0).round() * 360.0;
     let [w, s, e, n] = area;
@@ -123,5 +141,27 @@ mod tests {
             14.0,
         );
         assert_eq!(seen, Enlarged::default());
+    }
+
+    #[test]
+    fn outlines_are_read_once_and_only_for_the_latest_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared: SharedState = Arc::new(Mutex::new(crate::Shared::default()));
+        let kept = Arc::clone(&lock(&shared).outlines);
+        let ask = || lock(&shared).enlarged.ask("home");
+        // No chart set.
+        assert!(current(&shared, &kept, "home", ask()).is_none());
+        let use_set =
+            |name| chart_manager::set_chartset(&mut lock(&shared).charts, dir.path(), name);
+        use_set("chartset-1");
+        let old = ask();
+        let first = current(&shared, &kept, "home", ask()).unwrap();
+        assert!(current(&shared, &kept, "home", old).is_none());
+        let again = current(&shared, &kept, "home", ask()).unwrap();
+        assert!(Arc::ptr_eq(&first, &again));
+        // Another chart set has its own.
+        use_set("chartset-2");
+        let other = current(&shared, &kept, "home", ask()).unwrap();
+        assert!(!Arc::ptr_eq(&first, &other));
     }
 }

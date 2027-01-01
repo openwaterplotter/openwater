@@ -386,22 +386,30 @@ impl Outlines {
         Ok(Outlines(out))
     }
 
-    /// A view of the map: its middle, its box [west, south, east, north] and its zoom.
+    /// A view of the map: its middle, its box [west, south, east, north] and its zoom. The box may
+    /// go past 180 either way; charts end at the date line, so those beyond it are looked for a
+    /// turn of the world further.
     pub fn view(&self, middle: Pos, view: [f64; 4], zoom: f64) -> Enlarged {
         let [w, s, e, n] = view;
         let corner = |lon, lat| Pos { lon, lat };
-        let shape = vec![vec![
-            corner(w, s),
-            corner(w, n),
-            corner(e, n),
-            corner(e, s),
-            corner(w, s),
-        ]];
+        let boxes = [0.0, -360.0, 360.0].map(|turn| {
+            let (w, e) = (w + turn, e + turn);
+            let shape: Polygon = vec![vec![
+                corner(w, s),
+                corner(w, n),
+                corner(e, n),
+                corner(e, s),
+                corner(w, s),
+            ]];
+            ([w, s, e, n], shape)
+        });
         let drawn = || self.0.iter().filter(|o| f64::from(o.first) <= zoom);
         let in_view: Vec<u8> = drawn()
             .filter(|o| {
-                coverage::boxes_meet(&o.bbox, &view)
-                    && o.cover.iter().any(|p| coverage::areas_overlap(p, &shape))
+                boxes.iter().any(|(b, shape)| {
+                    coverage::boxes_meet(&o.bbox, b)
+                        && o.cover.iter().any(|p| coverage::areas_overlap(p, shape))
+                })
             })
             .map(|o| from(o.own_zoom))
             .collect();
@@ -561,6 +569,39 @@ mod tests {
         assert_eq!(view(-124.15, 47.45, 0.5, 12.0).finest, Some(15));
         // No chart there.
         assert_eq!(view(-100.0, 47.45, 0.1, 9.0), Enlarged::default());
+    }
+
+    #[test]
+    fn a_view_across_the_date_line_has_the_charts_on_both_sides() {
+        let outline = |own_zoom, cover: Polygon| Outline {
+            own_zoom,
+            first: 6,
+            bbox: coverage::bbox(std::slice::from_ref(&cover)),
+            cover: vec![cover],
+        };
+        let (west, east) = (
+            boxed(178.0, 50.0, 180.0, 53.0),
+            boxed(-180.0, 50.0, -178.0, 53.0),
+        );
+        // The more detailed chart beyond the line, seen from either side, and from the line itself
+        // (where no chart has the middle: it's on their edges).
+        for (coarse, fine, middle) in [
+            (&west, &east, 179.9),
+            (&west, &east, 180.0),
+            (&east, &west, -179.9),
+            (&east, &west, -180.0),
+        ] {
+            let all = Outlines(vec![
+                outline(8.0, coarse.clone()),
+                outline(12.0, fine.clone()),
+            ]);
+            let b = [middle - 0.5, 51.0, middle + 0.5, 52.0];
+            let seen = all.view(pos(middle, 51.5), b, 10.0);
+            assert_eq!(seen.finest, Some(13), "{middle}");
+            if middle.abs() < 180.0 {
+                assert_eq!(seen.times, Some(4.0), "{middle}");
+            }
+        }
     }
 
     proptest! {
