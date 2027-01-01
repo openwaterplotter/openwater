@@ -184,6 +184,25 @@ pub enum Command {
         lon: f64,
         zoom: f64,
     },
+    /// A chart shows this view of the map: how much it enlarges its charts is in the state's
+    /// `enlarged` (FR-CHT-011). Across the date line its longitudes go past 180.
+    ChartsEnlarged {
+        /// Which chart asks (docs/10 §10.12); the Home chart's if not said.
+        #[serde(default = "views::home")]
+        view: String,
+        /// The view's middle.
+        lat: f64,
+        lon: f64,
+        zoom: f64,
+        west: f64,
+        south: f64,
+        east: f64,
+        north: f64,
+    },
+    ChartsEnlargedClear {
+        #[serde(default = "views::home")]
+        view: String,
+    },
     /// The user answered `charts.offer` (yes or not now): don't ask again near there.
     ChartsOfferDismiss,
     /// Use the settings file at `path` (created if missing; ADR-0006). Until then, settings

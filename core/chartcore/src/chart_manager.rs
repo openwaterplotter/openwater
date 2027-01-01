@@ -81,6 +81,13 @@ pub fn chartset_path(s: &ChartsState) -> Option<PathBuf> {
     Some(chartset::path(s.dir.as_deref()?, s.chartset.as_deref()?))
 }
 
+/// For other modules' tests: the chart set `name` in `dir` is in use.
+#[cfg(test)]
+pub fn set_chartset(s: &mut ChartsState, dir: &std::path::Path, name: &str) {
+    s.dir = Some(dir.to_path_buf());
+    s.chartset = Some(name.to_string());
+}
+
 /// Use `dir` as the charts folder: load the saved catalogue and installed charts, and
 /// check for new editions if the last check is more than a day old (FR-CUR-001).
 pub fn open(shared: &SharedState, dir: PathBuf) {

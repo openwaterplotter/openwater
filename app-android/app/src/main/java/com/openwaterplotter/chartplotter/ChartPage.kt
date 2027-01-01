@@ -694,7 +694,7 @@ fun AppScreen(core: Core, openAsked: OpenAsked = OpenAsked()) {
                             card = tapCardContent.takeIf { tileTapKey.isNotEmpty() },
                             onCardClose = { if (tileTapKey.isNotEmpty()) closeCard() },
                             phone = phone, editing = editor.editing, plan = plan, helm = helmStrip.takeIf { stripShown },
-                            core = core, currentArrows = dashArrows, weatherBarbs = dashBarbs, weather = weather,
+                            core = core, currentArrows = dashArrows, weatherBarbs = dashBarbs, enlarged = feed.enlarged, weather = weather,
                             onWindUsed = ::windUsed,
                             alarmPanel = alarmPanel,
                             onRouteSettings = { routeSettingsOpen = true },

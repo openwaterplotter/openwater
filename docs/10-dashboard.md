@@ -311,7 +311,7 @@ banners and buttons) becomes a component that can exist more than once:
 *Built (step 1c-ii):* what a chart asks the core about its own view (wind barbs and
 colors, current arrows, the tide its soundings use) carries the chart's **view name** (`"home"`;
 a chart tile its own); the core keeps one answer per view (`chartcore::views::PerView`), the
-state has them by view (`current_arrows`, `weather_barbs`, `chart_tide`), and `view_close`
+state has them by view (`current_arrows`, `weather_barbs`, `chart_tide`, `enlarged`), and `view_close`
 forgets a chart that's gone. The wind card's "forecast shown" follows the Home chart.
 
 **Screens and windows that change size.** Cells stay about 1 cm; each stretches slightly so the

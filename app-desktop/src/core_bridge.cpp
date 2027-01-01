@@ -148,6 +148,22 @@ void CoreBridge::chartsMapView(double lat, double lon, double zoom) {
                             {QStringLiteral("zoom"), zoom}});
 }
 
+void CoreBridge::chartsEnlarged(const QString &view, double lat, double lon, double zoom, double west, double south,
+                                double east, double north) {
+    sendCommand(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("charts_enlarged")},
+                            {QStringLiteral("view"), view},
+                            {QStringLiteral("lat"), lat},
+                            {QStringLiteral("lon"), lon},
+                            {QStringLiteral("zoom"), zoom},
+                            {QStringLiteral("west"), west},
+                            {QStringLiteral("south"), south},
+                            {QStringLiteral("east"), east},
+                            {QStringLiteral("north"), north}});
+}
+void CoreBridge::chartsEnlargedClear(const QString &view) {
+    sendCommand(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("charts_enlarged_clear")}, {QStringLiteral("view"), view}});
+}
+
 void CoreBridge::aheadAck() { sendCommand(QStringLiteral(R"({"cmd":"ahead_ack"})")); }
 void CoreBridge::alarmsSilence() { sendCommand(QStringLiteral(R"({"cmd":"alarms_silence"})")); }
 void CoreBridge::alarmTestStart() { sendCommand(QStringLiteral(R"({"cmd":"alarm_test"})")); }
@@ -1034,8 +1050,8 @@ void CoreBridge::readSettings() {
     emit settingsChanged();
 }
 
-// Each chart's answers (docs/10 §10.12): its current arrows, wind barbs and the tide its
-// soundings use, and a Current tile's place, by view name. Only when one changed: the chart
+// Each chart's answers (docs/10 §10.12): its current arrows, wind barbs, the tide its soundings
+// use and how much it enlarges its charts, and a Current tile's place, by view name. Only when one changed: the chart
 // redraws from them.
 void CoreBridge::readViewAnswers(const QJsonObject &state) {
     QJsonObject answers;
@@ -1058,6 +1074,9 @@ void CoreBridge::readViewAnswers(const QJsonObject &state) {
     const QJsonObject currents = state.value(QStringLiteral("current_views")).toObject();
     for (auto it = currents.begin(); it != currents.end(); ++it)
         merge(it.key(), QStringLiteral("current"), it.value());
+    const QJsonObject enlarged = state.value(QStringLiteral("enlarged")).toObject();
+    for (auto it = enlarged.begin(); it != enlarged.end(); ++it)
+        merge(it.key(), QStringLiteral("enlarged"), it.value());
     if (changed(m_viewAnswersSeen, answers)) {
         m_viewAnswers = answers.toVariantMap();
         emit viewAnswersChanged();

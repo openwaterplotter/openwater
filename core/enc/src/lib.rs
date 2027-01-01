@@ -30,6 +30,7 @@ pub mod coverage;
 pub mod datum;
 mod depth_numbers;
 pub mod detail;
+pub mod enlarged;
 pub mod explain;
 pub mod geo;
 // The modules that read chart files, untrusted input, also deny unchecked integer arithmetic

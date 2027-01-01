@@ -10,9 +10,9 @@ use tokio::sync::mpsc;
 
 use crate::{
     Command, Platform, SharedState, TICK, advance, ahead, anchor, boat_wifi, chart_manager, clock,
-    connection, current, display, explain, find, hazards, links, lock, markers, metered, mob,
-    pictures, places, route, saved, suggest, system, tide, timezone, tracks, transfer, usb_gps,
-    user_settings, wifi, wind,
+    connection, current, display, enlarged, explain, find, hazards, links, lock, markers, metered,
+    mob, pictures, places, route, saved, suggest, system, tide, timezone, tracks, transfer,
+    usb_gps, user_settings, wifi, wind,
 };
 
 /// One step of a task that runs as long as the core: a panic in it (a bug, here or in a
@@ -189,6 +189,17 @@ pub(crate) async fn run(
                     chart_manager::map_view(&shared, lat, lon, zoom);
                 }
             }
+            Command::ChartsEnlarged {
+                view,
+                lat,
+                lon,
+                zoom,
+                west,
+                south,
+                east,
+                north,
+            } => enlarged::ask(&shared, &view, [lat, lon], [west, south, east, north], zoom),
+            Command::ChartsEnlargedClear { view } => lock(&shared).enlarged.clear(&view),
             Command::ChartsOfferDismiss => chart_manager::dismiss_offer(&shared),
             Command::NetworkLook => {
                 tokio::spawn(connection::look(Arc::clone(&shared), connection::LOOK_FOR));
@@ -372,6 +383,7 @@ pub(crate) async fn run(
             Command::ViewClose { view } => {
                 let mut s = lock(&shared);
                 s.current_arrows.close(&view);
+                s.enlarged.close(&view);
                 s.chart_tide.close(&view);
                 s.current_views.close(&view);
                 s.weather.close(&view);

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -141,6 +142,8 @@ internal fun ChartOverlays(
     mapBearing: Double? = null,
     // "Zoom 12.4" under the buttons (Settings → Display → Advanced, for bug reports); null: none.
     zoomText: String? = null,
+    // "Chart enlarged 4×", bottom right (FR-CHT-011); null: none.
+    enlarged: String? = null,
     // The crew overboard button (FR-NAV-010); null: none.
     mob: (@Composable () -> Unit)? = null,
 ) {
@@ -221,6 +224,14 @@ internal fun ChartOverlays(
                 } else if (!following) MapButton(AppIcons.Boat, "Back to the boat", onBoat)
             }
         }
+        val enlargedLabel: @Composable () -> Unit = {
+            if (enlarged != null) Text(
+                enlarged,
+                Modifier.padding(end = 8.dp, bottom = 4.dp).background(tc(0xE6FFFFFF), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                fontSize = 13.sp, color = tc(0xFF333333), maxLines = 1,
+            )
+        }
         // While it's held or fills the screen, what it covers isn't followed or moved for.
         val drag = remember { DrawerDrag() }
         val still = !drag.held && !full
@@ -255,7 +266,11 @@ internal fun ChartOverlays(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     // (The box takes what the buttons leave, so they stay at the edge.)
-                    Box(Modifier.weight(1f)) { if (asked == null) windChip?.invoke(Modifier.padding(bottom = 4.dp)) }
+                    // Large text: the label goes under the wind's chip, which it would squeeze.
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+                        Box { if (asked == null) windChip?.invoke(Modifier.padding(bottom = 4.dp)) }
+                        enlargedLabel()
+                    }
                     orientation()
                 }
                 Box(
@@ -303,6 +318,7 @@ internal fun ChartOverlays(
                             )
                         }
                     }
+                    enlargedLabel()
                     orientation()
                 }
                 if (timeline != null) Surface(

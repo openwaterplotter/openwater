@@ -58,6 +58,12 @@ class SmallPartsTest {
         assertTrue(viewMoved(0f, 0f, 0.0, -358.0))
     }
 
+    @Test fun a_chart_is_called_enlarged_when_the_core_says_how_much() {
+        assertEquals("Chart enlarged 4×", enlargedWords(JSONObject("""{"times": 4, "opacity": 0}""")))
+        assertEquals(null, enlargedWords(JSONObject("""{"times": null, "opacity": 0}""")))
+        assertEquals(null, enlargedWords(null))
+    }
+
     @Test fun nmea_checksums() {
         val rmc = "\$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"
         assertTrue(nmeaChecksumOk(rmc))

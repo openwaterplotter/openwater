@@ -300,6 +300,7 @@ internal fun ChartPageUi(
         mapBearing = mapState.bearing,
         // Once a chart is shown and the map has come to rest (before that its zoom is 0).
         zoomText = if (settings.settingOn("display.show_zoom") && feed.chartsetName != null && mapState.camera != null) "Zoom " + zoomShown(mapState.zoom) else null,
+        enlarged = enlargedWords(feed.enlarged?.optJSONObject(HomeView)),
         mob = { MobButton(mob != null, pressMob) },
     )
 }
