@@ -49,7 +49,7 @@ pub struct Show {
     pub all: f64,
     /// Between the two, a thing shows once it's this many pixels from the more important ones
     /// around it; an area's limit ([`Kind::Limits`]) once the area is this many pixels across.
-    /// 0: no such rule for the kind.
+    /// 0: no such rule for the kind. Buoys, beacons and lights: far out ([`aids_apart`]).
     pub apart: f64,
 }
 
@@ -91,8 +91,26 @@ impl Kind {
 }
 
 /// Aids to navigation find room among each other, whichever row they're in; dangers likewise.
+/// This is the aids' distance zoomed out, where they'd cover the coast ([`aids_apart`]).
 pub const AIDS_APART: f64 = 28.0;
 pub const DANGERS_APART: f64 = 28.0;
+
+/// The aids' distance zoomed in: about as wide as a buoy's symbol, so where a sailor follows
+/// a channel its marks show until they'd touch (issue #109).
+const AIDS_CLOSE: f64 = 16.0;
+/// The zooms between which the distance shrinks from the one to the other: about where the map
+/// goes from a stretch of coast to one harbor.
+const AIDS_CLOSER: (f64, f64) = (11.0, 13.0);
+
+/// Lights this many pixels apart have room for their descriptions ("Fl G 4s") beside them, however
+/// close the marks themselves may be.
+pub const WORDS_APART: f64 = 28.0;
+
+/// How many pixels apart aids to navigation have room, at a zoom.
+pub fn aids_apart(zoom: f64) -> f64 {
+    let (from, to) = AIDS_CLOSER;
+    AIDS_APART + (AIDS_CLOSE - AIDS_APART) * ((zoom - from) / (to - from)).clamp(0.0, 1.0)
+}
 
 /// Depth contours stay this many pixels from each other and the shore.
 pub const LINES_APART: f64 = 6.0;
@@ -200,12 +218,30 @@ impl Kind {
     /// The style filter for a thing of this kind: is it shown at the map's zoom? (MapLibre takes
     /// the tile's whole zoom.)
     pub fn shown(self) -> Value {
+        self.shown_with(json!(["coalesce", ["get", "room"], 0]))
+    }
+
+    /// From which zoom a light's description is shown: it has room from one of its own
+    /// ([`WORDS_APART`]), also past the zoom where everything of its kind shows, as two printed
+    /// over each other can't be read. A tap on the light says it before.
+    pub fn words_shown(self) -> Value {
+        let room = json!(["coalesce", ["get", "words"], ["get", "room"], 0]);
+        json!([">=", ["zoom"], ["max", self.show().from, room]])
+    }
+
+    fn shown_with(self, room: Value) -> Value {
         let show = self.show();
         if show.apart <= 0.0 {
             return json!([">=", ["zoom"], show.from]);
         }
-        let room = json!(["coalesce", ["get", "room"], 0]);
         json!([">=", ["zoom"], ["min", show.all, ["max", show.from, room]]])
+    }
+
+    /// [`Self::shown`], but from the start of the zoom level in which it gets its room: for a layer
+    /// that leaves out what would overlap by itself, so a thing appears as soon as it fits instead
+    /// of at the next whole zoom.
+    pub fn shown_where_it_fits(self) -> Value {
+        self.shown_with(json!(["floor", ["coalesce", ["get", "room"], 0]]))
     }
 
     /// [`Self::shown`], and not in the kind's first `later` zoom levels: for what's least of it.
@@ -221,6 +257,29 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aids_move_closer_together_zoomed_in() {
+        let apart = [9.0, 11.0, 12.0, 13.0, 16.0].map(aids_apart);
+        assert_eq!(apart, [28.0, 28.0, 22.0, 16.0, 16.0]);
+        // Pixels are halved with each zoom level, so what had room keeps it.
+        for z in [10.0, 11.0, 12.0, 12.5] {
+            assert!(aids_apart(z + 0.5) <= aids_apart(z) * 0.5_f64.exp2());
+        }
+    }
+
+    #[test]
+    fn a_lights_words_wait_for_room_past_the_zoom_where_all_marks_show() {
+        for k in [Kind::Marks, Kind::FarLights] {
+            let show = k.show();
+            let room = json!(["coalesce", ["get", "words"], ["get", "room"], 0]);
+            assert_eq!(
+                k.words_shown(),
+                json!([">=", ["zoom"], ["max", show.from, room]])
+            );
+            assert!(k.shown().to_string().contains(&show.all.to_string()));
+        }
+    }
 
     #[test]
     fn the_tiles_hold_things_before_the_table_shows_them() {

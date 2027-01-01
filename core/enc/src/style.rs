@@ -226,6 +226,14 @@ fn table_filters() -> Vec<(&'static str, Value)> {
         Kind::FarLights.shown(),
         Kind::Marks.shown()
     ]);
+    // One with a light shows together with its flare, a layer of its own, and the two sides of a
+    // channel together.
+    let marks = json!([
+        "case",
+        ["any", ["has", "pair"], ["has", "far"], ["has", "lit"]],
+        aids,
+        Kind::Marks.shown_where_it_fits()
+    ]);
     let shore_rock = json!([
         "all",
         kind("rock"),
@@ -436,9 +444,19 @@ fn table_filters() -> Vec<(&'static str, Value)> {
         ("lights", aids.clone()),
         (
             "lights-label",
-            json!(["all", Kind::Marks.shown_later(LIGHT_WORDS_LATER), aids]),
+            json!([
+                "all",
+                [">=", ["zoom"], Kind::Marks.show().from + LIGHT_WORDS_LATER],
+                [
+                    "case",
+                    ["has", "far"],
+                    Kind::FarLights.words_shown(),
+                    Kind::Marks.words_shown()
+                ]
+            ]),
         ),
-        ("marks", aids),
+        ("marks", json!(["all", ["!", always_drawn()], marks])),
+        ("marks-always", json!(["all", always_drawn(), marks])),
     ]
 }
 
@@ -749,22 +767,6 @@ fn overhead_icon() -> Value {
         ["has", "radar"],
         "ov-radar",
         ""
-    ])
-}
-
-/// Which mark is drawn where several would overlap: lower first (MapLibre places symbols
-/// in sort-key order).
-fn mark_priority() -> Value {
-    json!([
-        "match",
-        ["get", "cat"],
-        ["cardinal", "isolated_danger"],
-        0,
-        ["lateral", "safe_water"],
-        1,
-        "special",
-        2,
-        3
     ])
 }
 
@@ -1123,6 +1125,58 @@ fn danger_lines() -> Vec<Value> {
     ]
 }
 
+/// Buoys, beacons and their lights: placed first those with room from the lowest zoom (in steps of
+/// [`crate::rooms::STEP`]). Of two sides of a channel that nearly coincide, the same one is on top
+/// in both layers: a red mark mustn't seem to have the green one's light.
+fn aid_order() -> Value {
+    json!([
+        "+",
+        ["coalesce", ["get", "room"], 0],
+        ["*", 0.1, ["coalesce", ["get", "pair"], 0]]
+    ])
+}
+
+/// The marks no other may hide, drawn even where they overlap: the two sides of a channel
+/// (rooms::facing), as one side alone misleads (#109), those that mark a danger, and those with a
+/// light seen from far.
+fn always_drawn() -> Value {
+    json!([
+        "any",
+        ["has", "pair"],
+        ["has", "far"],
+        [
+            "match",
+            ["get", "cat"],
+            ["cardinal", "isolated_danger"],
+            true,
+            false
+        ]
+    ])
+}
+
+/// The other marks ([`always_drawn`]): placed first the more important kind
+/// ([`crate::rooms::mark_rank`]), then as [`aid_order`]. By room alone a channel's buoy made way for
+/// a research buoy that had room sooner.
+fn mark_order() -> Value {
+    json!([
+        "+",
+        [
+            "*",
+            100,
+            [
+                "match",
+                ["get", "cat"],
+                ["lateral", "safe_water"],
+                2,
+                "special",
+                3,
+                4
+            ]
+        ],
+        aid_order()
+    ])
+}
+
 /// Lights and their descriptions.
 fn lights() -> Vec<Value> {
     vec![
@@ -1132,6 +1186,7 @@ fn lights() -> Vec<Value> {
         json!({ "id": "lights", "type": "symbol", "source": SRC, "source-layer": "lights",
           "layout": { "icon-image": ["match", ["get", "colour"], 3, "lt-red", 4, "lt-green",
                                      [1, 6, 11], "lt-yellow", "lt-magenta"],
+                      "symbol-sort-key": aid_order(),
                       "icon-allow-overlap": true, "icon-ignore-placement": true } }),
         // A light's description ("Fl G 4s") beside its mark, from zoom 13. It may overlap its
         // own mark (otherwise it was dropped next to nearly every buoy), but still keeps
@@ -1166,23 +1221,27 @@ fn danger_points(s: &DepthSettings) -> Vec<Value> {
 
 /// Buoys, beacons and daymarks.
 fn marks() -> Vec<Value> {
-    vec![
-        // Buoys, beacons and daymarks in ECDIS simplified symbols (as in Chart No. 1's ECDIS
-        // column), drawn by the compiler into the sprite (symbols.rs), with the mark's name
-        // below from zoom 15 (a cardinal without one says which side to pass: N, E, S, W). Last
-        // in the list, so MapLibre places marks before any other label; the name is optional,
-        // so a crowded name never hides its mark. Where marks would overlap each other, the
-        // more important one is drawn (cardinal and isolated danger, then lateral and safe
-        // water, then special, then daymarks) and the others wait until zoomed in.
-        json!({ "id": "marks", "type": "symbol", "source": SRC, "source-layer": "marks",
-          "layout": { "icon-image": ["get", "icon"], "icon-padding": 1,
-                      "symbol-sort-key": mark_priority(),
+    // ECDIS simplified symbols (as in Chart No. 1's ECDIS column), drawn by the compiler into the
+    // sprite (symbols.rs), with the mark's name below from zoom 15 (a cardinal without one says
+    // which side to pass: N, E, S, W); the name is optional, so a crowded name never hides its mark.
+    // Where marks would overlap, the more important kind is drawn, and of one kind the one with
+    // room from the lowest zoom (rooms.rs), so it doesn't go away again on zooming in.
+    let layer = |id: &str, overlap: bool, order: Value| {
+        json!({ "id": id, "type": "symbol", "source": SRC, "source-layer": "marks",
+          "layout": { "icon-image": ["get", "icon"], "icon-padding": 0, "icon-allow-overlap": overlap,
+                      "symbol-sort-key": order,
                       "text-field": ["step", ["zoom"], "", 15, ["coalesce", ["get", "name"],
                           ["match", ["get", "catcam"], 1, "N", 2, "E", 3, "S", 4, "W", ""]]],
                       "text-optional": true,
                       "text-font": ["Noto Sans Italic"], "text-size": 10,
                       "text-anchor": "top", "text-offset": [0, 1.1], "text-max-width": 8 },
-          "paint": { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1 } }),
+          "paint": { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1 } })
+    };
+    // Last in the list, so MapLibre places marks before any other label, and first of all those
+    // that always show.
+    vec![
+        layer("marks", false, mark_order()),
+        layer("marks-always", true, aid_order()),
     ]
 }
 
@@ -1231,6 +1290,75 @@ mod tests {
                     assert_eq!(l[part][name], plain(value), "{id} {part} {name}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_more_important_mark_never_makes_way_for_a_lesser_one() {
+        let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
+        let layers = s["layers"].as_array().unwrap();
+        let marks = layers.iter().find(|l| l["id"] == "marks").unwrap();
+        let order = &marks["layout"]["symbol-sort-key"];
+        assert_eq!(order[2], aid_order());
+        // A kind's step is more than any difference in room.
+        assert!(order[1][1].as_f64().unwrap() > 2.0 * f64::from(crate::compile::MAX_ZOOM));
+        // The kinds rank as they do when room is found for them.
+        let kinds = order[1][2].as_array().unwrap();
+        let (last, cases) = kinds[2..].split_last().unwrap();
+        let rank = |cat: &str| {
+            crate::rooms::mark_rank(&crate::tile::Item {
+                layer: crate::portrayal::Layer::Marks,
+                properties: vec![("cat".into(), crate::tile::Value::Text(cat.into()))],
+                shape: crate::tile::Shape::Points(Vec::new()),
+                minzoom: 0,
+                maxzoom: 0,
+                source: 0,
+            })
+        };
+        for case in cases.chunks(2) {
+            let cats = case[0].as_array().cloned().unwrap_or(vec![case[0].clone()]);
+            for cat in cats {
+                assert_eq!(
+                    f64::from(rank(cat.as_str().unwrap())),
+                    case[1].as_f64().unwrap()
+                );
+            }
+        }
+        assert_eq!(f64::from(rank("other")), last.as_f64().unwrap());
+        // Those that rank before a channel's marks aren't in this layer: nothing hides them.
+        for cat in ["cardinal", "isolated_danger"] {
+            assert!(rank(cat) < rank("lateral"));
+            assert!(
+                always_drawn()[3][2]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(cat))
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_marks_that_always_show_overlap() {
+        let s = style([0.0; 4], "t", "g", "s", &[2.0, 5.0, 10.0], 5.0);
+        let layers = s["layers"].as_array().unwrap();
+        let place = |id: &str| layers.iter().position(|l| l["id"] == id).unwrap();
+        let (marks, always) = (place("marks"), place("marks-always"));
+        // The same side of a pair on top for its mark and its light.
+        for i in [always, place("lights")] {
+            assert_eq!(layers[i]["layout"]["symbol-sort-key"], aid_order());
+        }
+        // Placed before the other marks, so those make room.
+        assert!(always > marks);
+        for (i, overlap) in [(marks, false), (always, true)] {
+            assert_eq!(layers[i]["layout"]["icon-allow-overlap"], overlap);
+            // Every mark is in one of the two, from the same zoom.
+            let which = &layers[i]["filter"][1];
+            if overlap {
+                assert_eq!(*which, always_drawn());
+            } else {
+                assert_eq!(*which, json!(["!", always_drawn()]));
+            }
+            assert_eq!(layers[i]["filter"][2], layers[marks]["filter"][2]);
         }
     }
 
