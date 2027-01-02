@@ -546,7 +546,15 @@ fn rebuild(shared: &SharedState, dir: &Path, store: &Store) -> Result<(), charts
     let name = if installed.is_empty() {
         None
     } else {
+        let start = std::time::Instant::now();
         let set = chartset::rebuild(dir, &installed, &progress)?;
+        log::info!(
+            "{}: {} of {} charts converted in {:.1} s",
+            set.name,
+            set.updated.unwrap_or(set.cells),
+            set.cells,
+            start.elapsed().as_secs_f64()
+        );
         for (cell, why) in &set.skipped {
             log::warn!("chart {cell} left out of the chart set: couldn't read it: {why}");
         }

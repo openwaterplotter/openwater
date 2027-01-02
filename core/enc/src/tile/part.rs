@@ -53,8 +53,8 @@ pub fn encode(features: &[TileFeature]) -> Vec<u8> {
     out
 }
 
-/// The features [`encode`] wrote; None if the bytes are damaged.
-pub fn decode(mut bytes: &[u8]) -> Option<Vec<TileFeature>> {
+/// The features of `chart` that [`encode`] wrote; None if the bytes are damaged.
+pub fn decode(chart: u32, mut bytes: &[u8]) -> Option<Vec<TileFeature>> {
     let b = &mut bytes;
     let n = read_uint(b)?;
     let mut features = Vec::with_capacity(n.min(1 << 16) as usize);
@@ -97,6 +97,7 @@ pub fn decode(mut bytes: &[u8]) -> Option<Vec<TileFeature>> {
             _ => return None,
         };
         features.push(TileFeature {
+            chart,
             properties,
             geometry,
         });
@@ -159,6 +160,7 @@ mod tests {
     fn features_survive_the_round_trip() {
         let features = vec![
             TileFeature {
+                chart: 7,
                 properties: vec![
                     ("name".into(), Value::Text("Lake Ontario".into())),
                     ("depth".into(), Value::Number(-2.5)),
@@ -173,20 +175,22 @@ mod tests {
                 ]]),
             },
             TileFeature {
+                chart: 7,
                 properties: vec![],
                 geometry: TileGeometry::Points(vec![(1, 2)]),
             },
             TileFeature {
+                chart: 7,
                 properties: vec![("x".into(), Value::Bool(false))],
                 geometry: TileGeometry::Lines(vec![vec![(0, 0), (5, 5)], vec![(9, 9), (1, 1)]]),
             },
         ];
-        assert_eq!(decode(&encode(&features)).unwrap(), features);
+        assert_eq!(decode(7, &encode(&features)).unwrap(), features);
         // Damaged bytes: None, never a panic.
         let bytes = encode(&features);
         for cut in [1, 5, bytes.len() / 2, bytes.len() - 1] {
-            assert!(decode(bytes.get(..cut).unwrap()).is_none());
+            assert!(decode(7, bytes.get(..cut).unwrap()).is_none());
         }
-        assert!(decode(&[0xff; 12]).is_none());
+        assert!(decode(7, &[0xff; 12]).is_none());
     }
 }

@@ -129,6 +129,7 @@ fn world(out: &Path) -> Result<(), Error> {
                         }
                         if let Some(l) = layers.last_mut() {
                             l.features.push(TileFeature {
+                                chart: 1,
                                 properties: properties.clone(),
                                 geometry,
                             });

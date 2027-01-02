@@ -3,7 +3,7 @@
 //! (depth_numbers.rs). Worked out when charts
 //! are compiled, over all of them together, so a chart's edge makes no difference.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::detail::FAR_NM;
@@ -151,10 +151,35 @@ pub enum Side {
     Starboard,
 }
 
+crate::pack::packed!(Place {
+    key,
+    at,
+    rank,
+    mark,
+    lit,
+    far,
+    side,
+});
+
+impl crate::pack::Pack for Side {
+    fn put(&self, out: &mut Vec<u8>) {
+        (*self == Side::Starboard).put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        Some(if bool::take(from)? {
+            Side::Starboard
+        } else {
+            Side::Port
+        })
+    }
+}
+
 /// A cell's aids to navigation, one per spot, most important: far lights by their range, then as
 /// the map draws them where they'd overlap (style.rs), the lit ones first.
 pub fn aids(cell: &Cell, items: &[Item]) -> Vec<Place> {
-    let mut places: HashMap<Key, (Place, f64)> = HashMap::new();
+    // In order, so that the same chart always gives the same places (update.rs).
+    let mut places: BTreeMap<Key, (Place, f64)> = BTreeMap::new();
     for item in items {
         let Shape::Points(points) = &item.shape else {
             continue;
@@ -238,7 +263,7 @@ const NO_DANGER_M: f64 = 10.0;
 /// open water, then the rest by depth, the rocks along the shore last. By the chart alone, as the
 /// boat's own depth can change without new charts.
 pub fn dangers(items: &[Item]) -> Vec<Place> {
-    let mut seen = HashMap::new();
+    let mut seen = BTreeMap::new();
     for item in items.iter().filter(|i| i.layer == Layer::Dangers) {
         let Shape::Points(points) = &item.shape else {
             continue;

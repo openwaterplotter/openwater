@@ -83,7 +83,7 @@ const FACTS = {
   extent: "The tile's own grid. Shapes are stored in whole steps on it: 4096 steps from edge to edge.",
   version: "The version of the Mapbox Vector Tile specification the layer follows.",
   "(shape)": "Points, a line, or a polygon, and how many corners it has here. The same thing has fewer in a tile further out, where small detail is dropped.",
-  "(id)": "The feature's number in its layer, if it has one.",
+  "(id)": "The feature's number, if it has one. In our chart sets it's the chart it comes from: all of a chart's features have the same one.",
   level: "Follows the map, or stays on one level while you zoom. Staying on a low level and zooming in shows how much detail that level leaves out.",
   layers: "A vector tile sorts its features into named layers, so a map style can draw each kind its own way. Uncheck one to hide it here.",
   fade: "Fades features the map isn't zoomed in enough for: their minz or room is above its zoom. The app hides them there, up to the zoom where it shows all of a kind.",

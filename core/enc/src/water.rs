@@ -74,6 +74,8 @@ pub struct Water {
     zooms: Vec<Vec<u8>>,
 }
 
+crate::pack::packed!(Water { properties, zooms });
+
 impl Water {
     /// `below`: the zoom from which the cell shows its own.
     pub fn of(items: &[Item], coverage: &[Polygon], below: u8) -> Water {

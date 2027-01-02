@@ -5,10 +5,14 @@
 //! Each rebuild is a new generation, `chartset-<n>.mbtiles` with `chartset-<n>.style.json`,
 //! rather than an overwrite: the app may have the previous one open (Windows won't replace
 //! an open file), and it switches over when it sees the new name. Older generations are
-//! removed once nothing holds them.
+//! removed once nothing holds them. After a chart update the new one is a copy of the last with
+//! only what changed made again (enc::update, FR-CUR-002).
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use enc::compile::CompileError;
+use enc::update::Version;
 
 use crate::{Error, InstalledCell, install};
 
@@ -21,6 +25,8 @@ pub struct Rebuilt {
     pub name: String,
     pub cells: usize,
     pub tiles: usize,
+    /// How many of the cells were made again, the others being as in the set before; None: all.
+    pub updated: Option<usize>,
     /// Size of the chart set file, bytes.
     pub size: u64,
     /// Cells left out because they couldn't be read: (name, what was wrong).
@@ -58,6 +64,9 @@ pub fn path(charts_dir: &Path, name: &str) -> PathBuf {
 /// so a generation with a style is complete (see [`current`]). `progress` hears how far it
 /// has got and returns false to stop ([`Error::Cancelled`]; the previous set stays).
 ///
+/// It starts from the current set where that saves time; if that goes wrong (the set is damaged),
+/// every cell is compiled.
+///
 /// The cells are read one at a time as the compiler gets to them (enc::compile::
 /// compile_with), not all first: 398 cells in memory at once was more than the Pi had.
 pub fn rebuild(
@@ -78,14 +87,27 @@ pub fn rebuild(
         Some(p) => enc::read_file(p),
         None => Err(enc::Error::Malformed("no such cell")),
     };
-    let compiled = match enc::compile::compile_with(paths.len(), &load, &name(n), &work, progress) {
+    let versions: Vec<Version> = installed.iter().map(version).collect();
+    let compile =
+        |old: Option<&Path>| enc::compile::update(&versions, &load, old, &name(n), &work, progress);
+    let old = current(charts_dir)
+        .filter(|name| !is_outdated(charts_dir, name))
+        .map(|name| path(charts_dir, &name));
+    let compiled = match compile(old.as_deref()) {
+        Err(e) if old.is_some() && !matches!(e, CompileError::Cancelled) => {
+            log::warn!("couldn't update the chart set, compiling all charts: {e}");
+            compile(None)
+        }
+        done => done,
+    };
+    let compiled = match compiled {
         Ok(c) => c,
         Err(e) => {
             let _ = fs::remove_file(&work);
             let _ = fs::remove_file(work.with_extension("style.json"));
             return Err(match e {
-                enc::compile::CompileError::Cancelled => Error::Cancelled,
-                enc::compile::CompileError::Enc(e) => Error::Enc(e),
+                CompileError::Cancelled => Error::Cancelled,
+                CompileError::Enc(e) => Error::Enc(e),
                 other => Error::Install(other.to_string()),
             });
         }
@@ -121,6 +143,7 @@ pub fn rebuild(
         name: name(n),
         cells: paths.len(),
         tiles: compiled.tiles,
+        updated: compiled.updated,
         size: fs::metadata(&tiles)?.len(),
         skipped: compiled
             .skipped
@@ -135,6 +158,15 @@ pub fn rebuild(
             })
             .collect(),
     })
+}
+
+/// The installed cell as the compiler tells it from others: another one after every install, also
+/// of an edition and update it had before.
+fn version(c: &InstalledCell) -> Version {
+    Version {
+        name: c.name.clone(),
+        version: format!("{}/{}/{}/{}", c.edition, c.update, c.installed_at, c.size),
+    }
 }
 
 /// "NAME/edition/update" for each cell, sorted.

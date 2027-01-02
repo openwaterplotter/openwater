@@ -11,6 +11,8 @@ license.workspace = true
 units.workspace = true
 enc.workspace = true
 serde_json.workspace = true
+# As in chartcore. MIT OR Apache-2.0.
+log = "0.4"
 # The installed charts' outlines merged into one shape (footprint.rs). MIT OR Apache-2.0.
 geo = { version = "0.33.1", default-features = false }
 quick-xml.workspace = true
