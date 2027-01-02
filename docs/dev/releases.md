@@ -35,6 +35,8 @@ python tools/make-notices.py           # when dependencies change: the licence n
 A release build stops if MapLibre with our patches isn't built (`docs/dev/android.md`).
 The version is the tag's (`v<x.y.z>`, or `android-v<x.y.z>` for Android only), and any other build is `x.y.z-dev`.
 It checks the same things as the others (`release-check.ps1 -Platform android`).
+Try a release build on the emulator before uploading one (`docs/dev/android.md`, R8): everyday builds don't go through R8.
+The bundle carries R8's mapping file, with which Play Console reads a crash report (`check-aab.py` looks for it).
 
 Pi package for testers (ADR-0007): after `build-desktop-pi.sh`, `wsl -d Debian -- bash tools/package-deb.sh` (from a tagged head of `main`; a test package: `DEV_BUILD=1 ... package-deb.sh [version]`)
 writes `build/deb/openwater-chartplotter_<version>_arm64.deb`; `scp` it to a Pi and `sudo apt install ./that.deb`. It installs to

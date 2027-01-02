@@ -28,6 +28,14 @@ with `cargo install cargo-ndk`, the NDK version named in `build.gradle.kts`, and
 (without them the chart goes blank past the most detailed chart, issue #44). Run it once (long; it needs the NDK, CMake and
 compileSdk MapLibre names, from the SDK manager), and again after a patch or the tag changes. Without it, Gradle warns and
 takes Maven Central's build of the same tag, which is fine for the unit tests and everyday debug builds; a release build stops.
+**R8** removes unused code and shortens names in release builds only, as Google Play requires of apps with more than 10 MB
+of code (25% or more open to each of shrinking, optimization and obfuscation, from February 15, 2027). What's looked up by
+name while the app runs has to be kept in `app/proguard-rules.pro`; a missing rule shows only in a release build, as a crash
+or a value that's gone. `./gradlew analyzeReleaseR8Config` writes what each rule costs to
+`app/build/reports/r8/r8-config-analyzer-release.html`.
+To try one on the emulator: `tools\build-android.ps1 -Release -Emulator`, then sign `app-release-unsigned.apk` with the debug
+key (`apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android`) and install it. It's `com.openwaterplotter.app`,
+so not on a device that has the Play Store's: the key is another one.
 Unit tests (`./gradlew testDebugUnitTest`) call the core built for this computer (numbers in the user's units come from
 it), which `coreBindings` builds; they need neither the NDK nor the fonts.
 UI tests (`app/src/androidTest/`) run on the emulator: `ANDROID_SERIAL=emulator-5554 ./gradlew connectedAndroidTest
