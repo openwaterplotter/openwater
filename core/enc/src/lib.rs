@@ -42,6 +42,7 @@ pub mod iso8211;
 pub mod mbtiles;
 pub mod names;
 pub mod objects;
+mod pack;
 pub mod palette;
 pub mod plan;
 pub mod portrayal;
@@ -52,6 +53,7 @@ pub mod s57;
 pub mod style;
 pub mod symbols;
 pub mod tile;
+pub mod update;
 mod water;
 
 use std::path::Path;

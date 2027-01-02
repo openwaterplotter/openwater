@@ -2,16 +2,18 @@
 //! (ADR-0003: "compile once at import"). Used by the chart manager's installer and by
 //! `examples/enc_to_mbtiles`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::depth_numbers::{self, DepthNumber, Room};
 use crate::detail::{self, Kind};
 use crate::mbtiles::{self, MbtilesError};
 use crate::objects::{self, ObjectsError};
+use crate::pack::{self, Pack, packed};
 use crate::palette::Palette;
 use crate::portrayal::Layer;
 use crate::rooms::{self, Near, Place, Side, Spot};
+use crate::update::{self, Fact, Made, Old, Parts, Piece, Version};
 use crate::{
     Cell, Geometry, cities, coverage, enlarged, portrayal, repeated_names, style, symbols, tile,
     water,
@@ -19,8 +21,9 @@ use crate::{
 
 /// What compiled charts contain. Raise it whenever the tiles, the object index or the style
 /// change in a way installed charts should get (a new object class, a new field): the chart
-/// manager rebuilds an older chart set by itself when it opens one.
-pub const FORMAT: u32 = 74;
+/// manager rebuilds an older chart set by itself when it opens one. And whenever what's kept of each
+/// chart changes ([`Summary`], [`inputs`]): an update goes by what an older one kept.
+pub const FORMAT: u32 = 75;
 
 /// Highest zoom any cell is compiled for; MapLibre overzooms beyond a source's last level.
 pub const MAX_ZOOM: u8 = 16;
@@ -49,8 +52,11 @@ pub const DEFAULT_SAFETY_DEPTH: f64 = 5.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compiled {
     pub tiles: usize,
-    /// Bytes of tile data (the file itself is a little bigger).
+    /// Bytes of tile data written (the file itself is a little bigger); by an update, only those of
+    /// the tiles it changed.
     pub tile_bytes: usize,
+    /// How many cells an update cut again; None: every one was compiled.
+    pub updated: Option<usize>,
     /// [west, south, east, north].
     pub bounds: [f64; 4],
     pub contours: Vec<f64>,
@@ -121,12 +127,10 @@ fn threads() -> usize {
         .map_or(4, |n| n.get())
         .clamp(1, MOST_THREADS)
 }
-/// Tiles merged per progress step.
-const TILES_PER_STEP: usize = 100;
 
 /// A cell's facts that compiling every other cell needs (its scale, zooms and coverage, and
 /// when each layer really starts), worked out first, so the cells themselves needn't all be
-/// in memory at once.
+/// in memory at once. A chart set keeps them as [`summarize`] makes them (update.rs).
 struct Summary {
     /// Which cell (for `load`).
     index: usize,
@@ -151,7 +155,7 @@ struct Summary {
     /// Per layer (or kind of name) the zoom at which the cell really starts drawing it: its first zoom, or
     /// later if SCAMIN hides that layer's features until then. A coarser cell gives way only
     /// from there, so a layer is never missing at any zoom.
-    starts: HashMap<&'static str, u8>,
+    starts: HashMap<String, u8>,
     /// Its precautionary areas: a coarser chart's gives way only to the same area here.
     precautionary: Vec<coverage::Polygon>,
     bounds: [f64; 4],
@@ -176,6 +180,32 @@ struct Summary {
     water: water::Water,
 }
 
+packed!(Summary {
+    index,
+    scale,
+    intended_use,
+    natural,
+    zooms,
+    own_from,
+    coverage,
+    cover_box,
+    fill_from,
+    sooner,
+    starts,
+    precautionary,
+    bounds,
+    contours,
+    symbols,
+    names,
+    later,
+    aids,
+    dangers,
+    aid_rooms,
+    danger_rooms,
+    depths,
+    water,
+});
+
 /// From which zoom a buoy, beacon or light has room, whether it has a light and one seen from far
 /// ([`Place::lit`], [`Place::far`]), and its side if it's one of two facing each other across a
 /// channel ([`rooms::facing`]). `words`: from which zoom a light's description has room, never
@@ -191,6 +221,15 @@ struct AidRoom {
     pair: Option<Side>,
 }
 
+packed!(AidRoom {
+    room,
+    mark,
+    words,
+    lit,
+    far,
+    pair,
+});
+
 /// A depth number: its position, its depth in metres, whether a predicted tide can be added.
 #[derive(Clone, Copy)]
 struct Depth {
@@ -200,6 +239,13 @@ struct Depth {
     around: Option<f64>,
     tidal: bool,
 }
+
+packed!(Depth {
+    at,
+    depth,
+    around,
+    tidal,
+});
 
 /// The depth number an item is; None for any other.
 fn depth_of(item: &tile::Item) -> Option<Depth> {
@@ -294,6 +340,213 @@ impl Summary {
             start: *self.zooms.start(),
         }
     }
+
+    /// The box around everything in the chart.
+    fn extent(&self) -> [f64; 4] {
+        let (a, b) = (&self.bounds, &self.cover_box);
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    }
+
+    /// What [`cut_cell`] uses of it to cut itself, in bytes. Of its own file it has the version.
+    fn own(&self, out: &mut Vec<u8>) {
+        let Summary {
+            index: _,
+            scale,
+            intended_use,
+            natural,
+            zooms,
+            own_from,
+            coverage,
+            cover_box,
+            fill_from,
+            sooner,
+            starts,
+            precautionary,
+            bounds,
+            contours: _,
+            symbols: _,
+            names,
+            later,
+            aids: _,
+            dangers: _,
+            aid_rooms,
+            danger_rooms,
+            // For coarser charts.
+            depths: _,
+            water: _,
+        } = self;
+        scale.put(out);
+        intended_use.put(out);
+        natural.put(out);
+        zooms.put(out);
+        own_from.put(out);
+        coverage.put(out);
+        cover_box.put(out);
+        fill_from.put(out);
+        sooner.put(out);
+        starts.put(out);
+        precautionary.put(out);
+        bounds.put(out);
+        names.put(out);
+        later.put(out);
+        aid_rooms.put(out);
+        danger_rooms.put(out);
+    }
+
+    /// What [`cut_cell`] uses of it for the charts it only gives its outline ([`Use::Outline`]).
+    fn outline(&self, out: &mut Vec<u8>) {
+        self.scale.put(out);
+        self.intended_use.put(out);
+        self.zooms.put(out);
+        self.coverage.put(out);
+        self.cover_box.put(out);
+        self.bounds.put(out);
+    }
+
+    /// What it uses of it besides for a coarser chart, but for the names ([`Summary::names_of`]).
+    fn lent(&self, out: &mut Vec<u8>) {
+        let Summary {
+            index: _,
+            scale: _,
+            intended_use: _,
+            natural: _,
+            zooms: _,
+            own_from: _,
+            coverage: _,
+            cover_box: _,
+            fill_from: _,
+            sooner,
+            starts,
+            precautionary,
+            bounds: _,
+            contours: _,
+            symbols: _,
+            names: _,
+            later: _,
+            aids: _,
+            dangers: _,
+            aid_rooms: _,
+            danger_rooms: _,
+            depths,
+            water,
+        } = self;
+        sooner.put(out);
+        starts.put(out);
+        precautionary.put(out);
+        depths.put(out);
+        water.put(out);
+    }
+
+    /// For each of a coarser chart's names, the zoom from which this one shows it, if it has it.
+    fn names_of<'a>(&'a self, coarser: &'a Summary) -> impl Iterator<Item = Option<u8>> + 'a {
+        coarser
+            .names
+            .iter()
+            .map(|name| repeated_names::finer_from(name, &self.names, &self.later))
+    }
+
+    fn has_name_of(&self, coarser: &Summary) -> bool {
+        self.names_of(coarser).any(|from| from.is_some())
+    }
+}
+
+/// How a chart changes what another one draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Itself,
+    /// A more detailed one over part of it, that it gives way to or borrows from.
+    Finer,
+    /// A more detailed one beside it, with a name it has too (repeated_names.rs).
+    Name,
+    /// One that only its outline is used of: drawn over it at the same scale (enlarged.rs), or a
+    /// coastal or approach chart ([`middle_charts`]).
+    Outline,
+}
+
+/// The charts that [`cut_cell`] uses for cell `k`, in drawing order, and how.
+fn near(summaries: &[Summary], k: usize) -> Vec<(usize, &Summary, Use)> {
+    let Some(me) = summaries.get(k) else {
+        return Vec::new();
+    };
+    let extent = me.extent();
+    let named = repeated_names::reach(&extent);
+    let meets = |s: &Summary| coverage::boxes_meet(&extent, &s.extent());
+    let finer = |s: &Summary| {
+        if s.scale >= me.scale {
+            None
+        } else if meets(s) {
+            Some(Use::Finer)
+        } else {
+            (coverage::boxes_meet(&named, &s.extent()) && s.has_name_of(me)).then_some(Use::Name)
+        }
+    };
+    let sooner = me.sooner
+        || summaries
+            .iter()
+            .any(|s| s.sooner && finer(s) == Some(Use::Finer));
+    summaries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let used = if i == k {
+                Use::Itself
+            } else if s.scale < me.scale {
+                finer(s)?
+            } else if meets(s)
+                && (s.scale == me.scale && i > k || sooner && is_middle(s.intended_use))
+            {
+                Use::Outline
+            } else {
+                return None;
+            };
+            Some((i, s, used))
+        })
+        .collect()
+}
+
+/// A fingerprint of all that each chart's tiles and index rows are made from ([`cut_cell`]): while
+/// it stays the same, they do. `versions` are of the charts' files, in the same order.
+fn inputs(summaries: &[Summary], versions: &[&str]) -> Vec<u64> {
+    let print = |put: &dyn Fn(&mut Vec<u8>)| {
+        let mut bytes = Vec::new();
+        put(&mut bytes);
+        pack::fingerprint(&bytes)
+    };
+    let prints: Vec<[u64; 2]> = summaries
+        .iter()
+        .map(|s| [print(&|out| s.outline(out)), print(&|out| s.lent(out))])
+        .collect();
+    summaries
+        .iter()
+        .zip(versions)
+        .enumerate()
+        .map(|(k, (me, version))| {
+            print(&|out| {
+                version.to_string().put(out);
+                me.own(out);
+                for (i, s, used) in near(summaries, k) {
+                    let [outline, lent] = prints.get(i).copied().unwrap_or_default();
+                    // Its place in the drawing order.
+                    out.push(i.cmp(&k) as u8);
+                    out.push(used as u8);
+                    if matches!(used, Use::Finer | Use::Outline) {
+                        outline.put(out);
+                    }
+                    if used == Use::Finer {
+                        lent.put(out);
+                    }
+                    if matches!(used, Use::Finer | Use::Name) {
+                        s.names_of(me).for_each(|from| from.put(out));
+                    }
+                }
+            })
+        })
+        .collect()
 }
 
 /// The outline of a precautionary area; None for anything else.
@@ -326,6 +579,29 @@ pub fn compile_with(
     out: &Path,
     progress: &(dyn Fn(Progress) -> bool + Sync),
 ) -> Result<Compiled, CompileError> {
+    let versions: Vec<Version> = (0..n)
+        .map(|i| Version {
+            name: i.to_string(),
+            version: String::new(),
+        })
+        .collect();
+    update(&versions, load, None, name, out, progress)
+}
+
+/// Compile the cells of `versions` into one chart set like [`compile_with`], starting from `old`, a
+/// chart set made here before: only what differs is made again (update.rs), in a copy of it. The
+/// result has the same charts, tiles, and index as compiling all of them. All are compiled if `old`
+/// can't be used, or so much differs that it's as quick.
+pub fn update(
+    versions: &[Version],
+    load: &(dyn Fn(usize) -> Result<Cell, crate::Error> + Sync),
+    old: Option<&Path>,
+    name: &str,
+    out: &Path,
+    progress: &(dyn Fn(Progress) -> bool + Sync),
+) -> Result<Compiled, CompileError> {
+    let n = versions.len();
+    let old = old.and_then(Old::open);
     let parts_path = out.with_extension("parts");
     // The pieces file goes when compiling ends, however it ends.
     struct Remove<'a>(&'a Path);
@@ -335,10 +611,11 @@ pub fn compile_with(
         }
     }
     let _parts_file = Remove(&parts_path);
-    let mut done = 0;
-    let mut step = |steps: usize, total: usize| {
-        done += steps;
-        if progress(Progress { done, total }) {
+    let parts = Parts::create(&parts_path)?;
+    // `done` of `of` in one of the three thirds.
+    let step = |third: usize, done: usize, of: usize| {
+        let done = third * n + done * n / of.max(1);
+        if progress(Progress { done, total: 3 * n }) {
             Ok(())
         } else {
             Err(CompileError::Cancelled)
@@ -346,18 +623,47 @@ pub fn compile_with(
     };
 
     // 1. Each cell's summary; coarsest first, which is also the drawing order.
-    let indices: Vec<usize> = (0..n).collect();
     let mut summaries = Vec::with_capacity(n);
+    let mut unread = Vec::new();
+    for (i, version) in versions.iter().enumerate() {
+        let known = old.as_ref().and_then(|old| {
+            let bytes = old.summary(old.same(version)?.number)?;
+            pack::unpack::<Summary>(&bytes)
+        });
+        match known {
+            Some(s) => summaries.push(Summary { index: i, ..s }),
+            None => unread.push(i),
+        }
+    }
     let mut skipped = Vec::new();
-    for chunk in indices.chunks(threads()) {
-        let read = in_parallel(chunk, &|i| Ok(load(i).map(|cell| summarize(i, &cell))))?;
-        for (&i, r) in chunk.iter().zip(read) {
+    let mut read = 0;
+    for chunk in unread.chunks(threads()) {
+        let summarized = in_parallel(chunk, &|i| {
+            Ok(load(i).map(|cell| {
+                // Packed without its place in `versions`, which the next ones can have another of.
+                let summary = summarize(0, &cell);
+                let mut bytes = Vec::new();
+                summary.put(&mut bytes);
+                (
+                    Summary {
+                        index: i,
+                        ..summary
+                    },
+                    bytes,
+                )
+            }))
+        })?;
+        for (&i, r) in chunk.iter().zip(summarized) {
             match r {
-                Ok(s) => summaries.push(s),
+                Ok((s, bytes)) => {
+                    summaries.push(s);
+                    parts.add_summary(i, &bytes)?;
+                }
                 Err(e) => skipped.push((i, e)),
             }
         }
-        step(chunk.len(), 3 * n)?;
+        read += chunk.len();
+        step(0, read, unread.len())?;
     }
     // None readable: that's the error, not an empty chart set.
     if summaries.is_empty()
@@ -369,7 +675,7 @@ pub fn compile_with(
         .into_iter()
         .map(|(i, e)| (i, e.to_string()))
         .collect();
-    summaries.sort_by_key(|s| std::cmp::Reverse(s.scale));
+    summaries.sort_by_key(|s| (std::cmp::Reverse(s.scale), s.index));
     start_where_coarser_end(&mut summaries);
     settle_rooms(&mut summaries)?;
     settle_water(&mut summaries)?;
@@ -430,17 +736,120 @@ pub fn compile_with(
     marks.sort();
     marks.dedup();
     let scale = summaries.iter().map(|s| s.scale).min().unwrap_or(0);
-    mbtiles::create(
-        out,
-        &metadata(
-            name,
-            [west, south, east, north],
-            min_zoom..=max_zoom,
-            &contours,
-            scale,
-        ),
-    )?;
+    let about = metadata(
+        name,
+        [west, south, east, north],
+        min_zoom..=max_zoom,
+        &contours,
+        scale,
+    );
 
+    // What has to be cut: the cells made from something else than in the old set.
+    let of: Vec<&Version> = summaries
+        .iter()
+        .filter_map(|s| versions.get(s.index))
+        .collect();
+    let inputs = inputs(
+        &summaries,
+        &of.iter().map(|v| v.version.as_str()).collect::<Vec<_>>(),
+    );
+    let known = old;
+    let plan = known
+        .as_ref()
+        .and_then(|old| Plan::update(old, &of, &inputs, max_zoom));
+    // None when all are compiled, also if some summaries came from it.
+    let old = known.as_ref().filter(|_| plan.is_some());
+    let mut index = match old {
+        Some(old) => {
+            mbtiles::create_from(old.path(), out, &about)?;
+            objects::ObjectsWriter::open(out, max_zoom)?
+        }
+        None => {
+            mbtiles::create(out, &about)?;
+            objects::ObjectsWriter::create(out, max_zoom)?
+        }
+    };
+    let updated = plan.as_ref().map(|p| p.cut.len());
+    let Plan { numbers, cut, gone } = plan
+        .or_else(|| Plan::all(summaries.len()))
+        .ok_or_else(crashed)?;
+
+    // 2. Each of those cells' items (hidden where a finer cell takes over) and its tile pieces; of
+    // an update's, the pieces that aren't as they were.
+    let mut facts = Vec::with_capacity(cut.len());
+    let mut changed = update::Changed::new();
+    let in_old = |number: u32| -> Result<HashMap<tile::TileId, u64>, CompileError> {
+        match old {
+            // Without them its old shapes would stay on the map.
+            Some(old) => Ok(old.tiles(number).ok_or_else(crashed)?.into_iter().collect()),
+            None => Ok(HashMap::new()),
+        }
+    };
+    for &number in &gone {
+        for tile in in_old(number)?.into_keys() {
+            changed.entry(tile).or_default().insert(number);
+        }
+        index.remove(number)?;
+    }
+    cut_cells(&summaries, &cut, load, &mut |k, cell, items, pieces| {
+        let (Some(&number), Some(&chart), Some(&inputs)) =
+            (numbers.get(k), of.get(k), inputs.get(k))
+        else {
+            return Err(crashed());
+        };
+        let before = old
+            .and_then(|o| o.chart(&chart.name))
+            .filter(|m| m.number == number);
+        let mut was_in = match before {
+            Some(_) => in_old(number)?,
+            None => HashMap::new(),
+        };
+        let tiles = update::in_tiles(&pieces);
+        let mut same = BTreeSet::new();
+        for (tile, print) in &tiles {
+            if was_in.remove(tile) == Some(*print) {
+                same.insert(*tile);
+            } else {
+                changed.entry(*tile).or_default().insert(number);
+            }
+        }
+        for tile in was_in.into_keys() {
+            changed.entry(tile).or_default().insert(number);
+        }
+        for piece in pieces.iter().filter(|p| !same.contains(&p.0)) {
+            parts.add(piece, number)?;
+        }
+        let made = Made {
+            number,
+            version: chart.version.clone(),
+            inputs,
+            items: items_print(&items),
+        };
+        let same_version = before.is_some_and(|b| b.version == made.version);
+        if !(same_version && before.is_some_and(|b| b.items == made.items)) {
+            if before.is_some() {
+                index.remove(number)?;
+            }
+            index.add(number, &cell, &items)?;
+        }
+        let i = summaries.get(k).map_or(0, |s| s.index);
+        let summary = match parts.summary(i)? {
+            Some(s) => Some(s),
+            // From the old set; a copy of it has that already.
+            None if same_version => None,
+            None => known
+                .as_ref()
+                .and_then(|o| o.summary(o.same(chart)?.number)),
+        };
+        facts.push(Fact {
+            chart: chart.clone(),
+            made,
+            tiles,
+            summary,
+        });
+        step(1, facts.len(), cut.len())
+    })?;
+    index.finish()?;
     enlarged::Outlines::write(
         out,
         summaries.iter().map(|s| {
@@ -448,26 +857,12 @@ pub fn compile_with(
             (own, *s.zooms.start(), s.coverage.as_slice())
         }),
     )?;
-
-    // 2. Each cell's items (hidden where a finer cell takes over) and its tile pieces.
-    let parts = Parts::create(&parts_path)?;
-    let mut index = objects::ObjectsWriter::open(out, max_zoom)?;
-    cut_cells(&summaries, load, &mut |cell, items, pieces| {
-        index.add(&cell, &items)?;
-        for (tile, layer, bytes) in pieces {
-            parts.add(tile, layer, &bytes)?;
-        }
-        step(1, 3 * n)
-    })?;
-    index.finish()?;
+    update::write_facts(out, facts, &gone)?;
 
     // 3. The pieces, tile by tile, into `out`.
-    // The last third of the bar, whatever the number of tiles.
-    let (tiles, tile_bytes) = parts.merge(out, &mut |merged, total| {
-        progress(Progress {
-            done: 2 * n + merged * n / total.max(1),
-            total: 3 * n,
-        })
+    let changed = old.map(|_| changed);
+    let (tiles, tile_bytes) = parts.merge(out, changed, threads(), &mut |merged, total| {
+        step(2, merged, total).is_ok()
     })?;
 
     let file_name = out
@@ -491,10 +886,94 @@ pub fn compile_with(
     Ok(Compiled {
         tiles,
         tile_bytes,
+        updated,
         bounds: [west, south, east, north],
         contours,
         skipped,
     })
+}
+
+/// What [`update`] does.
+struct Plan {
+    /// The cells' numbers in the chart set (update.rs), and which to cut; both in drawing order.
+    numbers: Vec<u32>,
+    cut: Vec<usize>,
+    /// The numbers of the old set's charts that go.
+    gone: Vec<u32>,
+}
+
+impl Plan {
+    fn all(n: usize) -> Option<Plan> {
+        Some(Plan {
+            numbers: update::numbers(&vec![None; n])?,
+            cut: (0..n).collect(),
+            gone: Vec::new(),
+        })
+    }
+
+    /// From `old` to `charts`; None when all are to be compiled.
+    fn update(old: &Old, charts: &[&Version], inputs: &[u64], max_zoom: u8) -> Option<Plan> {
+        // The index says of each object whether it shows at every zoom from there up.
+        if old.max_zoom != max_zoom {
+            return None;
+        }
+        // A new edition keeps its number, unless another scale moves it in the drawing order.
+        let keep = |new_editions: bool| {
+            let number = |c: &&Version| {
+                old.chart(&c.name)
+                    .filter(|m| new_editions || m.version == c.version)
+                    .map(|m| m.number)
+            };
+            update::numbers(&charts.iter().map(number).collect::<Vec<_>>())
+        };
+        let numbers = keep(true).or_else(|| keep(false))?;
+        let cut: Vec<usize> = charts
+            .iter()
+            .zip(&numbers)
+            .zip(inputs)
+            .enumerate()
+            .filter(|(_, ((c, number), inputs))| {
+                old.chart(&c.name)
+                    .is_none_or(|m| m.number != **number || m.inputs != **inputs)
+            })
+            .map(|(k, _)| k)
+            .collect();
+        // Cutting is less than half of the work of compiling all, and copying and taking tiles apart
+        // comes on top.
+        if 2 * cut.len() > charts.len() {
+            return None;
+        }
+        // By name too: a new chart can get the number of one that goes.
+        let stay: BTreeSet<u32> = charts
+            .iter()
+            .zip(&numbers)
+            .filter(|(c, number)| old.chart(&c.name).is_some_and(|m| m.number == **number))
+            .map(|(_, number)| *number)
+            .collect();
+        Some(Plan {
+            gone: old
+                .charts()
+                .map(|m| m.number)
+                .filter(|n| !stay.contains(n))
+                .collect(),
+            numbers,
+            cut,
+        })
+    }
+}
+
+/// A fingerprint of what the object index has of a cell, apart from its own file.
+fn items_print(items: &[tile::Item]) -> u64 {
+    let mut out = Vec::new();
+    for i in items {
+        i.layer.number().put(&mut out);
+        i.properties.put(&mut out);
+        i.shape.put(&mut out);
+        i.minzoom.put(&mut out);
+        i.maxzoom.put(&mut out);
+        i.source.put(&mut out);
+    }
+    pack::fingerprint(&out)
 }
 
 /// The MBTiles metadata of a chart set.
@@ -539,10 +1018,6 @@ fn metadata(
     ]
 }
 
-/// One tile piece: which tile, which layer (its place in `portrayal::LAYERS`), and the
-/// features (tile::part).
-type Piece = (tile::TileId, u8, Vec<u8>);
-
 /// Each tile's features per layer, in item order.
 type Tiles = BTreeMap<(tile::TileId, u8), Vec<tile::TileFeature>>;
 
@@ -558,14 +1033,24 @@ fn cut_cell(
         return Err(CompileError::Enc(crate::Error::Malformed("no such cell")));
     };
     let cell = load(me.index)?;
+    // From here on only those: all that's used of them is in this cell's fingerprint ([`inputs`]).
+    let (before, after): (Vec<_>, Vec<_>) =
+        near(summaries, k).into_iter().partition(|(i, ..)| *i <= k);
+    let after: Vec<&Summary> = after.into_iter().map(|(_, s, _)| s).collect();
+    let summaries: Vec<&Summary> = before
+        .into_iter()
+        .map(|(_, s, _)| s)
+        .chain(after.iter().copied())
+        .collect();
+    let summaries = summaries.as_slice();
     // Finer cells (later in the order): their coverage and per-layer takeover zooms.
-    let finer: Vec<&Summary> = summaries
+    let finer: Vec<&Summary> = after
         .iter()
-        .skip(k + 1)
+        .copied()
         .filter(|f| f.scale < me.scale && !f.coverage.is_empty())
         .collect();
     let middle = if me.sooner {
-        middle_charts(summaries, me)
+        middle_charts(summaries.iter().copied(), me)
     } else {
         Vec::new()
     };
@@ -573,7 +1058,10 @@ fn cut_cell(
     // where one is, its details aren't sooner, so this chart mustn't give way sooner there.
     let finer_middle: Vec<Option<Vec<Covering<'_>>>> = finer
         .iter()
-        .map(|f| f.sooner.then(|| middle_charts(summaries, f)))
+        .map(|f| {
+            f.sooner
+                .then(|| middle_charts(summaries.iter().copied(), f))
+        })
         .collect();
     let (mut items, safety_index, shore) = own_items(&cell, me, &finer, &middle, &finer_middle);
     let mut fill = fill_below(&cell, me);
@@ -581,7 +1069,7 @@ fn cut_cell(
     let lenders = lenders(me, &finer, &items);
     let kept = shore_kept(me, &items, &shore, &lenders.taken);
     let started: Vec<Finer> = finer.iter().map(|f| f.takes_over()).collect();
-    let stripes = Stripes::new(summaries, k, me);
+    let stripes = Stripes::new(&after, me);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut encode = |tiles: Tiles| {
         pieces.extend(
@@ -656,6 +1144,7 @@ fn cut_cell(
             };
             for (id, geometry) in cut {
                 let feature = tile::TileFeature {
+                    chart: 0,
                     properties: properties.to_vec(),
                     geometry,
                 };
@@ -692,10 +1181,10 @@ struct Stripes {
 }
 
 impl Stripes {
-    fn new(summaries: &[Summary], k: usize, me: &Summary) -> Stripes {
-        let over = summaries
+    /// `after`: the charts drawn after this one.
+    fn new(after: &[&Summary], me: &Summary) -> Stripes {
+        let over = after
             .iter()
-            .skip(k + 1)
             .filter(|f| coverage::boxes_meet(&f.cover_box, &me.cover_box))
             .map(|f| (*f.zooms.start(), f.coverage.as_slice()));
         Stripes {
@@ -721,6 +1210,7 @@ impl Stripes {
         properties.push(mark);
         to.push(area);
         to.extend(left.into_iter().map(|geometry| tile::TileFeature {
+            chart: 0,
             properties: properties.clone(),
             geometry,
         }));
@@ -1221,11 +1711,11 @@ fn is_middle(intended_use: u8) -> bool {
 
 /// The coastal and approach charts coarser than `me`: their coverage and its box.
 fn middle_charts<'a>(
-    summaries: &'a [Summary],
+    summaries: impl IntoIterator<Item = &'a Summary>,
     me: &Summary,
-) -> Vec<(&'a [coverage::Polygon], [f64; 4])> {
+) -> Vec<Covering<'a>> {
     summaries
-        .iter()
+        .into_iter()
         .filter(|c| c.scale > me.scale && is_middle(c.intended_use))
         .map(|c| (c.coverage.as_slice(), c.cover_box))
         .collect()
@@ -1718,7 +2208,7 @@ fn line(l: water::Line, z: u8, layer: Layer) -> tile::Item {
 /// [`gaps_above`] leaves; its depth areas and land under the finer charts'.
 fn fill_above(
     tiles: &mut Tiles,
-    summaries: &[Summary],
+    summaries: &[&Summary],
     me: &Summary,
     finer: &[&Summary],
     items: &[tile::Item],
@@ -1740,6 +2230,7 @@ fn fill_above(
             };
             for (id, geometry) in tile::cut_in(&item.shape, z, Some(&only)) {
                 let feature = tile::TileFeature {
+                    chart: 0,
                     properties: properties.clone(),
                     geometry,
                 };
@@ -1758,7 +2249,7 @@ fn fill_above(
 /// in `me`'s own area, not where one finer chart covers the whole tile, and not where a finer
 /// chart that ended below `z` is to fill it (that one is nearer in scale).
 fn gaps_above(
-    summaries: &[Summary],
+    summaries: &[&Summary],
     me: &Summary,
     finer: &[&Summary],
     z: u8,
@@ -1826,20 +2317,21 @@ fn is_safety(item: &tile::Item) -> bool {
     objects::is_safety(item.layer)
 }
 
-/// Cut every cell ([`cut_cell`]) on [`threads`] threads, each taking the next cell as soon as
+/// Cut the cells `which` ([`cut_cell`]) on [`threads`] threads, each taking the next cell as soon as
 /// it is free, and hand the results to `write` in drawing order (so each tile's pieces come
 /// back in that order). Cells are cut at most twice the threads ahead of the one being
 /// written, so a slow cell doesn't stall the others but memory stays bounded (roadmap 2b).
 fn cut_cells(
     summaries: &[Summary],
+    which: &[usize],
     load: &(dyn Fn(usize) -> Result<Cell, crate::Error> + Sync),
-    write: &mut dyn FnMut(Cell, Vec<tile::Item>, Vec<Piece>) -> Result<(), CompileError>,
+    write: &mut dyn FnMut(usize, Cell, Vec<tile::Item>, Vec<Piece>) -> Result<(), CompileError>,
 ) -> Result<(), CompileError> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Condvar, Mutex, mpsc};
 
     type Cut = Result<(Cell, Vec<tile::Item>, Vec<Piece>), CompileError>;
-    let n = summaries.len();
+    let n = which.len();
     let workers = threads();
     let window = 2 * workers;
     let next = AtomicUsize::new(0);
@@ -1855,13 +2347,13 @@ fn cut_cells(
             let (next, stop, written, moved) = (&next, &stop, &written, &moved);
             scope.spawn(move || {
                 loop {
-                    let k = next.fetch_add(1, Ordering::SeqCst);
-                    if k >= n {
+                    let turn = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(&k) = which.get(turn) else {
                         return;
-                    }
+                    };
                     {
                         let mut w = written.lock().unwrap_or_else(|e| e.into_inner());
-                        while k >= *w + window && !stop.load(Ordering::SeqCst) {
+                        while turn >= *w + window && !stop.load(Ordering::SeqCst) {
                             w = moved.wait(w).unwrap_or_else(|e| e.into_inner());
                         }
                     }
@@ -1876,7 +2368,7 @@ fn cut_cells(
                             "a chart failed to compile",
                         )))
                     });
-                    if send.send((k, cut)).is_err() {
+                    if send.send((turn, cut)).is_err() {
                         return;
                     }
                 }
@@ -1886,16 +2378,16 @@ fn cut_cells(
 
         let mut waiting = std::collections::BTreeMap::new();
         let mut result = Ok(());
-        'all: for k in 0..n {
+        'all: for (turn, &k) in which.iter().enumerate() {
             let cut = loop {
-                if let Some(c) = waiting.remove(&k) {
+                if let Some(c) = waiting.remove(&turn) {
                     break c;
                 }
                 match receive.recv() {
                     Ok((i, c)) => {
                         waiting.insert(i, c);
                     }
-                    // Every worker ended without cell `k`: not meant to happen.
+                    // Every worker ended without this cell: not meant to happen.
                     Err(_) => {
                         result = Err(CompileError::Io(std::io::Error::other(
                             "a chart failed to compile",
@@ -1904,12 +2396,12 @@ fn cut_cells(
                     }
                 }
             };
-            let one = cut.and_then(|(cell, items, pieces)| write(cell, items, pieces));
+            let one = cut.and_then(|(cell, items, pieces)| write(k, cell, items, pieces));
             if let Err(e) = one {
                 result = Err(e);
                 break;
             }
-            *written.lock().unwrap_or_else(|e| e.into_inner()) = k + 1;
+            *written.lock().unwrap_or_else(|e| e.into_inner()) = turn + 1;
             moved.notify_all();
         }
         // Done or failed: let any worker still waiting go.
@@ -1936,112 +2428,6 @@ fn in_parallel<T: Send>(
 /// A thread of the compiler panicked.
 fn crashed() -> CompileError {
     CompileError::Io(std::io::Error::other("a chart failed to compile"))
-}
-
-/// The tile pieces file: a SQLite table, rows in the order written (drawing order).
-struct Parts {
-    db: rusqlite::Connection,
-}
-
-impl Parts {
-    fn create(path: &Path) -> Result<Parts, CompileError> {
-        let _ = std::fs::remove_file(path);
-        let db = rusqlite::Connection::open(path).map_err(MbtilesError::from)?;
-        db.execute_batch(
-            "PRAGMA journal_mode = OFF;
-             PRAGMA synchronous = OFF;
-             CREATE TABLE part (z INTEGER, x INTEGER, y INTEGER, layer INTEGER, data BLOB);
-             BEGIN;",
-        )
-        .map_err(MbtilesError::from)?;
-        Ok(Parts { db })
-    }
-
-    fn add(&self, id: tile::TileId, layer: u8, data: &[u8]) -> Result<(), CompileError> {
-        self.db
-            .prepare_cached("INSERT INTO part VALUES (?1, ?2, ?3, ?4, ?5)")
-            .and_then(|mut s| s.execute(rusqlite::params![id.z, id.x, id.y, layer, data]))
-            .map_err(MbtilesError::from)?;
-        Ok(())
-    }
-
-    /// Every tile's pieces into one MVT tile each, written to `out`: (tiles, bytes of tile
-    /// data). `progress(merged, total)` returns false to stop.
-    fn merge(
-        self,
-        out: &Path,
-        progress: &mut dyn FnMut(usize, usize) -> bool,
-    ) -> Result<(usize, usize), CompileError> {
-        let sql = |e: rusqlite::Error| CompileError::Mbtiles(MbtilesError::from(e));
-        self.db
-            .execute_batch("COMMIT; CREATE INDEX part_tile ON part (z, x, y);")
-            .map_err(sql)?;
-        let total: usize = self
-            .db
-            .query_row(
-                "SELECT count(DISTINCT z || '/' || x || '/' || y) FROM part",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .map_err(sql)?
-            .try_into()
-            .unwrap_or(0);
-        let mut writer = mbtiles::TileWriter::open(out)?;
-        let mut stmt = self
-            .db
-            .prepare("SELECT z, x, y, layer, data FROM part ORDER BY z, x, y, rowid")
-            .map_err(sql)?;
-        let mut rows = stmt.query([]).map_err(sql)?;
-        let (mut tiles, mut bytes) = (0, 0);
-        let mut current: Option<tile::TileId> = None;
-        let mut layers: BTreeMap<u8, Vec<tile::TileFeature>> = BTreeMap::new();
-        let flush = |id: tile::TileId,
-                     layers: &mut BTreeMap<u8, Vec<tile::TileFeature>>,
-                     writer: &mut mbtiles::TileWriter|
-         -> Result<usize, CompileError> {
-            let ordered: Vec<tile::Layer> = std::mem::take(layers)
-                .into_iter()
-                .filter_map(|(l, features)| {
-                    Some(tile::Layer {
-                        name: Layer::ALL.get(usize::from(l))?.name().to_string(),
-                        features,
-                    })
-                })
-                .collect();
-            let data = tile::mvt::encode(&ordered);
-            writer.add(id, &data)?;
-            Ok(data.len())
-        };
-        while let Some(row) = rows.next().map_err(sql)? {
-            let id = tile::TileId {
-                z: row.get(0).map_err(sql)?,
-                x: row.get(1).map_err(sql)?,
-                y: row.get(2).map_err(sql)?,
-            };
-            let layer: u8 = row.get(3).map_err(sql)?;
-            let data: Vec<u8> = row.get(4).map_err(sql)?;
-            if current.is_some_and(|c| c != id) {
-                if let Some(c) = current {
-                    bytes += flush(c, &mut layers, &mut writer)?;
-                }
-                tiles += 1;
-                if tiles % TILES_PER_STEP == 0 && !progress(tiles, total) {
-                    return Err(CompileError::Cancelled);
-                }
-            }
-            current = Some(id);
-            let features = tile::part::decode(&data).ok_or_else(|| {
-                CompileError::Io(std::io::Error::other("a compiled tile piece was damaged"))
-            })?;
-            layers.entry(layer).or_default().extend(features);
-        }
-        if let Some(c) = current {
-            bytes += flush(c, &mut layers, &mut writer)?;
-            tiles += 1;
-        }
-        writer.finish()?;
-        Ok((tiles, bytes))
-    }
 }
 
 /// The sprite of chart set `name` in `palette`, without extension: MapLibre adds ".json" and
@@ -2107,8 +2493,8 @@ fn takeover_key(item: &tile::Item) -> &'static str {
 
 /// Per layer (or kind of name, [`takeover_key`]): the first zoom at which a cell draws any of that layer's features (its first
 /// zoom, or the rounded-up SCAMIN zoom if every feature of the layer has a later one).
-fn layer_starts(items: &[tile::Item], first: u8) -> std::collections::HashMap<&'static str, u8> {
-    let mut starts: std::collections::HashMap<&'static str, f64> = std::collections::HashMap::new();
+fn layer_starts(items: &[tile::Item], first: u8) -> HashMap<String, u8> {
+    let mut starts: HashMap<&'static str, f64> = HashMap::new();
     for item in items {
         let minz = item
             .properties
@@ -2125,7 +2511,10 @@ fn layer_starts(items: &[tile::Item], first: u8) -> std::collections::HashMap<&'
     }
     starts
         .into_iter()
-        .map(|(layer, z)| (layer, z.ceil().clamp(0.0, f64::from(MAX_ZOOM)) as u8))
+        .map(|(layer, z)| {
+            let z = z.ceil().clamp(0.0, f64::from(MAX_ZOOM)) as u8;
+            (layer.to_string(), z)
+        })
         .collect()
 }
 
@@ -2397,6 +2786,7 @@ mod tests {
         ]]];
         let e = tile::EXTENT as i32;
         let water = || tile::TileFeature {
+            chart: 0,
             properties: vec![("drval1".to_string(), tile::Value::Int(2))],
             geometry: tile::TileGeometry::Polygons(vec![vec![
                 (0, 0),
@@ -2846,7 +3236,7 @@ mod tests {
         pieces
             .iter()
             .filter(|(id, l, _)| id.z == z && *l == layer.number())
-            .flat_map(|(_, _, bytes)| tile::part::decode(bytes).unwrap())
+            .flat_map(|(_, _, bytes)| tile::part::decode(0, bytes).unwrap())
             .collect()
     }
 
@@ -2890,9 +3280,9 @@ mod tests {
         let (cells, summaries) = bay_with_a_depth(None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("lent.mbtiles");
-        let mut index = objects::ObjectsWriter::open(&path, MAX_ZOOM).unwrap();
+        let mut index = objects::ObjectsWriter::create(&path, MAX_ZOOM).unwrap();
         let (cell, items, _) = cut_cell(&summaries, 0, &|i| Ok(cells[i].clone())).unwrap();
-        index.add(&cell, &items).unwrap();
+        index.add(1, &cell, &items).unwrap();
         index.finish().unwrap();
         let shown = |zoom| objects::tidal_soundings_shown(&path, [0.1, 0.1, 0.3, 0.3], zoom);
         assert!(

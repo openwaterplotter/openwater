@@ -24,6 +24,9 @@
 //!   from there (a VERDAT code: the cell's sounding datum, or an M_SDAT area's). Row order
 //!   is drawing order: coarser cells first.
 //! - `objects_box`: an R-tree of each row's [west, east, south, north].
+//!
+//! A chart's id is its number in the chart set (update.rs), and its features' and objects' ids have
+//! that number in front ([`first_id`]), so an update can replace one chart's rows.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -106,6 +109,14 @@ pub(crate) fn datum_at(cell: &Cell, areas: &[DatumArea<'_>], p: Pos) -> u8 {
 /// has it only for [`tidal_soundings_shown`].
 pub const LENT: usize = usize::MAX - 1;
 
+/// The bits of a feature's or an object's id after its chart's number: 16 million for a chart.
+const ID_BITS: u32 = 24;
+
+/// Before the ids of the features and objects of the chart with this number.
+fn first_id(chart: u32) -> i64 {
+    i64::from(chart) << ID_BITS
+}
+
 /// Writes the object index into an MBTiles file (made by `mbtiles::create`), one cell at a
 /// time as the compiler gets to it, in one transaction: nothing is kept unless
 /// [`ObjectsWriter::finish`] is reached.
@@ -113,15 +124,15 @@ pub struct ObjectsWriter {
     db: Connection,
     /// Items whose `maxzoom` is this show at every zoom above it too (MapLibre overzooms).
     last_zoom: u8,
-    charts: i64,
-    features: i64,
-    objects: i64,
+    /// The last ids given.
+    feature: i64,
+    object: i64,
 }
 
 impl ObjectsWriter {
-    pub fn open(path: &Path, last_zoom: u8) -> Result<ObjectsWriter, ObjectsError> {
-        let db = Connection::open(path)?;
-        db.execute_batch(
+    /// A new index in the file.
+    pub fn create(path: &Path, last_zoom: u8) -> Result<ObjectsWriter, ObjectsError> {
+        Connection::open(path)?.execute_batch(
             "CREATE TABLE object_charts (id INTEGER PRIMARY KEY, name TEXT, edition INTEGER,
                                          update_no INTEGER, update_date TEXT, issue_date TEXT,
                                          scale INTEGER, vertical_datum INTEGER,
@@ -131,22 +142,49 @@ impl ObjectsWriter {
              CREATE TABLE objects (id INTEGER PRIMARY KEY, feature INTEGER, layer TEXT,
                                    props TEXT, shape INTEGER, minzoom REAL, maxzoom REAL,
                                    geom BLOB, datum INTEGER);
-             CREATE VIRTUAL TABLE objects_box USING rtree(id, west, east, south, north);
-             BEGIN;",
+             CREATE VIRTUAL TABLE objects_box USING rtree(id, west, east, south, north);",
         )?;
+        ObjectsWriter::open(path, last_zoom)
+    }
+
+    /// The index the file has.
+    pub fn open(path: &Path, last_zoom: u8) -> Result<ObjectsWriter, ObjectsError> {
+        let db = Connection::open(path)?;
+        db.execute_batch("BEGIN")?;
         Ok(ObjectsWriter {
             db,
             last_zoom,
-            charts: 0,
-            features: 0,
-            objects: 0,
+            feature: 0,
+            object: 0,
         })
     }
 
-    /// One cell's tile items (after best-scale selection), in drawing order.
-    pub fn add(&mut self, cell: &Cell, items: &[Item]) -> Result<(), ObjectsError> {
+    /// Take out the chart with this number.
+    pub fn remove(&mut self, chart: u32) -> Result<(), ObjectsError> {
+        let (first, end) = (first_id(chart), first_id(chart) + (1 << ID_BITS));
+        // One by one from the R-tree, which would look through all of it for a range.
+        self.db.execute(
+            "DELETE FROM objects_box
+             WHERE id IN (SELECT id FROM objects WHERE id >= ?1 AND id < ?2)",
+            [first, end],
+        )?;
+        for table in ["objects", "object_features"] {
+            self.db.execute(
+                &format!("DELETE FROM {table} WHERE id >= ?1 AND id < ?2"),
+                [first, end],
+            )?;
+        }
+        self.db
+            .execute("DELETE FROM object_charts WHERE id = ?1", [chart])?;
+        Ok(())
+    }
+
+    /// One cell's tile items (after best-scale selection), in drawing order, as the chart with this
+    /// number.
+    pub fn add(&mut self, chart: u32, cell: &Cell, items: &[Item]) -> Result<(), ObjectsError> {
+        (self.feature, self.object) = (first_id(chart), first_id(chart));
         let areas = datum_areas(cell);
-        let mut chart_id = None;
+        let mut has_chart = false;
         // Feature rows by feature index, written the first time an item uses one.
         let mut written: HashMap<usize, i64> = HashMap::new();
         for item in items {
@@ -169,34 +207,29 @@ impl ObjectsWriter {
             {
                 continue;
             }
-            let chart = match chart_id {
-                Some(id) => id,
-                None => {
-                    self.charts += 1;
-                    self.db
-                        .prepare_cached(
-                            "INSERT INTO object_charts VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                        )?
-                        .execute(params![
-                            self.charts,
-                            cell.id.name.trim_end_matches(".000"),
-                            cell.id.edition,
-                            cell.id.update,
-                            cell.id.update_date,
-                            cell.id.issue_date,
-                            cell.scale,
-                            cell.vertical_datum,
-                            cell.sounding_datum
-                        ])?;
-                    chart_id = Some(self.charts);
-                    self.charts
-                }
-            };
+            if !has_chart {
+                self.db
+                    .prepare_cached(
+                        "INSERT INTO object_charts VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    )?
+                    .execute(params![
+                        chart,
+                        cell.id.name.trim_end_matches(".000"),
+                        cell.id.edition,
+                        cell.id.update,
+                        cell.id.update_date,
+                        cell.id.issue_date,
+                        cell.scale,
+                        cell.vertical_datum,
+                        cell.sounding_datum
+                    ])?;
+                has_chart = true;
+            }
             let feature_id = match written.get(&item.source) {
                 Some(&fid) => fid,
                 None => {
-                    self.features += 1;
-                    let fid = self.features;
+                    self.feature += 1;
+                    let fid = self.feature;
                     let attrs: serde_json::Map<String, serde_json::Value> = f
                         .attrs
                         .iter()
@@ -331,8 +364,8 @@ impl ObjectsWriter {
         datum: u8,
         [west, south, east, north]: [f64; 4],
     ) -> Result<(), ObjectsError> {
-        self.objects += 1;
-        let id = self.objects;
+        self.object += 1;
+        let id = self.object;
         self.db
             .prepare_cached("INSERT INTO objects VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
             .execute(params![

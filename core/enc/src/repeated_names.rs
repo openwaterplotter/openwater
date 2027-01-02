@@ -45,6 +45,17 @@ pub struct Piece {
     pub at: Pos,
 }
 
+crate::pack::packed!(Piece {
+    source,
+    name,
+    kind,
+    chart,
+    from,
+    city_from,
+    around,
+    at,
+});
+
 impl Piece {
     /// Its cell's first zoom, once that's known.
     pub fn drawn_from(&mut self, first: u8) {
@@ -192,6 +203,19 @@ fn places(pieces: Vec<InCell>) -> Vec<Vec<InCell>> {
         places.push(place);
     }
     places
+}
+
+/// `b` with all a name in it is compared with: a finer chart's may be that far beside it.
+pub fn reach(b: &[f64; 4]) -> [f64; 4] {
+    // As far from the equator as the box gets, where a degree of longitude is shortest.
+    let lat = b[1].abs().max(b[3].abs());
+    let east = ACROSS_SCALES_DEG / shrink(&[0.0, lat, 0.0, lat]);
+    [
+        b[0] - east,
+        b[1] - ACROSS_SCALES_DEG,
+        b[2] + east,
+        b[3] + ACROSS_SCALES_DEG,
+    ]
 }
 
 /// Whether two boxes are within `north` degrees of latitude of each other.

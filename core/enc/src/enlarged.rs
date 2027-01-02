@@ -329,7 +329,8 @@ impl Outlines {
     ) -> Result<(), ObjectsError> {
         let mut db = Connection::open(path)?;
         db.execute_batch(
-            "CREATE TABLE chart_outlines (own_zoom REAL, first INTEGER, cover TEXT);",
+            "DROP TABLE IF EXISTS chart_outlines;
+             CREATE TABLE chart_outlines (own_zoom REAL, first INTEGER, cover TEXT);",
         )?;
         let all = db.transaction()?;
         for (own_zoom, first, cover) in charts {

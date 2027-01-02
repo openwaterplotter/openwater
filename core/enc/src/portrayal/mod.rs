@@ -392,23 +392,60 @@ fn int(f: &Feature, attr: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// Each buoy, beacon and daymark class: its kind, category and shape attribute.
+const MARKS: [(&str, &str, &str, &str); 12] = [
+    ("BOYLAT", "buoy", "lateral", "BOYSHP"),
+    ("BOYCAR", "buoy", "cardinal", "BOYSHP"),
+    ("BOYISD", "buoy", "isolated_danger", "BOYSHP"),
+    ("BOYSAW", "buoy", "safe_water", "BOYSHP"),
+    ("BOYSPP", "buoy", "special", "BOYSHP"),
+    ("BOYINB", "buoy", "installation", "BOYSHP"),
+    ("BCNLAT", "beacon", "lateral", "BCNSHP"),
+    ("BCNCAR", "beacon", "cardinal", "BCNSHP"),
+    ("BCNISD", "beacon", "isolated_danger", "BCNSHP"),
+    ("BCNSAW", "beacon", "safe_water", "BCNSHP"),
+    ("BCNSPP", "beacon", "special", "BCNSHP"),
+    ("DAYMAR", "daymark", "daymark", "TOPSHP"),
+];
+
 /// A buoy, beacon or daymark class: (kind, category, its shape attribute).
 fn mark(class: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    Some(match class {
-        "BOYLAT" => ("buoy", "lateral", "BOYSHP"),
-        "BOYCAR" => ("buoy", "cardinal", "BOYSHP"),
-        "BOYISD" => ("buoy", "isolated_danger", "BOYSHP"),
-        "BOYSAW" => ("buoy", "safe_water", "BOYSHP"),
-        "BOYSPP" => ("buoy", "special", "BOYSHP"),
-        "BOYINB" => ("buoy", "installation", "BOYSHP"),
-        "BCNLAT" => ("beacon", "lateral", "BCNSHP"),
-        "BCNCAR" => ("beacon", "cardinal", "BCNSHP"),
-        "BCNISD" => ("beacon", "isolated_danger", "BCNSHP"),
-        "BCNSAW" => ("beacon", "safe_water", "BCNSHP"),
-        "BCNSPP" => ("beacon", "special", "BCNSHP"),
-        "DAYMAR" => ("daymark", "daymark", "TOPSHP"),
-        _ => return None,
-    })
+    MARKS
+        .iter()
+        .find(|m| m.0 == class)
+        .map(|&(_, kind, cat, shape)| (kind, cat, shape))
+}
+
+impl crate::pack::Pack for MarkSymbol {
+    fn put(&self, out: &mut Vec<u8>) {
+        let MarkSymbol {
+            kind,
+            cat,
+            shape,
+            colours,
+            pattern,
+            catcam,
+        } = self;
+        kind.to_string().put(out);
+        cat.to_string().put(out);
+        shape.put(out);
+        colours.put(out);
+        pattern.put(out);
+        catcam.put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        let (kind, cat) = <(String, String)>::take(from)?;
+        let &(_, kind, cat, _) = MARKS.iter().find(|m| m.1 == kind && m.2 == cat)?;
+        Some(MarkSymbol {
+            kind,
+            cat,
+            shape: u8::take(from)?,
+            colours: Vec::take(from)?,
+            pattern: u8::take(from)?,
+            catcam: u8::take(from)?,
+        })
+    }
 }
 
 /// The symbol of a buoy, beacon or daymark feature, if it is one.

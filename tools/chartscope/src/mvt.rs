@@ -283,6 +283,7 @@ mod tests {
     #[test]
     fn reads_what_the_compiler_writes() {
         let feature = |properties: Vec<(&str, Value)>, geometry| TileFeature {
+            chart: 7,
             properties: properties
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v))
@@ -337,7 +338,7 @@ mod tests {
         assert_eq!(lines.parts, [vec![2, 2, 2, 10], vec![1, 1, 3, 5]]);
         assert_eq!(polygon.kind, Kind::Polygon);
         assert_eq!(polygon.parts, [vec![3, 6, 8, 12, 20, 34, 3, 6]]);
-        assert_eq!(polygon.id.as_deref(), Some("3"));
+        assert_eq!(polygon.id.as_deref(), Some("7"));
     }
 
     /// The specification's worked example of a polygon with a hole in its second part (4.3.5.6).
@@ -374,6 +375,7 @@ mod tests {
         let tile = mvt::encode(&[mvt::Layer {
             name: "soundg".into(),
             features: vec![TileFeature {
+                chart: 1,
                 properties: vec![("depth".into(), Value::Number(5.5))],
                 geometry: TileGeometry::Lines(vec![vec![(1, 1), (300, 40), (7, 9)]]),
             }],

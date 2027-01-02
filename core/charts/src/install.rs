@@ -237,6 +237,9 @@ mod tests {
         // A rebuild is a new generation; the old one goes once nothing holds it.
         let again = crate::chartset::rebuild(&dir, all, &|_| true).unwrap();
         assert_eq!(again.name, "chartset-2");
+        // Nothing changed, so the cell wasn't made again.
+        assert_eq!((set.updated, again.updated), (None, Some(0)));
+        assert_eq!(again.tiles, set.tiles);
         assert_eq!(
             crate::chartset::current(&dir).as_deref(),
             Some("chartset-2")
@@ -245,6 +248,10 @@ mod tests {
         assert!(!dir.join("chartset-1.mbtiles").exists());
         assert!(dir.join("chartset-2.mbtiles").exists());
         assert!(!dir.join("evil.000").exists());
+        // With the set damaged, every cell is compiled.
+        fs::write(dir.join("chartset-2.mbtiles"), "not a database").unwrap();
+        let whole = crate::chartset::rebuild(&dir, all, &|_| true).unwrap();
+        assert_eq!((whole.updated, whole.tiles), (None, set.tiles));
         assert!(installed.installed_at.ends_with('Z'));
 
         // Reinstalling replaces it cleanly.
