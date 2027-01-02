@@ -80,8 +80,11 @@ android {
         }
         release {
             manifestPlaceholders["appName"] = "OpenWater"
-            // Not made smaller by R8 for now: UniFFI and JNA find the app's classes by name.
-            isMinifyEnabled = false
+            // R8 removes unused code, shortens the rest's names and optimizes it: the Play Store
+            // requires it of larger apps (issue #69). It runs only here, so what it breaks shows
+            // only in a release build.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("upload")
         }
         // The UI tests' (src/androidTest): a debug build under a package of its own, because a

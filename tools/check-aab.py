@@ -3,6 +3,8 @@
 Store's app ID (which can never change) and isn't debuggable, the core and
 MapLibre are there for each kind of processor, every native library is laid out for 16 KB memory
 pages (the Play Store refuses others), and the fonts, the world map and the licence notices are in.
+R8 has been through its code (the Play Store requires it, issue #69), and its mapping file is in,
+which Play Console needs to read a crash report.
 
     python tools/check-aab.py <file.aab>
 """
@@ -15,6 +17,7 @@ LIBRARIES = ("libchartcore_uniffi.so", "libmaplibre.so", "libjnidispatch.so")
 ASSETS = ("notices.json", "basemap/world-land.geojson", "fonts/Noto Sans Regular/0-255.pbf")
 
 APP_ID = "com.openwaterplotter.app"
+MAPPING = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map"
 
 
 def varint(b, i):
@@ -67,6 +70,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     for abi in ABIS:
         bad += [f"missing {abi}/{lib}" for lib in LIBRARIES if f"base/lib/{abi}/{lib}" not in names]
     bad += [f"missing {a}" for a in ASSETS if f"base/assets/{a}" not in names]
+    # Only a build R8 renamed things in has one.
+    if MAPPING not in names:
+        bad.append("no R8 mapping file: is isMinifyEnabled on for release builds (app/build.gradle.kts)?")
     libraries = sorted(n for n in names if n.endswith(".so"))
     for n in libraries:
         if n.split("/")[-2] not in ABIS:
